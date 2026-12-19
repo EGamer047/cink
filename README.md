@@ -2,6 +2,8 @@
 
 **Self-hosted file synchronization with a web dashboard.**
 
+> Cink is developed with AI-assisted tools, with human direction and review.
+
 Cink brings scheduled file transfers, remote sources, and mounted storage into one responsive interface. Run it with Docker Compose on a Raspberry Pi or a Linux server and manage your sync jobs from your browser.
 
 ## Interface
