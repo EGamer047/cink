@@ -1,5 +1,52 @@
 # Cink
 
+**Self-hosted file synchronization with a web dashboard.**
+
+Cink brings scheduled file transfers, remote sources, and mounted storage into one responsive interface. Run it with Docker Compose on a Raspberry Pi or a Linux server and manage your sync jobs from your browser.
+
+## Interface
+
+![Cink dashboard showing sync activity, transfer speed and run outcomes](docs/screenshots/dashboard.png)
+
+The screenshots use fictional demonstration data.
+
+| Sync operations | Sync sources |
+| --- | --- |
+| [![Sync operations](docs/screenshots/jobs.png)](docs/screenshots/jobs.png) | [![Sync sources](docs/screenshots/sources.png)](docs/screenshots/sources.png) |
+
+<details>
+<summary>Settings and system details</summary>
+
+![Cink settings](docs/screenshots/settings.png)
+
+</details>
+
+## Main features
+
+- **Dashboard** — daily and weekly activity, run outcomes, transfer speed, and upcoming schedules.
+- **Sync operations** — copy or opt into Mirror, preview with Analyze, run or cancel jobs, and inspect progress and history.
+- **Scheduling** — manual runs, intervals, and cron schedules with a configurable time zone.
+- **Sources** — local mounts, SFTP, FTP, explicit FTPS, WebDAV, and encrypted SMB. Test connections and reuse them across jobs.
+- **Directories and file manager** — save reusable paths, browse mounted folders, and copy, move, rename, or delete local items.
+- **Recovery** — Mirror moves destination-only files to a per-run recovery folder. Database backups and recovery archives are available in Settings.
+- **Security** — owner sign-in, optional authenticator MFA, encrypted stored credentials, and SSH host fingerprint approval.
+- **Appearance and administration** — light and dark themes, custom accents, settings search, paginated logs, system resources, notifications through Telegram or Gotify, and application update checks.
+
+## Quick start
+
+Configure your mounts and credential key, then start Cink with `docker compose up --build -d`. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) on the host.
+
+See [Run on Docker](#run-on-docker) below for the required setup, first sign-in, and trusted LAN configuration. Review [Docker updates](Docker-Updates.md) before enabling the update helper.
+
+<details>
+<summary>Regenerate the demo screenshots</summary>
+
+On Windows with Node.js and Microsoft Edge installed, run `node scripts/readme-demo.mjs` from the repository root. Set `EDGE_PATH` if Edge is installed elsewhere. The script serves the actual frontend with fictional API responses on loopback and writes images to `docs/screenshots/`.
+
+</details>
+
+---
+
 Self-hosted, ARM64-friendly file transfer manager with a web UI, aimed at Raspberry Pi and Docker Compose. It currently provides one-way sync jobs from a local folder or an SFTP, FTP/FTPS, WebDAV, or SMB account into a mounted local folder.
 
 ## Run on Docker
