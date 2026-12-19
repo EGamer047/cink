@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.py[cod]
+data/
+
+secrets/
+trust/
+*.zip
+*.sqlite3*
+*.pem
+*.key
+test.txt
+test1.txt
+compose.override.yaml
+.cink-update-override.tmp

@@ -1,0 +1,1688 @@
+from __future__ import annotations
+
+import ftplib, json, os, shutil, threading, time, uuid, fnmatch, posixpath
+from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Literal
+from urllib.parse import quote, unquote, urljoin, urlparse, urlsplit
+import xml.etree.ElementTree as ET
+
+import ssl
+import re
+import base64
+import hashlib
+import socket
+import ipaddress
+import stat
+import tempfile
+import paramiko
+from .security import component, contained, validate_path, validate_tree, check_provider, linked
+import requests
+from cryptography.fernet import Fernet, InvalidToken
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from contextlib import asynccontextmanager, contextmanager
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask
+from .config import load_config
+from . import storage
+from . import dashboard, metrics, update_client
+from .maintenance import copy_database
+from . import auth
+from .auth_routes import COOKIE, owner_state, router as auth_router
+
+FILESYSTEM = threading.Lock()
+from .database import connect, initialize
+from .schemas import Action, Connection, ConnectionUpdate, Directory, Job, GeneralSettings, ProfileSettings, NoticeSettings, NoticeTypes, SSHHost, SSHApproval
+
+DEFAULT_PORTS = {"sftp": 2222, "ftp": 21, "ftps": 21, "webdav": 443, "smb": 445}
+
+DB: Path
+CIPHER: Fernet
+MOUNTS: dict[str, Path]
+sched: BackgroundScheduler
+SCHEDULE_LOCK = threading.RLock()
+SCHEDULE_KEYS = {}
+NOTICE_LOCK = threading.Lock()
+LOCKS: dict[str, threading.Event] = {}; GUARD = threading.Lock()
+TRAFFIC = deque()
+PAYLOAD_TRAFFIC = deque()
+TRAFFIC_LOCK = threading.Lock()
+PROGRESS = {}
+PROGRESS_LOCK = threading.Lock()
+UPDATING = False
+
+
+class RunLog(list):
+    """Keep diagnostic output bounded even for very large analyses."""
+    LIMIT = 2000
+
+    def __init__(self):
+        super().__init__()
+        self.omitted = 0
+        self.lock = threading.Lock()
+
+    def append(self, entry):
+        with self.lock:
+            if len(self) < self.LIMIT:
+                super().append(entry)
+            else:
+                self.omitted += 1
+
+    def __iter__(self):
+        yield from super().__iter__()
+        if self.omitted:
+            yield f"Additional log entries omitted: {self.omitted}"
+
+
+class RunProgress:
+    def __init__(self, jid, rid, analyze):
+        self.currents={}
+        self.transfer_starts={}
+        self.data = dict(run_id=rid, mode="analysis" if analyze else "sync",
+                         start=time.time(), phase="Waiting", files=0, folders=0,
+                         completed=0, bytes_total=0, bytes_done=0, bytes_planned=0, transfer_seconds=0, unknown_sizes=0,
+                         planned_files=0, transferred_files=0, skipped_files=0, failed_files=0, analyzed_files=0, rechecked_skips=0,
+                         current=None, items=[], speed=0, samples=[0] * 60)
+        self.data["_transfer_starts"]=self.transfer_starts
+        self.data["_currents"]=self.currents
+        with PROGRESS_LOCK:
+            PROGRESS[jid] = self.data
+
+    def update(self, **values):
+        with PROGRESS_LOCK:
+            self.data.update(values)
+
+    def discover(self, name, directory, size):
+        with PROGRESS_LOCK:
+            self.data["folders" if directory else "files"] += 1
+            if not directory:
+                self.data["bytes_total"] += size or 0
+                self.data["unknown_sizes"] += size is None
+            if not directory:
+                for item in self.data["items"]:
+                    if item["directory"] and name.startswith(item["path"] + "/"):
+                        item["size"] += size or 0
+            self.data["items"].append(dict(path=name, directory=directory, size=0 if directory else size,
+                                           status="Found"))
+            del self.data["items"][:-100]
+
+    def item(self, name, status, size=None):
+        with PROGRESS_LOCK:
+            self.currents[threading.get_ident()] = dict(path=name, size=size, done=0, status=status)
+            self.data["current"] = next(iter(self.currents.values()),None)
+            for item in reversed(self.data["items"]):
+                if item["path"] == name:
+                    item["status"] = status
+                    break
+
+    def plan_file(self, size):
+        with PROGRESS_LOCK:
+            self.data["bytes_planned"] += size or 0
+            self.data["planned_files"] += 1
+
+    def finish_file(self, name, status, planned=False):
+        with PROGRESS_LOCK:
+            self.data["completed"] += 1
+            counter = {"Transferred":"transferred_files", "Skipped":"skipped_files",
+                       "Failed":"failed_files", "Planned":"analyzed_files"}.get(status)
+            if counter:
+                self.data[counter] += 1
+            if planned and status == "Skipped":
+                self.data["rechecked_skips"] += 1
+            self.currents.pop(threading.get_ident(),None)
+            self.data["current"] = next(iter(self.currents.values()),None)
+            for item in reversed(self.data["items"]):
+                if item["path"] == name:
+                    item["status"] = status
+                    break
+
+    def transferred(self, size):
+        record_traffic(size, PAYLOAD_TRAFFIC)
+        with PROGRESS_LOCK:
+            self.data["bytes_done"] += size
+            current=self.currents.get(threading.get_ident())
+            if current:
+                current["done"] += size
+            now = int(time.time())
+            samples = self.data["samples"]
+            last = self.data.get("_second", now)
+            elapsed = min(60, max(0, now - last))
+            if elapsed:
+                samples[:] = samples[elapsed:] + [0] * elapsed
+            samples[-1] += size
+            self.data["_second"] = now
+
+    def snapshot(self):
+        with PROGRESS_LOCK:
+            return progress_snapshot(self.data)
+
+    def transfer_started(self):
+        with PROGRESS_LOCK:
+            if not self.transfer_starts:
+                self.data["_active_since"]=time.monotonic()
+            self.transfer_starts[threading.get_ident()]=time.monotonic()
+
+    def transfer_ended(self):
+        with PROGRESS_LOCK:
+            start=self.transfer_starts.pop(threading.get_ident(),None)
+            if start is not None and not self.transfer_starts:
+                self.data["transfer_seconds"]+=time.monotonic()-self.data.pop("_active_since")
+
+
+def progress_snapshot(data):
+    snapshot = dict(data, items=[dict(item) for item in data["items"]],
+                    current=dict(data["current"]) if data["current"] else None,
+                    samples=list(data["samples"]))
+    elapsed = min(60, max(0, int(time.time()) - data.get("_second", int(time.time()))))
+    if elapsed:
+        snapshot["samples"] = snapshot["samples"][elapsed:] + [0] * elapsed
+    snapshot["speed"] = sum(snapshot["samples"][-5:]) / 5
+    snapshot["elapsed"] = max(0, time.time() - data["start"])
+    snapshot["transfer_seconds"]=data["transfer_seconds"] + (
+        time.monotonic()-data["_active_since"] if "_active_since" in data else 0)
+    snapshot.pop("_active_since",None)
+    snapshot.pop("_transfer_starts",None)
+    snapshot["currents"]=[dict(v) for v in data["_currents"].values()]
+    snapshot.pop("_currents",None)
+    snapshot["average_speed"] = data["bytes_done"] / max(0.001, snapshot["transfer_seconds"])
+    snapshot["overall_speed"] = data["bytes_done"] / max(0.001, snapshot["elapsed"])
+    snapshot.pop("_second", None)
+    return snapshot
+
+
+class ProgressWriter:
+    def __init__(self, output, progress, cancel=None):
+        self.output = output
+        self.progress = progress
+        self.cancel = cancel
+        self.digest = hashlib.sha256()
+
+    def __enter__(self):
+        self.progress.transfer_started()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.progress.transfer_ended()
+
+    def write(self, block):
+        if self.cancel and self.cancel.is_set():
+            raise InterruptedError("Transfer cancelled")
+        written = self.output.write(block)
+        self.digest.update(block[:written])
+        self.progress.transferred(written)
+        return written
+
+    def rewind(self):
+        self.output.seek(0)
+        self.output.truncate()
+        self.digest = hashlib.sha256()
+        with PROGRESS_LOCK:
+            current = self.progress.currents.get(threading.get_ident())
+            if current:
+                self.progress.data["bytes_done"] -= current["done"]
+                current["done"] = 0
+
+
+def file_digest(path, cancel=None):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            if cancel and cancel.is_set():
+                raise InterruptedError("Verification cancelled")
+            digest.update(block)
+    return digest.digest()
+
+
+def download_with_retry(remote, path, writer, cancel):
+    for attempt in range(3):
+        try:
+            if cancel.is_set():
+                raise InterruptedError("Transfer cancelled")
+            if attempt:
+                remote.open()
+            remote.download(path, writer)
+            return
+        except requests.exceptions.SSLError:
+            raise
+        except (TimeoutError, ConnectionError, EOFError, ftplib.error_temp,
+                requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError):
+            if attempt == 2:
+                raise
+            writer.rewind()
+            remote.close()
+            if cancel.wait(attempt + 1):
+                raise InterruptedError("Transfer cancelled") from None
+
+
+def same_local_content(source, destination, cancel):
+    """Compare equal-size files whose timestamps cannot establish equality."""
+    with source.open("rb") as left, destination.open("rb") as right:
+        while not cancel.is_set():
+            a = left.read(1024 * 1024)
+            b = right.read(1024 * 1024)
+            if a != b:
+                return False
+            if not a:
+                return True
+    raise InterruptedError("Verification cancelled")
+
+
+def file_needs_transfer(destination, size, mtime, local_source=None, cancel=None):
+    if not destination.exists():
+        return True
+    if size is None and not mtime:
+        return True
+    info = destination.stat()
+    if size is not None and info.st_size != size:
+        return True
+    if mtime and abs(info.st_mtime - mtime) > 2:
+        if local_source is not None:
+            return not same_local_content(local_source, destination, cancel)
+        return True
+    return False
+
+def record_traffic(size, traffic=None):
+    if traffic is None: traffic=TRAFFIC
+    with TRAFFIC_LOCK:
+        now = int(time.time())
+        if traffic and traffic[-1][0] == now:
+            _, previous = traffic.pop()
+            traffic.append((now, previous + size))
+        else:
+            traffic.append((now, size))
+        while traffic and traffic[0][0] < now-65: traffic.popleft()
+
+
+def db():
+    return connect(DB)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    global DB, MOUNTS, CIPHER, sched
+    DB, MOUNTS, CIPHER = load_config()
+    initialize(DB, CIPHER)
+    SCHEDULE_KEYS.clear()
+    sched = BackgroundScheduler(timezone=app_timezone())
+    sched.start(paused=True)
+    try:
+        refresh_schedule()
+        event("info", "Application started")
+        sched.resume()
+        yield
+    finally:
+        with GUARD:
+            for cancellation in LOCKS.values():
+                cancellation.set()
+        sched.shutdown(wait=True)
+
+
+app = FastAPI(title="Cink", version="1.0.2", lifespan=lifespan, docs_url=None, redoc_url=None)
+app.include_router(auth_router(db, lambda: CIPHER))
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Never reflect a rejected request body or credential into the browser.
+    return JSONResponse(status_code=422, content={"detail": "Invalid request. Check the supplied fields."})
+
+
+def preference(key, default=None):
+    with db() as c:
+        row=c.execute('select value from preferences where key=?',(key,)).fetchone()
+    return json.loads(row['value']) if row else default
+
+def save_preference(key,value):
+    with db() as c:
+        c.execute('insert or replace into preferences values(?,?)',(key,json.dumps(value)))
+
+def event(level,message):
+    with db() as c:
+        c.execute('insert into app_events(ts,level,message) values(?,?,?)',(time.time(),level,message))
+        c.execute('delete from app_events where id not in (select id from app_events order by id desc limit 2000)')
+
+def app_timezone():
+    return preference('timezone',os.getenv('TZ','UTC'))
+
+def safe_path(mount, rel="", must=True):
+    return contained(MOUNTS.get(mount), rel, must)
+
+
+@app.middleware("http")
+async def protect_browser(request, call_next):
+    host=request.url.hostname or ""
+    allowed={"localhost", *[h.strip().lower() for h in os.getenv("CINK_ALLOWED_HOSTS","").split(",") if h.strip()]}
+    try:
+        ipaddress.ip_address(host)
+        literal_ip=True
+    except ValueError:
+        literal_ip=False
+    if not literal_ip and host.lower() not in allowed:
+        return JSONResponse(status_code=400, content={"detail":"Untrusted host"})
+    if request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        if (request.headers.get("sec-fetch-site") == "cross-site"
+                or (origin and origin != f"{request.url.scheme}://{request.headers.get('host')}")):
+            return JSONResponse(status_code=403, content={"detail": "Cross-origin request denied"})
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-cink-request") != "1":
+            return JSONResponse(status_code=403, content={"detail": "Request header required"})
+        path = request.url.path
+        public_paths = {"/api/auth/session", "/api/auth/login", "/api/auth/mfa", "/api/auth/logout"}
+        if path not in public_paths:
+            with db() as c:
+                state = owner_state(c, request.cookies.get(COOKIE))
+            if not state or state[1] != "session":
+                return JSONResponse(status_code=401, content={"detail": "Sign in required."})
+            if state[0]["must_change"] and path != "/api/auth/password":
+                return JSONResponse(status_code=403, content={"detail": "Change your password first."})
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'; object-src 'none'")
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def connrow(cid):
+    with db() as c: r=c.execute('select * from connections where id=?',(cid,)).fetchone()
+    if not r: raise HTTPException(404, 'Connection not found')
+    out=dict(r)
+    try: out['password']=CIPHER.decrypt(out['password'].encode()).decode()
+    except InvalidToken as e: raise ValueError('Cannot decrypt connection password. Check the credential key backup.') from e
+    return out
+
+class DownloadError(ValueError):
+    """A local diagnostic safe to present without disclosing a signed URL."""
+
+
+def ssh_fingerprint(key):
+    digest = hashlib.sha256(key.asbytes()).digest()
+    return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+
+
+def ssh_host_key(host, port):
+    with socket.create_connection((host, port), timeout=20) as sock:
+        transport = paramiko.Transport(sock)
+        try:
+            transport.start_client(timeout=20)
+            return transport.get_remote_server_key()
+        finally:
+            transport.close()
+
+
+def ssh_hostname(host, port):
+    return host.lower() if port == 22 else f"[{host.lower()}]:{port}"
+
+
+
+
+class PinnedHostKey(paramiko.MissingHostKeyPolicy):
+    def missing_host_key(self, client, hostname, key):
+        if preference("ssh-host-key:" + hostname) != ssh_fingerprint(key):
+            raise paramiko.SSHException("SSH host key requires approval")
+
+
+class Remote:
+    def __init__(self,c):
+        self.c=c
+        self.ssh=self.ftp=self.session=None
+        self.smb_cache={}
+        self.base=c['path'].rstrip('/') or '/'
+
+    def smb_path(self, path):
+        parts = validate_path(posixpath.join(self.base, path.lstrip('/')), remote=True).parts
+        return "\\\\" + self.c["host"] + "\\" + "\\".join(p for p in parts if p != "/")
+
+    def smb_options(self):
+        return {"connection_cache": self.smb_cache, "port": self.c["port"] or 445,
+                "encrypt": True, "require_signing": True}
+
+    def open(self):
+        c=self.c; check_provider(c); proto=c['protocol']; port=c['port'] or DEFAULT_PORTS[proto]
+        if proto=='sftp':
+            self.ssh = paramiko.SSHClient()
+            known_hosts = Path(os.getenv("CINK_KNOWN_HOSTS", "/run/secrets/known_hosts"))
+            if known_hosts.is_file():
+                self.ssh.load_host_keys(str(known_hosts))
+            self.ssh.set_missing_host_key_policy(PinnedHostKey())
+            self.ssh.connect(c["host"], port=port, username=c["username"], password=c["password"],
+                             allow_agent=False, look_for_keys=False, timeout=20,
+                             auth_timeout=20, banner_timeout=20)
+            self.ftp = self.ssh.open_sftp()
+        elif proto == "smb":
+            import smbclient
+            smbclient.register_session(c["host"], username=c["username"], password=c["password"],
+                                       connection_cache=self.smb_cache, port=port, encrypt=True,
+                                       require_signing=True, connection_timeout=30)
+        elif proto in ('ftp','ftps'):
+            self.ftp = (ftplib.FTP_TLS(context=ssl.create_default_context(cafile=os.getenv("CINK_CA_BUNDLE")))
+                        if proto == 'ftps' else ftplib.FTP())
+            self.ftp.connect(c['host'],port,timeout=30)
+            self.ftp.login(c['username'],c['password'])
+            if proto=='ftps': self.ftp.prot_p()
+        else:
+            self.session = requests.Session()
+            self.session.trust_env = False
+            self.session.auth = (c["username"], c["password"])
+            self.session.verify = os.getenv("CINK_CA_BUNDLE") or True
+            self.base = f'https://{c["host"]}:{port}{quote("/" + self.base.strip("/"))}'
+    def list(self,path):
+        if self.c["protocol"] == "smb":
+            import smbclient
+            entries = []
+            with smbclient.scandir(self.smb_path(path), **self.smb_options()) as listing:
+                for entry in listing:
+                    info = entry.smb_info
+                    if info.file_attributes & 0x400:
+                        raise ValueError("Unsupported SMB file type")
+                    entries.append((component(entry.name), bool(info.file_attributes & 0x10),
+                                    info.end_of_file, info.last_write_time.timestamp()))
+            return entries
+        p=posixpath.join(self.base,path.lstrip('/')) if self.c['protocol']!='webdav' else self.base.rstrip('/')+'/'+quote(path.strip('/'))
+        if self.c['protocol'] == 'webdav':
+            p = p.rstrip('/') + '/'
+        if self.c['protocol']=='sftp':
+            out=[]
+            for a in self.ftp.listdir_attr(p): 
+                if not (stat.S_ISREG(a.st_mode) or stat.S_ISDIR(a.st_mode)):
+                    raise ValueError("Unsupported remote file type")
+                out.append((component(a.filename), stat.S_ISDIR(a.st_mode),a.st_size,a.st_mtime))
+            return out
+        if self.c['protocol'] in ('ftp','ftps'):
+            out=[]
+            for name,facts in self.ftp.mlsd(p):
+                kind = facts.get('type', '').lower()
+                if kind in ('cdir', 'pdir'):
+                    continue
+                if kind not in ('file', 'dir'):
+                    raise ValueError("Incomplete FTP listing")
+                out.append((component(name),kind=='dir',int(facts['size']) if 'size' in facts else None,0))
+            return out
+        res=self.session.request('PROPFIND',p,headers={'Depth':'1','Content-Type':'application/xml'},data='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>',timeout=45,allow_redirects=False); res.raise_for_status(); out=[]
+        if res.status_code != 207:
+            raise ValueError("Unexpected WebDAV response")
+        root = ET.fromstring(res.content)
+        if root.tag != '{DAV:}multistatus':
+            raise ValueError("Invalid WebDAV listing")
+        nodes = root.findall('{DAV:}response')
+        folder = urlsplit(p)
+        folder_path = unquote(folder.path).rstrip('/')
+        seen = set()
+        for node in nodes:
+            if node.find('{DAV:}status') is not None or not node.findtext('{DAV:}href'):
+                raise ValueError("Incomplete WebDAV entry")
+            href = urlsplit(node.findtext("{DAV:}href"))
+            if ((href.scheme or href.netloc) and
+                    (href.scheme != 'https' or href.hostname != folder.hostname or
+                     (href.port or 443) != folder.port or href.username is not None)):
+                raise ValueError("Unexpected WebDAV origin")
+            raw_path = href.path.rstrip('/')
+            entry = unquote(raw_path)
+            if not href.path.startswith('/') or href.query or href.fragment or entry in seen:
+                raise ValueError("Unexpected WebDAV entry")
+            seen.add(entry)
+            prop = next((ps.find('{DAV:}prop') for ps in node.findall('{DAV:}propstat')
+                         if ' 200 ' in ps.findtext('{DAV:}status','') and ps.find('{DAV:}prop/{DAV:}resourcetype') is not None), None)
+            if prop is None:
+                raise ValueError("Incomplete WebDAV properties")
+            isdir=prop.find('{DAV:}resourcetype/{DAV:}collection') is not None
+            if entry == folder_path and isdir:
+                continue
+            if unquote(raw_path.rpartition('/')[0]) != folder_path or entry == folder_path:
+                raise ValueError("Unexpected WebDAV path")
+            name = component(unquote(raw_path.rpartition('/')[2]))
+            out.append((name,isdir,int(prop.findtext('{DAV:}getcontentlength')) if prop.findtext('{DAV:}getcontentlength') else None,0))
+        if folder_path not in seen:
+            raise ValueError("Incomplete WebDAV listing")
+        return out
+
+    @contextmanager
+    def webdav_file(self, path, sample=False):
+        url = self.base.rstrip("/") + "/" + quote(path.strip("/"))
+        origin = urlsplit(self.base)
+        headers = {"Range": "bytes=0-0"} if sample else {}
+        # A separate session keeps Basic auth, cookies and netrc off CDN requests.
+        with requests.Session() as delivery:
+            delivery.trust_env = False
+            delivery.verify = self.session.verify
+            client = self.session
+            for _ in range(5):
+                with client.get(url, headers=headers, stream=True, timeout=(30, 180),
+                                allow_redirects=False) as response:
+                    if response.status_code == 200 or (sample and response.status_code == 206):
+                        yield response
+                        return
+                    if not response.is_redirect:
+                        raise DownloadError(f"WebDAV file request returned HTTP {response.status_code}.")
+                    url = urljoin(url, response.headers["Location"])
+                    target = urlsplit(url)
+                    if (target.scheme != "https" or target.username is not None or
+                            "\\" in url or target.fragment):
+                        raise DownloadError("WebDAV file redirect has an unsupported address.")
+                    if target.hostname == origin.hostname and (target.port or 443) == origin.port:
+                        continue
+                    approved={}
+                    for entry in os.getenv("CINK_WEBDAV_DELIVERY_HOSTS","").split(";"):
+                        source,separator,hosts=entry.partition("=")
+                        if separator:
+                            approved[source.strip().lower()]={h.strip().lower() for h in hosts.split(",") if h.strip()}
+                    seedr=(origin.hostname=="dav.seedr.cc" and
+                           re.fullmatch(r"(?:nw|rd)[0-9]+\.seedr\.cc",target.hostname or ""))
+                    if ((origin.port or 443)!=443 or (target.port or 443)!=443 or
+                            not (seedr or target.hostname in approved.get(origin.hostname,set()))):
+                        host=target.hostname or "unknown"
+                        raise DownloadError(f"WebDAV redirect to {host} is not approved. Ask the administrator to verify and allow this delivery host.")
+                    client = delivery
+            raise DownloadError("WebDAV file exceeded the redirect limit.")
+
+    def download(self,path,dst):
+        p=posixpath.join(self.base,path.lstrip('/'))
+        if self.c["protocol"] == "smb":
+            import smbclient
+            with smbclient.open_file(self.smb_path(path), mode="rb", **self.smb_options()) as source:
+                while block := source.read(1024 * 1024):
+                    dst.write(block)
+                    record_traffic(len(block))
+
+        elif self.c['protocol']=='sftp':
+            previous=0
+            def progress(done,total):
+                nonlocal previous
+                record_traffic(done-previous); previous=done
+            self.ftp.getfo(p,dst,callback=progress)
+        elif self.c['protocol'] in ('ftp','ftps'):
+            def write(block):
+                dst.write(block)
+                record_traffic(len(block))
+            self.ftp.retrbinary("RETR " + p, write, blocksize=1024*1024)
+        else:
+            with self.webdav_file(path) as response:
+                for block in response.iter_content(1024*1024):
+                    dst.write(block)
+                    record_traffic(len(block))
+
+    def read_sample(self, path):
+        protocol = self.c["protocol"]
+        if protocol == "webdav":
+            with self.webdav_file(path, sample=True) as response:
+                return next(response.iter_content(1), b"")
+        if protocol == "smb":
+            import smbclient
+            with smbclient.open_file(self.smb_path(path), mode="rb", **self.smb_options()) as source:
+                return source.read(1)
+        full_path = posixpath.join(self.base, path.lstrip("/"))
+        if protocol == "sftp":
+            with self.ftp.open(full_path, "rb") as source:
+                return source.read(1)
+        with self.ftp.transfercmd("RETR " + full_path) as stream:
+            return stream.recv(1)
+    def close(self):
+        if self.smb_cache:
+            import smbclient
+            smbclient.reset_connection_cache(connection_cache=self.smb_cache, fail_on_error=False)
+        for resource in (self.ftp, self.ssh, self.session):
+            if resource is not None:
+                try:
+                    resource.close()
+                except Exception:
+                    pass
+
+
+def notification_config():
+    encrypted=preference('notifications','')
+    return json.loads(CIPHER.decrypt(encrypted.encode()).decode()) if encrypted else {}
+
+def valid_service_url(value, https_only=False):
+    try:
+        parsed = urlsplit(value)
+        return bool(parsed.scheme in (("https",) if https_only else ("http", "https"))
+                    and parsed.hostname and parsed.username is None and parsed.password is None
+                    and not parsed.fragment and not parsed.query and parsed.port != 0)
+    except ValueError:
+        return False
+
+def send_notice(provider,config,message):
+    if not config.get("token") or (provider == "telegram" and not config.get("target")):
+        raise ValueError("Complete the notification configuration first")
+    if provider == "gotify" and not valid_service_url(config.get("url", "")):
+        raise ValueError("Invalid notification server")
+    if provider=='telegram':
+        response=requests.post('https://api.telegram.org/bot'+config['token']+'/sendMessage',json={'chat_id':config['target'],'text':message},timeout=10,allow_redirects=False)
+    else:
+        response=requests.post(config['url'].rstrip('/')+'/message',headers={'X-Gotify-Key':config['token']},json={'title':'Cink','message':message},timeout=10,allow_redirects=False)
+    if not 200 <= response.status_code < 300: raise ValueError('Notification delivery failed')
+    if provider == 'telegram' and response.json().get('ok') is False:
+        raise ValueError('Telegram rejected the notification')
+
+def format_run_notice(name,status,run):
+    summary=json.loads(run['summary']) if run else {}
+    progress=summary.get('progress',{})
+    zone=ZoneInfo(app_timezone())
+    def date(value):
+        return datetime.fromtimestamp(value,zone).strftime('%d %b %Y, %I:%M:%S %p %Z') if value else 'Unavailable'
+    seconds=max(0,int((run['end'] or run['start'])-run['start'])) if run else 0
+    duration=f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
+    size=progress.get('bytes_done',0)
+    units=['B','KiB','MiB','GiB','TiB']
+    unit=0
+    while size>=1024 and unit<len(units)-1:
+        size/=1024
+        unit+=1
+    titles={'success':'✅ Sync completed','analyzed':'🔎 Analysis completed',
+            'error':'❌ Sync or analysis failed','cancelled':'⚠️ Run cancelled'}
+    lines=[titles.get(status,'Cink run'),'',f'📁 Job: {name}',f'⏱ Duration: {duration}']
+    if status in ('success','analyzed'):
+        if status=='success':
+            elapsed=progress.get('transfer_seconds') or (max(0,(run['end'] or run['start'])-run['start']) if run else 0)
+            speed=progress.get('bytes_done',0)/elapsed if elapsed else 0
+            speed_unit=0
+            while speed>=1024 and speed_unit<len(units)-1:
+                speed/=1024
+                speed_unit+=1
+            if progress.get('bytes_done',0):
+                lines.extend([f'📦 Transferred: {size:.2f} {units[unit]}',
+                              f'🚀 Average speed: {speed:.2f} {units[speed_unit]}/s'])
+            folders=progress.get('folders',0)
+            created=summary.get('created_folders',0)
+            outcomes=[('📄 Files synced',summary.get('downloaded',0)),
+                      ('⏭ Files skipped',summary.get('skipped',0)),
+                      ('📂 Folders created',created),
+                      ('⏭ Folders already present',max(0,folders-created)),
+                      ('🗑 Files removed',summary.get('removed',0)),
+                      ('⚠️ Conflicts preserved',summary.get('conflicts',0)),
+                      ('❌ Errors',summary.get('errors',0))]
+            lines.extend(f'{label}: {count}' for label,count in outcomes if count)
+        else:
+            folders=progress.get('folders',0)
+            planned_folders=summary.get('planned_folders',0)
+            outcomes=[('📄 Files to copy or update',summary.get('downloaded',0)),
+                      ('⏭ Files skipped',summary.get('skipped',0)),
+                      ('📂 Folders to create',planned_folders),
+                      ('⏭ Folders already present',max(0,folders-planned_folders)),
+                      ('🗑 Files to remove',summary.get('planned_removals',0)),
+                      ('❌ Errors',summary.get('errors',0))]
+            lines.extend(f'{label}: {count}' for label,count in outcomes if count)
+    if status=='error':
+        logs=(run['logs'] or '') if run else ''
+        reason=('A transfer failed. Check file access and the run details.' if 'Transfer failed:' in logs
+                else 'Source listing failed. Check connection and folder permissions.' if 'listing failed' in logs
+                else 'Check paths, permissions and connection settings.')
+        lines.append('🔴 Reason: '+reason)
+    if status=='cancelled':
+        lines.append('ℹ️ The run stopped before completion.')
+    lines.extend([f'🕒 Started: {date(run["start"] if run else None)}',
+                  f'🏁 Completed: {date(run["end"] if run else None)}'])
+    return '\n'.join(lines)
+
+def notify_run(jid,status,rid=None):
+    try:
+        if status not in preference('notification_types', ['success', 'error']): return
+        with db() as c:
+            row=c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
+            run=c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone() if rid else None
+        name=row['name'] if row else 'Sync job'
+        message=format_run_notice(name,status,run)
+        for provider,config in notification_config().items():
+            if provider in ('telegram','gotify') and config.get('enabled'):
+                try: send_notice(provider,config,message)
+                except Exception: event('error',provider+' notification delivery failed')
+    except Exception: event('error','Notification configuration could not be read')
+
+def run_job(jid,analyze=False):
+    rid=uuid.uuid4().hex
+    with GUARD:
+        if UPDATING: return {'status':'update_in_progress'}
+        if jid in LOCKS: return {'status':'already_running'}
+        with db() as c:
+            job_row = c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
+            if not job_row:
+                return {"status": "not_found"}
+            job_name = job_row["name"]
+        cancel=threading.Event(); LOCKS[jid]=cancel
+        progress=RunProgress(jid,rid,analyze)
+    event('info',f'{"Analysis" if analyze else "Sync"} started for “{job_name}”.')
+    start=time.time(); logs=RunLog(); counts={'downloaded':0,'skipped':0,'conflicts':0,'errors':0};
+    with db() as c:
+        c.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?)",
+                  (rid, jid, start, None, "running", json.dumps(counts), ""))
+    remote = None
+    counts.update(removed=0, planned_removals=0, planned_folders=0, created_folders=0)
+    seen = set()
+    FILESYSTEM.acquire()
+    try:
+        progress.update(phase="Scanning")
+        with db() as c: j=c.execute('select * from jobs where id=?',(jid,)).fetchone()
+        if not j: raise ValueError('Job not found')
+        j=dict(j); root=safe_path(j['dest_mount'],j['dest_path']); validate_job(Job(**{k:v for k,v in j.items() if k != "schedule_ui"}))
+        remote=None; localroot=None
+        if j['source_type']=='local':
+            localroot=safe_path(j['source_mount'],j['source_path'])
+        else: remote=Remote(connrow(j['source_connection'])); remote.open()
+        progress.update(phase="Verifying")
+        # Keep the plan on disk so large trees do not require a list of every file.
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf8") as plan_file:
+            def plan_item(relative, directory, size, mtime):
+                plan_file.write(json.dumps([relative, directory, size, mtime]) + "\n")
+
+            def scan(rel=""):
+                if cancel.is_set():
+                    return
+                try:
+                    if remote:
+                        entries = remote.list(posixpath.join(j["source_path"], rel).strip("/"))
+                    else:
+                        def local_entries():
+                            for item in contained(localroot, rel).iterdir():
+                                relative = "/".join(filter(None, (rel, item.name)))
+                                item = contained(localroot, relative)
+                                info = item.stat()
+                                yield item.name, item.is_dir(), info.st_size, info.st_mtime
+                        entries = local_entries()
+                    for name, isdir, size, mtime in entries:
+                        if cancel.is_set():
+                            return
+                        component(name)
+                        relative = "/".join(filter(None, (rel, name)))
+                        if not storage.selected(j, relative, isdir):
+                            continue
+                        destination = contained(root, relative, False)
+                        progress.discover(relative, isdir, size)
+                        if j["delete_extras"]:
+                            seen.add(os.path.normcase(relative))
+                        if destination.exists() and destination.is_dir() != isdir:
+                            raise ValueError("File and folder collision")
+                        if isdir:
+                            if localroot and contained(localroot, relative).samefile(root):
+                                raise ValueError("Source contains destination alias")
+                            if not destination.exists():
+                                counts["planned_folders"] += 1
+                                plan_item(relative, True, size, mtime)
+                            scan(relative)
+                        else:
+                            source = contained(localroot, relative) if localroot else None
+                            if file_needs_transfer(destination, size, mtime, source, cancel):
+                                progress.plan_file(size)
+                                plan_item(relative, False, size, mtime)
+                            else:
+                                counts["skipped"] += 1
+                                progress.finish_file(relative, "Skipped")
+                                if not analyze:
+                                    info = destination.stat()
+                                    if source and mtime and abs(info.st_mtime - mtime) > 2:
+                                        source_info = source.stat()
+                                        try:
+                                            os.utime(destination, ns=(info.st_atime_ns, source_info.st_mtime_ns))
+                                        except OSError:
+                                            pass
+                                        info = destination.stat()
+                                    with db() as c:
+                                        c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
+                                                  (jid, relative, info.st_size, info.st_mtime))
+                except InterruptedError:
+                    cancel.set()
+                except Exception:
+                    counts["errors"] += 1
+                    logs.append("Remote listing failed" if remote else
+                                "Source verification failed. Check paths and permissions.")
+
+            scan()
+            if not cancel.is_set() and not counts["errors"]:
+                plan_file.seek(0)
+                progress.update(phase="Analyzing" if analyze else "Transferring")
+                workers=1 if analyze else max(1,min(4,int(j.get("parallel_transfers",1))))
+                counts_lock=threading.Lock()
+                def transfer_file(relative,size,mtime):
+                    temp = None
+                    worker_remote=remote
+                    try:
+                        destination=contained(root,relative,False)
+                        if remote and workers>1:
+                            worker_remote=Remote(remote.c)
+                            worker_remote.open()
+                        source = contained(localroot, relative) if localroot else None
+                        # Recheck the destination in case another process changed it after verification.
+                        if not file_needs_transfer(destination, size, mtime, source, cancel):
+                            with counts_lock: counts["skipped"] += 1
+                            progress.finish_file(relative, "Skipped", planned=True)
+                            return
+                        progress.item(relative, "Transferring", size)
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        before = source.stat() if source else None
+                        if before and (before.st_size != size or before.st_mtime != mtime):
+                            raise ValueError("Source changed after verification")
+                        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".cink-", delete=False) as output:
+                            temp = Path(output.name)
+                            with ProgressWriter(output, progress, cancel) as writer:
+                                if worker_remote:
+                                    download_with_retry(worker_remote, posixpath.join(j["source_path"], relative).strip("/"), writer, cancel)
+                                else:
+                                    with source.open("rb") as stream:
+                                        shutil.copyfileobj(stream, writer, 1024 * 1024)
+                                output.flush()
+                                os.fsync(output.fileno())
+                        if cancel.is_set():
+                            return
+                        if size is not None and temp.stat().st_size != size:
+                            raise ValueError("Transfer length mismatch")
+                        if file_digest(temp, cancel) != writer.digest.digest():
+                            raise ValueError("Staged file checksum mismatch")
+                        if source:
+                            after = source.stat()
+                            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                                raise ValueError("Source changed during transfer")
+                            os.utime(temp, ns=(after.st_atime_ns, after.st_mtime_ns))
+                        elif mtime:
+                            os.utime(temp, (mtime, mtime))
+                        destination = contained(root, relative, False)
+                        existed = destination.exists()
+                        if existed:
+                            with db() as c:
+                                prev = c.execute("SELECT size,mtime FROM state WHERE job_id=? AND path=?",
+                                                 (jid, relative)).fetchone()
+                            info = destination.stat()
+                            if not prev or info.st_size != prev["size"] or abs(info.st_mtime - prev["mtime"]) > 2:
+                                backup = destination.with_name(destination.name + ".conflict-" + uuid.uuid4().hex)
+                                with destination.open("rb") as original, backup.open("xb") as saved:
+                                    shutil.copyfileobj(original, saved)
+                                    saved.flush()
+                                    os.fsync(saved.fileno())
+                                if file_digest(backup, cancel) != file_digest(destination, cancel):
+                                    raise ValueError("Conflict backup verification failed")
+                                with counts_lock: counts["conflicts"] += 1
+                                logs.append(f"Preserved destination edit: {backup.name}")
+                            latest = destination.stat()
+                            if (latest.st_size, latest.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+                                raise ValueError("Destination changed before replacement")
+                        if existed:
+                            os.replace(temp, destination)
+                        else:
+                            storage.publish(temp, destination)
+                        with counts_lock: counts["downloaded"] += 1
+                        progress.finish_file(relative, "Transferred")
+                        info = destination.stat()
+                        with db() as c:
+                            c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
+                                      (jid, relative, info.st_size, info.st_mtime))
+                    except InterruptedError:
+                        cancel.set()
+                        return
+                    except Exception as exc:
+                        with counts_lock: counts["errors"] += 1
+                        progress.finish_file(relative, "Failed")
+                        reason = f" ({exc})" if isinstance(exc, DownloadError) else ""
+                        logs.append(f"Transfer failed: {relative}{reason}")
+                    finally:
+                        if temp:
+                            temp.unlink(missing_ok=True)
+                        if worker_remote is not None and worker_remote is not remote:
+                            worker_remote.close()
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    pending=deque()
+                    for line in plan_file:
+                        if cancel.is_set():
+                            break
+                        relative, isdir, size, mtime = json.loads(line)
+                        destination = contained(root, relative, False)
+                        if isdir:
+                            if analyze:
+                                logs.append(f"Create folder: {relative}")
+                            else:
+                                existed=destination.exists()
+                                destination.mkdir(parents=True, exist_ok=True)
+                                if not existed: counts["created_folders"] += 1
+                            continue
+                        if analyze:
+                            logs.append(f'{"Update" if destination.exists() else "Create"}: {relative}')
+                            counts["downloaded"] += 1
+                            progress.finish_file(relative, "Planned")
+                            continue
+                        pending.append(pool.submit(transfer_file,relative,size,mtime))
+                        if len(pending)>=workers:
+                            pending.popleft().result()
+                    while pending:
+                        pending.popleft().result()
+        if j["delete_extras"] and not cancel.is_set() and not counts["errors"]:
+            plan = list(storage.candidates(root, j, seen, cancel, source=localroot))
+            counts["planned_removals"] = len(plan)
+            for rel, snapshot in plan:
+                if cancel.is_set():
+                    break
+                if analyze:
+                    logs.append(f"Would remove: {rel}")
+                    continue
+                if localroot and contained(localroot, rel, False).exists():
+                    raise ValueError("Source changed since listing")
+                storage.archive(root, rid, rel, snapshot)
+                counts["removed"] += 1
+                logs.append(f"Removed: {rel} → .cink-trash/{rid}/{rel}")
+                with db() as c:
+                    c.execute("DELETE FROM state WHERE job_id=? AND path=?", (jid,rel))
+        elif j["delete_extras"]:
+            logs.append("Skipped removals because the run did not finish cleanly.")
+        status='cancelled' if cancel.is_set() else ('error' if counts['errors'] else 'analyzed' if analyze else 'success')
+    except Exception as e: status='error'; counts['errors']+=1; logs.append('Operation failed. Check paths, permissions and connection settings.')
+    finally:
+        FILESYSTEM.release()
+        if remote: remote.close()
+        progress.update(phase="Finished")
+        counts["progress"] = progress.snapshot()
+    try:
+        summary=json.dumps(counts)
+        with db() as c:
+            c.execute("UPDATE runs SET end=?,status=?,summary=?,logs=? WHERE id=?",
+                      (time.time(), status, summary, "\n".join(logs), rid))
+    finally:
+        with GUARD:
+            LOCKS.pop(jid,None)
+            with PROGRESS_LOCK:
+                PROGRESS.pop(jid,None)
+    outcome = {"success":"completed", "analyzed":"completed", "error":"failed",
+               "cancelled":"was cancelled", "interrupted":"was interrupted"}.get(status, "finished")
+    event('error' if status=='error' else 'info',
+          f'{"Analysis" if analyze else "Sync"} for “{job_name}” {outcome}.')
+    notify_run(jid,status,rid)
+    return {'run_id':rid,'status':status,'counts':counts,'logs':logs}
+
+def scheduled(jid):
+    # Keep the scheduler worker occupied until completion so max_instances applies.
+    with db() as c:
+        row = c.execute("SELECT enabled FROM jobs WHERE id=?", (jid,)).fetchone()
+    if row and row["enabled"]:
+        run_job(jid)
+
+def refresh_schedule():
+    with SCHEDULE_LOCK:
+        zone = app_timezone()
+        with db() as c:
+            jobs = c.execute("SELECT * FROM jobs WHERE enabled=1").fetchall()
+        names = {j["id"]: j["name"] for j in jobs}
+        wanted = {}
+        for j in jobs:
+            if j["cron"]:
+                key = ("cron", j["cron"], zone)
+            elif j["interval"] > 0:
+                key = ("interval", max(60, j["interval"]), j["schedule_anchor"] or j["created"] or time.time())
+            else:
+                continue
+            wanted[j["id"]] = key
+        for jid in list(SCHEDULE_KEYS):
+            if jid not in wanted:
+                if sched.get_job(jid):
+                    sched.remove_job(jid)
+                del SCHEDULE_KEYS[jid]
+        for jid, key in wanted.items():
+            if SCHEDULE_KEYS.get(jid) == key and sched.get_job(jid):
+                continue
+            try:
+                if key[0] == "cron":
+                    trigger = CronTrigger.from_crontab(key[1], timezone=key[2])
+                else:
+                    trigger = IntervalTrigger(seconds=key[1],
+                        start_date=datetime.fromtimestamp(key[2], timezone.utc), timezone=timezone.utc)
+                sched.add_job(scheduled, trigger, args=[jid], id=jid, replace_existing=True,
+                              max_instances=1, coalesce=True, misfire_grace_time=60)
+                SCHEDULE_KEYS[jid] = key
+            except (ValueError, TypeError, OverflowError):
+                if sched.get_job(jid):
+                    sched.remove_job(jid)
+                SCHEDULE_KEYS.pop(jid, None)
+                event("error", f"Schedule for “{names[jid]}” needs attention.")
+
+
+@app.get('/health')
+def health(): return {'status':'ok'}
+@app.get('/api/mounts')
+def mounts(): return [{'id':k,'path':str(v),'available':v.is_dir()} for k,v in MOUNTS.items()]
+
+@app.post('/api/ssh/inspect')
+def inspect_ssh(x: SSHHost):
+    try:
+        fingerprint = ssh_fingerprint(ssh_host_key(x.host, x.port))
+    except (OSError, paramiko.SSHException, EOFError):
+        raise HTTPException(400, "Could not read the SSH host key. Check the hostname and port.") from None
+    saved = preference("ssh-host-key:" + ssh_hostname(x.host, x.port))
+    return {"fingerprint": fingerprint, "previous": saved, "approved": saved == fingerprint}
+
+@app.post('/api/ssh/approve')
+def approve_ssh(x: SSHApproval):
+    result = inspect_ssh(x)
+    if result["fingerprint"] != x.fingerprint:
+        raise HTTPException(409, "The SSH host key changed. Inspect it again.")
+    key = "ssh-host-key:" + ssh_hostname(x.host, x.port)
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT value FROM preferences WHERE key=?", (key,)).fetchone()
+        previous = json.loads(row["value"]) if row else None
+        if previous != x.previous:
+            raise HTTPException(409, "SSH approval changed. Inspect it again.")
+        c.execute("INSERT OR REPLACE INTO preferences VALUES(?,?)", (key, json.dumps(x.fingerprint)))
+    return {"status": "approved"}
+
+@app.get('/api/connections')
+def connections():
+    with db() as c:
+        return [dict(row) for row in c.execute(
+            "SELECT id,name,protocol,host,port,username,path,verify_tls FROM connections")]
+
+@app.get('/api/providers')
+def providers():
+    return {protocol: {
+        "list": True, "read": True, "destination": protocol == "local",
+        "compare_mtime": protocol in ("local", "sftp", "smb"),
+        "default_port": DEFAULT_PORTS.get(protocol),
+    } for protocol in ("local", *DEFAULT_PORTS)}
+
+@app.post('/api/connections')
+def save_connection(x:Connection):
+    check_provider(x.model_dump())
+    cid=uuid.uuid4().hex; port=x.port or DEFAULT_PORTS[x.protocol]
+    with db() as c:c.execute('insert into connections values(?,?,?,?,?,?,?,?,?)',(cid,x.name,x.protocol,x.host,port,x.username,CIPHER.encrypt(x.password.encode()).decode(),x.path,int(x.verify_tls)))
+    return {'id':cid,'status':'saved'}
+
+@app.put('/api/connections/{cid}')
+def update_connection(cid: str, x: ConnectionUpdate):
+    check_provider(x.model_dump())
+    port = x.port or DEFAULT_PORTS[x.protocol]
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT protocol,host,port,username FROM connections WHERE id=?", (cid,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Connection not found")
+        encrypted = None
+        if x.password is not None:
+            encrypted = CIPHER.encrypt(x.password.encode()).decode()
+        elif tuple(row) != (x.protocol, x.host, port, x.username):
+            raise HTTPException(400, "Enter a password for the changed server or account")
+        c.execute("""UPDATE connections SET name=?,protocol=?,host=?,port=?,username=?,
+                     path=?,verify_tls=?,password=coalesce(?,password) WHERE id=?""",
+                  (x.name, x.protocol, x.host, port, x.username, x.path, x.verify_tls, encrypted, cid))
+    return {"id": cid, "status": "saved"}
+
+@app.post('/api/connections/{cid}/test')
+def test_connection(cid):
+    return check_connection(connrow(cid))
+
+@app.post('/api/connections/test')
+def test_new_connection(x: Connection):
+    settings = x.model_dump()
+    check_provider(settings)
+    return check_connection(settings)
+
+@app.post('/api/connections/browse')
+def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | None = None):
+    settings = x.model_dump()
+    if not x.password:
+        if not connection_id:
+            raise HTTPException(400, "Enter a password first.")
+        saved = connrow(connection_id)
+        if (any(saved[k] != settings[k] for k in ("host", "protocol", "username")) or
+                saved["port"] != (x.port or DEFAULT_PORTS[x.protocol])):
+            raise HTTPException(400, "Enter a password for the changed server or account.")
+        settings["password"] = saved["password"]
+    check_provider(settings)
+    path = str(validate_path(path, remote=True)).strip("/")
+    if path == ".":
+        path = ""
+    remote = Remote(settings)
+    try:
+        remote.open()
+        return {"items": [{"name": name, "is_directory": directory}
+                          for name, directory, _, _ in remote.list(path) if directory]}
+    except Exception:
+        raise HTTPException(400, "Could not browse this folder. Check the server, credentials and SSH approval.") from None
+    finally:
+        remote.close()
+
+@app.post('/api/connections/{cid}/preview')
+def test_edited_connection(cid: str, x: ConnectionUpdate):
+    settings = x.model_dump()
+    saved = connrow(cid)
+    if x.password is None:
+        if (any(saved[k] != settings[k] for k in ("host", "protocol", "username")) or
+                saved["port"] != (x.port or DEFAULT_PORTS[x.protocol])):
+            raise HTTPException(400, "Enter a password for the changed server or account")
+        settings["password"] = saved["password"]
+    check_provider(settings)
+    return check_connection(settings)
+
+def check_connection(settings):
+    remote = None
+    detail = "Could not connect. Check the hostname, port and protocol."
+    try:
+        remote = Remote(settings)
+        remote.open()
+        detail = "Could not list the configured root. Check the path, listing permissions and server response."
+        entries = remote.list("")
+        read = False
+        sample = next((name for name, isdir, size, _ in entries if not isdir and size != 0), None)
+        if sample is not None:
+            detail = "Folder listed, but reading a sample file failed. Check download permissions and connectivity."
+            if not remote.read_sample(sample):
+                raise DownloadError("The sample file returned no data.")
+            read = True
+        return {"status": "ok", "entries": len(entries), "file_read": read}
+    except DownloadError as exc:
+        detail = str(exc)
+    except (ssl.SSLError, requests.exceptions.SSLError):
+        detail = "TLS verification failed. Check the certificate chain and hostname."
+    except paramiko.AuthenticationException:
+        detail = "Authentication failed. Check the username and password."
+    except (FileNotFoundError, paramiko.SSHException):
+        if settings["protocol"] == "sftp" and remote.ftp is None:
+            detail = "Check the SSH service and its verified key in the configured known_hosts file."
+    except ftplib.error_perm as exc:
+        if str(exc).startswith("530"):
+            detail = "Authentication failed. Check the username and password."
+    except requests.HTTPError as exc:
+        if exc.response.status_code == 401:
+            detail = "Authentication failed. Check the username and password."
+    except Exception:
+        pass
+    finally:
+        if remote:
+            remote.close()
+    raise HTTPException(400, detail)
+
+@app.delete('/api/connections/{cid}')
+def del_connection(cid):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute('select 1 from jobs where source_connection=?',(cid,)).fetchone():raise HTTPException(409,'Connection is used by a job')
+        if c.execute("SELECT 1 FROM directories WHERE connection_id=?", (cid,)).fetchone():
+            raise HTTPException(409, "Connection is used by a directory")
+        c.execute('delete from connections where id=?',(cid,))
+    return {'status':'deleted'}
+
+def directory_values(x, c):
+    if bool(x.mount) == bool(x.connection_id):
+        raise HTTPException(400, "Choose one storage source")
+    path = str(validate_path(x.path, remote=bool(x.connection_id))).strip("/")
+    if path == ".":
+        path = ""
+    if x.mount:
+        if not safe_path(x.mount, path).is_dir():
+            raise HTTPException(400, "Choose a local folder")
+    elif not c.execute("SELECT 1 FROM connections WHERE id=?", (x.connection_id,)).fetchone():
+        raise HTTPException(404, "Connection not found")
+    if not x.name.strip():
+        raise HTTPException(400, "Enter a directory name")
+    return x.name.strip(), x.mount, x.connection_id, path
+
+@app.get('/api/directories')
+def directories():
+    with db() as c:
+        return [dict(row) for row in c.execute("SELECT * FROM directories ORDER BY name")]
+
+@app.post('/api/directories')
+def create_directory(x: Directory):
+    did = uuid.uuid4().hex
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        values = directory_values(x, c)
+        existing = c.execute("""SELECT id FROM directories WHERE name=? AND mount IS ?
+                                AND connection_id IS ? AND path=?""", values).fetchone()
+        if existing:
+            return {"id": existing["id"]}
+        c.execute("INSERT INTO directories VALUES(?,?,?,?,?)", (did, *values))
+    return {"id": did}
+
+@app.put('/api/directories/{did}')
+def update_directory(did: str, x: Directory):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("SELECT * FROM directories WHERE id=?", (did,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Directory not found")
+        values = directory_values(x, c)
+        used = c.execute("SELECT 1 FROM jobs WHERE source_directory=? OR dest_directory=?", (did, did)).fetchone()
+        if used and values[1:] != (row["mount"], row["connection_id"], row["path"]):
+            raise HTTPException(409, "A job uses this directory. Change the job first.")
+        c.execute("UPDATE directories SET name=?,mount=?,connection_id=?,path=? WHERE id=?", (*values, did))
+    return {"id": did}
+
+@app.delete('/api/directories/{did}')
+def delete_directory(did: str):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT 1 FROM jobs WHERE source_directory=? OR dest_directory=?", (did, did)).fetchone():
+            raise HTTPException(409, "Directory is used by a job")
+        c.execute("DELETE FROM directories WHERE id=?", (did,))
+    return {"status": "deleted"}
+
+@app.get('/api/connections/{cid}/files')
+def remote_files(cid: str, path: str = ""):
+    validate_path(path, remote=True)
+    remote = Remote(connrow(cid))
+    try:
+        remote.open()
+        return {"items": [{"name": name, "is_directory": directory, "size": size, "modified": mtime}
+                          for name, directory, size, mtime in remote.list(path.strip("/"))]}
+    except Exception:
+        raise HTTPException(400, "Could not list this remote folder. Check the path and connection.") from None
+    finally:
+        remote.close()
+
+@app.get('/api/jobs')
+def jobs():
+    with db() as c:
+        rows = c.execute('select * from jobs order by created desc').fetchall()
+    result = []
+    for row in rows:
+        scheduled_job = sched.get_job(row["id"])
+        next_run = scheduled_job.next_run_time if scheduled_job else None
+        result.append(dict(row) | {"schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
+                                   "delete_extras": bool(row["delete_extras"]),
+                                   "next_run": next_run.timestamp() if next_run else None})
+    return result
+
+@contextmanager
+def editable_job(jid):
+    with GUARD:
+        if jid in LOCKS:
+            raise HTTPException(409, "Cancel the active run first")
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
+                raise HTTPException(404, "Job not found")
+            yield c
+
+def validate_job_settings(job):
+    if not job.name.strip() or len(job.name) > 100:
+        raise HTTPException(400, "Enter a sync job name of up to 100 characters")
+    if job.cron:
+        try:
+            CronTrigger.from_crontab(job.cron, timezone=app_timezone())
+        except (ValueError, TypeError):
+            raise HTTPException(400, "Enter a valid five-field cron schedule") from None
+    if job.interval and job.interval < 60:
+        raise HTTPException(400, "Schedule intervals must be at least 60 seconds")
+    for patterns in (job.include_patterns, job.exclude_patterns):
+        if len(patterns) > 8192:
+            raise HTTPException(400, "File filters are too long")
+        for pattern in patterns.splitlines():
+            if pattern.startswith("/") or "\\" in pattern or ".." in pattern.split("/") or chr(0) in pattern:
+                raise HTTPException(400, "Use relative file filter patterns")
+
+def normalize_schedule(job):
+    if job.automatic is False:
+        return job.model_copy(update={"enabled": False, "cron": "", "interval": 0})
+    if job.automatic is True and not job.cron and not job.interval:
+        return job.model_copy(update={"cron": "0 0 1 * *"})
+    return job
+def validate_job(job):
+    dest = safe_path(job.dest_mount, job.dest_path)
+    if '.cink-trash' in dest.parts:
+        raise HTTPException(400, 'Choose a folder outside mirror recovery storage')
+    if not dest.is_dir():
+        raise HTTPException(400, "Destination must be a directory")
+    if job.source_type == "local":
+        source = safe_path(job.source_mount, job.source_path)
+        if not source.is_dir() or storage.overlaps(source, dest):
+            raise HTTPException(400, "Choose separate, non-overlapping directories")
+    else:
+        validate_path(job.source_path, remote=True)
+        with db() as c:
+            if not c.execute("SELECT 1 FROM connections WHERE id=?", (job.source_connection,)).fetchone():
+                raise HTTPException(400, "Choose an existing connection")
+
+
+def save_directory_refs(c, jid, job):
+    for did, mount, connection, path in (
+        (job.source_directory, job.source_mount if job.source_type == "local" else None,
+         job.source_connection if job.source_type == "connection" else None, job.source_path),
+        (job.dest_directory, job.dest_mount, None, job.dest_path),
+    ):
+        if not did:
+            continue
+        row = c.execute("SELECT * FROM directories WHERE id=?", (did,)).fetchone()
+        normalized = str(PurePosixPath(path or ".")).strip("/")
+        if normalized == ".":
+            normalized = ""
+        if not row or (row["mount"], row["connection_id"], row["path"]) != (mount or None, connection or None, normalized):
+            raise HTTPException(409, "Directory changed. Select it again.")
+    c.execute("UPDATE jobs SET source_directory=?,dest_directory=? WHERE id=?",
+              (job.source_directory, job.dest_directory, jid))
+
+@app.post('/api/jobs')
+def save_job(x:Job):
+    x=normalize_schedule(x)
+    validate_job_settings(x)
+    validate_job(x)
+    if x.source_type=='connection' and not x.source_connection:raise HTTPException(400,'Choose a source connection')
+    if x.dest_mount not in MOUNTS:raise HTTPException(400,'Invalid destination mount')
+    jid=uuid.uuid4().hex
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        c.execute('insert into jobs(id,name,source_type,source_connection,source_path,dest_mount,dest_path,enabled,interval,cron,include_patterns,exclude_patterns,created,source_mount,delete_extras) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(jid,x.name,x.source_type,x.source_connection,x.source_path,x.dest_mount,x.dest_path,int(x.enabled),x.interval,x.cron,x.include_patterns,x.exclude_patterns,time.time(),x.source_mount,int(x.delete_extras)))
+        c.execute("UPDATE jobs SET schedule_anchor=created WHERE id=?", (jid,))
+        c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (json.dumps(x.schedule_ui) if x.schedule_ui else None, jid))
+        c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (x.parallel_transfers,jid))
+        save_directory_refs(c, jid, x)
+    refresh_schedule();event('info',f'“{x.name}” was created.');return {'id':jid}
+@app.put('/api/jobs/{jid}')
+def update_job(jid,x:Job):
+    x=normalize_schedule(x)
+    validate_job_settings(x)
+    validate_job(x)
+    with editable_job(jid) as c:
+        previous = c.execute("SELECT interval,cron FROM jobs WHERE id=?", (jid,)).fetchone()
+        if (previous["interval"], previous["cron"]) != (x.interval, x.cron):
+            c.execute("UPDATE jobs SET schedule_anchor=? WHERE id=?", (time.time(), jid))
+            if not x.schedule_ui:
+                c.execute("UPDATE jobs SET schedule_ui=NULL WHERE id=?", (jid,))
+        if x.schedule_ui is not None:
+            c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (json.dumps(x.schedule_ui), jid))
+        c.execute('update jobs set name=?,source_type=?,source_connection=?,source_mount=?,source_path=?,dest_mount=?,dest_path=?,enabled=?,interval=?,cron=?,include_patterns=?,exclude_patterns=?,delete_extras=? where id=?',(x.name,x.source_type,x.source_connection,x.source_mount,x.source_path,x.dest_mount,x.dest_path,int(x.enabled),x.interval,x.cron,x.include_patterns,x.exclude_patterns,int(x.delete_extras),jid))
+        c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (x.parallel_transfers,jid))
+        save_directory_refs(c, jid, x)
+    refresh_schedule();event('info',f'“{x.name}” was updated.');return {'status':'saved'}
+@app.post('/api/jobs/{jid}/run')
+def start_job(jid,analyze:bool=False):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
+            raise HTTPException(404, "Job not found")
+    with GUARD:
+        if jid in LOCKS:
+            raise HTTPException(409, "This sync job is already running")
+    threading.Thread(target=run_job,args=(jid,analyze),daemon=True).start();return {'status':'started'}
+@app.post('/api/jobs/{jid}/cancel')
+def cancel_job(jid):
+    with GUARD:e=LOCKS.get(jid)
+    if not e:raise HTTPException(409,'Job is not running')
+    e.set()
+    with db() as c:
+        row=c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
+    event('info',f'Stop requested for “{row["name"] if row else "Cink job"}”.')
+    return {'status':'cancelling'}
+@app.post('/api/jobs/{jid}/duplicate')
+def duplicate_job(jid):
+    with db() as c:
+        j=c.execute('select * from jobs where id=?',(jid,)).fetchone()
+        if not j:raise HTTPException(404,'Job not found')
+        d=dict(j);d['id']=uuid.uuid4().hex;d['name']+=' (copy)';d['enabled']=0;d['created']=time.time()
+        c.execute('insert into jobs(id,name,source_type,source_connection,source_path,dest_mount,dest_path,enabled,interval,cron,include_patterns,exclude_patterns,created,source_mount,delete_extras) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tuple(d.get(k,'') for k in ['id','name','source_type','source_connection','source_path','dest_mount','dest_path','enabled','interval','cron','include_patterns','exclude_patterns','created','source_mount','delete_extras']))
+        c.execute("UPDATE jobs SET source_directory=?,dest_directory=? WHERE id=?",
+                  (d["source_directory"], d["dest_directory"], d["id"]))
+        c.execute("UPDATE jobs SET schedule_anchor=created WHERE id=?", (d["id"],))
+        c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (d["schedule_ui"], d["id"]))
+        c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (d["parallel_transfers"],d["id"]))
+    return {'id':d['id']}
+@app.delete('/api/jobs/{jid}')
+def delete_job(jid):
+    with editable_job(jid) as c:
+        c.execute('delete from jobs where id=?',(jid,))
+        c.execute('delete from state where job_id=?',(jid,))
+    refresh_schedule();return {'status':'deleted'}
+@app.post('/api/jobs/{jid}/reset')
+def reset_job(jid):
+    with editable_job(jid) as c:
+        c.execute('delete from state where job_id=?',(jid,))
+    return {'status':'state reset'}
+@app.get('/api/runs')
+def runs(job_id:str|None=None):
+    with db() as c:
+        rows=c.execute('select * from runs where (? is null or job_id=?) order by start desc limit 100',(job_id,job_id)).fetchall()
+    return [dict(x) for x in rows]
+
+@app.get('/api/runs/{rid}')
+def run_detail(rid: str):
+    with db() as c:
+        row = c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Run not found")
+    return dict(row)
+
+@app.get('/api/status')
+def status():
+    with GUARD:
+        active=list(LOCKS)
+        with PROGRESS_LOCK:
+            progress={jid:progress_snapshot(data) for jid,data in PROGRESS.items()}
+    now=int(time.time())
+    samples=[0]*60
+    with TRAFFIC_LOCK:
+        for ts,size in PAYLOAD_TRAFFIC:
+            age=now-ts
+            if 0<=age<60: samples[59-age]+=size
+    return {'active':active,'progress':progress,'timezone':app_timezone(),'traffic':samples,'sample_time':now}
+
+@app.get('/api/dashboard')
+def dashboard_overview(period: Literal["today", "week"] = "today"):
+    with db() as c:
+        return dashboard.overview(c, app_timezone(), period)
+
+@app.get('/api/settings')
+def settings():
+    notices=notification_config()
+    with db() as c:
+        idle = auth.idle_minutes(c)
+    return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
+            'clock_hours':preference('clock_hours','auto'),'clock_date':preference('clock_date','short'),
+            'profile':preference('profile',{'display_name':'Owner','email':''}),
+            'notification_types':preference('notification_types',['success','error']),
+            'notifications':{k:{'enabled':v.get('enabled',False),'configured':bool(v.get('token')),
+                'target':v.get('target',''),'url':v.get('url','')} for k,v in notices.items()},
+            'version':app.version}
+
+@app.put('/api/settings/general')
+def general_settings(data:GeneralSettings):
+    try: ZoneInfo(data.timezone)
+    except (ZoneInfoNotFoundError,ValueError): raise HTTPException(400,'Unknown time zone')
+    save_preference('timezone',data.timezone)
+    if data.idle_minutes is not None:
+        save_preference('idle_minutes',data.idle_minutes)
+    if data.dashboard_show_manual is not None:
+        save_preference('dashboard_show_manual',data.dashboard_show_manual)
+    if data.clock_hours is not None:
+        save_preference('clock_hours',data.clock_hours)
+    if data.clock_date is not None:
+        save_preference('clock_date',data.clock_date)
+    refresh_schedule()
+    event('info','General settings updated')
+    return {'status':'saved'}
+
+@app.get('/api/settings/usage')
+def sync_usage():
+    # Include payload actually written by sync runs, including interrupted transfers.
+    with db() as c:
+        row=c.execute("""SELECT count(*) AS runs,
+            coalesce(sum(CASE WHEN json_valid(summary) THEN
+                coalesce(json_extract(summary,'$.progress.bytes_done'),0) ELSE 0 END),0) AS bytes,
+            coalesce(sum(CASE WHEN json_valid(summary) THEN
+                coalesce(json_extract(summary,'$.downloaded'),0) ELSE 0 END),0) AS files
+            FROM runs WHERE status IN ('success','error','cancelled','interrupted')""").fetchone()
+    return dict(row)
+
+@app.put('/api/settings/profile')
+def profile_settings(data:ProfileSettings):
+    if not data.display_name.strip(): raise HTTPException(400,'Enter a display name')
+    save_preference('profile',data.model_dump())
+    event('info','User profile updated')
+    return {'status':'saved'}
+
+@app.put('/api/settings/notifications/{provider}')
+def notice_settings(provider:str,data:NoticeSettings):
+    if provider not in ('telegram','gotify'): raise HTTPException(404,'Unknown integration')
+    with NOTICE_LOCK:
+        configs=notification_config()
+        config=data.model_dump()
+        if not config['token']: config['token']=configs.get(provider,{}).get('token','')
+        if provider == 'gotify' and config['url'] and not valid_service_url(config['url']):
+            raise HTTPException(400, 'Enter a server URL without credentials, query or fragment')
+        if config['enabled'] and (not config['token'] or (provider=='telegram' and not config['target']) or (provider=='gotify' and not valid_service_url(config['url']))):
+            raise HTTPException(400,'Complete the integration details first')
+        configs[provider]=config
+        save_preference('notifications',CIPHER.encrypt(json.dumps(configs).encode()).decode())
+    event('info',provider+' settings updated')
+    return {'status':'saved'}
+
+@app.put('/api/settings/notification-types')
+def notice_types(data:NoticeTypes):
+    save_preference('notification_types',list(dict.fromkeys(data.types)))
+    event('info','Notification preferences updated')
+    return {'status':'saved'}
+
+@app.post('/api/settings/notifications/{provider}/test')
+def test_notice(provider:str):
+    if provider not in ('telegram','gotify'): raise HTTPException(404,'Unknown integration')
+    config=notification_config().get(provider,{})
+    try: send_notice(provider,config,'Cink notification test')
+    except Exception: raise HTTPException(400,'Notification delivery failed. Check the saved configuration.')
+    event('info',provider+' test notification sent')
+    return {'status':'sent'}
+
+@app.get('/api/logs')
+def application_logs():
+    with db() as c:
+        return [dict(r) for r in c.execute('select ts,level,message from app_events order by ts desc limit 500')]
+
+@app.get('/api/settings/details')
+def application_details():
+    usage = shutil.disk_usage(DB.parent)
+    with db() as c:
+        schema = c.execute("PRAGMA user_version").fetchone()[0]
+        counts = {table: c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                  for table in ("jobs", "runs", "connections", "directories")}
+    return {'name':'Cink','version':app.version,'update_check_available':bool(os.getenv('CINK_RELEASE_URL')),
+            'update_install_available':Path("/run/cink-updater/control.sock").exists(),
+            'schema_version':schema,'records':counts,'disk':{'total':usage.total,'used':usage.used,'free':usage.free}}
+
+@app.get('/api/settings/resources')
+def resource_usage():
+    return metrics.sample()
+
+@app.post('/api/settings/backup')
+def download_backup():
+    directory = tempfile.TemporaryDirectory(prefix="cink-backup-")
+    try:
+        path = Path(directory.name) / "cink-backup.sqlite3"
+        copy_database(DB, path)
+        event("info", "Database backup downloaded")
+        return FileResponse(path, media_type="application/vnd.sqlite3",
+                            filename="cink-backup.sqlite3", background=BackgroundTask(directory.cleanup))
+    except Exception:
+        directory.cleanup()
+        raise HTTPException(500, "Could not create a database backup.") from None
+
+@app.post('/api/settings/check-updates')
+def check_updates():
+    if Path("/run/cink-updater/control.sock").exists():
+        try:
+            item = update_client.request("/check")
+            from .releases import version_tuple
+            return {"installed": app.version, "latest": item["version"],
+                    "update_available": version_tuple(item["version"]) > version_tuple(app.version),
+                    "install_available": True}
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(502, "Could not verify the signed release feed.") from None
+    url=os.getenv('CINK_RELEASE_URL','')
+    if not valid_service_url(url, https_only=True): raise HTTPException(503,'No HTTPS release feed is configured.')
+    try:
+        with requests.get(url,timeout=10,allow_redirects=False,stream=True) as response:
+            if response.status_code != 200:
+                raise ValueError("Unexpected response")
+            body = bytearray()
+            for block in response.iter_content(4096):
+                body.extend(block)
+                if len(body) > 65536:
+                    raise ValueError("Feed too large")
+        latest=str(json.loads(body)['version']).removeprefix('v')
+        def version_parts(v): return tuple(int(p) for p in v.split('.'))
+        newer=version_parts(latest)>version_parts(app.version)
+    except Exception: raise HTTPException(502,'Could not read the release feed.')
+    event('info','Update check completed')
+    return {'installed':app.version,'latest':latest,'update_available':newer}
+
+
+@app.post("/api/settings/install-update")
+def install_update():
+    global UPDATING
+    if not Path("/run/cink-updater/control.sock").exists():
+        raise HTTPException(503, "The optional Docker updater is not configured.")
+    with GUARD:
+        if UPDATING or LOCKS or not FILESYSTEM.acquire(blocking=False):
+            raise HTTPException(409, "Finish active syncs and file operations before updating.")
+        UPDATING = True
+    try:
+        backup = DB.parent / ("pre-update-" + uuid.uuid4().hex + ".sqlite3")
+        copy_database(DB, backup)
+        backup.chmod(0o600)
+        result = update_client.request("/install", {"installed": app.version})
+    except Exception:
+        with GUARD:
+            UPDATING = False
+            FILESYSTEM.release()
+        raise HTTPException(502, "Could not start the Docker updater.") from None
+
+    def monitor():
+        global UPDATING
+        while True:
+            time.sleep(3)
+            try:
+                state = update_client.request("/status")
+            except (OSError, ValueError):
+                continue
+            if state["status"] in ("failed", "completed"):
+                with GUARD:
+                    UPDATING = False
+                    FILESYSTEM.release()
+                return
+    threading.Thread(target=monitor, daemon=True).start()
+    return result
+
+
+@app.get("/api/settings/update-status")
+def update_status():
+    try:
+        return update_client.request("/status")
+    except (OSError, ValueError):
+        raise HTTPException(503, "Docker updater unavailable.") from None
+
+@app.get('/api/files')
+def list_files(mount:str,path:str=''):
+    f=safe_path(mount,path)
+    if not f.is_dir():raise HTTPException(400,'Not a folder')
+    return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold()))]}
+@app.get('/api/properties')
+def properties(mount:str,path:str):
+    p=safe_path(mount,path);s=p.stat();return {'name':p.name or mount,'type':'folder' if p.is_dir() else 'file','size':s.st_size,'modified':s.st_mtime,'readable':os.access(p,os.R_OK),'writable':os.access(p,os.W_OK)}
+@app.post('/api/files/{action}')
+def file_action(action:Literal['copy','move','rename','delete','mkdir'],b:Action):
+    if not FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Retry after the current operation finishes.")
+    try:
+        return storage.perform(MOUNTS, action, b)
+    except FileExistsError:
+        raise HTTPException(409, "Destination already exists") from None
+    except FileNotFoundError:
+        raise HTTPException(404, "Item no longer exists") from None
+    except PermissionError:
+        raise HTTPException(403, "Storage permission denied") from None
+    except OSError as exc:
+        if exc.errno == 28:
+            raise HTTPException(507, "Storage is full") from None
+        raise HTTPException(409, "File operation failed. Check both locations.") from None
+    finally:
+        FILESYSTEM.release()
+
+
+app.mount('/static',StaticFiles(directory=Path(__file__).parent/'static'),name='static')
+@app.get('/')
+def index():return FileResponse(Path(__file__).parent/'static'/'index.html')

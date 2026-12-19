@@ -1,0 +1,58 @@
+services:
+  sync-app:
+    build: .
+    image: ${CINK_IMAGE:-cink-local:1.0.2}
+    restart: unless-stopped
+    user: "${CINK_UID:-10001}:${CINK_GID:-10001}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    environment:
+      TZ: ${TZ:-Asia/Colombo}
+      SYNC_MOUNTS: ${CINK_SYNC_MOUNTS:-/mnt/media,/mnt/downloads}
+      APP_DATA_DIR: /app/data
+      CINK_KNOWN_HOSTS: /run/cink-trust/known_hosts
+      CREDENTIAL_KEY_FILE: /run/secrets/credential_key
+      CINK_SECURE_COOKIE: ${CINK_SECURE_COOKIE:-false}
+      CINK_RELEASE_URL: ${CINK_RELEASE_URL:-}
+      CINK_ALLOWED_HOSTS: ${CINK_ALLOWED_HOSTS:-}
+      CINK_WEBDAV_DELIVERY_HOSTS: ${CINK_WEBDAV_DELIVERY_HOSTS:-}
+    volumes:
+      - updater_socket:/run/cink-updater:ro
+      - ./trust:/run/cink-trust:ro
+      - app_data:/app/data
+      - ${MEDIA_HOST_PATH:-./data/media}:/mnt/media:rw
+      - ${DOWNLOADS_HOST_PATH:-./data/downloads}:/mnt/downloads:rw
+      - ${CREDENTIAL_KEY_HOST_PATH:-./secrets/credential_key}:/run/secrets/credential_key:ro
+    init: true
+
+  updater:
+    profiles: ["updates"]
+    build:
+      context: .
+      dockerfile: Dockerfile.updater
+    restart: unless-stopped
+    environment:
+      CINK_PROJECT_DIR: ${CINK_PROJECT_DIR:-/opt/cink}
+      CINK_COMPOSE_PROJECT: ${CINK_COMPOSE_PROJECT:-}
+      CINK_RELEASE_URL: ${CINK_RELEASE_URL:-}
+      CINK_IMAGE_REPOSITORY: ${CINK_IMAGE_REPOSITORY:-}
+      CINK_SOCKET_GID: ${CINK_GID:-10001}
+      DOCKER_CONFIG: /run/cink-updater-credentials/docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - updater_socket:/run/cink-updater
+      - ${CINK_PROJECT_DIR:-/opt/cink}:${CINK_PROJECT_DIR:-/opt/cink}:rw
+      - ${CINK_RELEASE_KEY_PATH:-./secrets/release-public.pem}:/run/cink-release/public.pem:ro
+      - ${CINK_UPDATER_CREDENTIALS_DIR:-./secrets/updater}:/run/cink-updater-credentials:ro
+
+volumes:
+  app_data:
+  updater_socket:
+

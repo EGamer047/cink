@@ -1,0 +1,5 @@
+FROM docker:27-cli
+RUN apk add --no-cache python3 py3-cryptography
+WORKDIR /opt/cink-updater
+COPY app/__init__.py app/releases.py app/updater.py ./app/
+CMD ["python3", "-m", "app.updater"]

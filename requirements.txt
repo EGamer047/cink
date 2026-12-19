@@ -1,0 +1,10 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.34,<1.0
+paramiko>=3.5,<5
+requests>=2.32,<3
+APScheduler>=3.10,<4
+cryptography>=44,<46
+tzdata>=2025.1
+smbprotocol>=1.17,<2
+qrcode>=7.4,<9
+psutil>=6,<8

@@ -1,0 +1,5 @@
+asyncssh==2.23.1
+pyftpdlib==2.2.0
+pyOpenSSL==25.3.0
+trustme==1.2.1
+WsgiDAV==4.4.1
