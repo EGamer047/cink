@@ -7,21 +7,21 @@ from pathlib import PurePosixPath, PureWindowsPath
 from fastapi import HTTPException
 
 
-def component(name):
-    if (not name or name in (".", "..") or any(c in name for c in "/\\:")
+def component(name, allow_colon=False):
+    if (not name or name in (".", "..") or any(c in name for c in ("/\\" if allow_colon else "/\\:"))
             or any(ord(c) < 32 or ord(c) == 127 for c in name)
-            or (os.name == "nt" and (name.endswith((" ", ".")) or getattr(os.path, "isreserved", lambda n: PureWindowsPath(n).is_reserved())(name)))):
+            or (os.name == "nt" and not allow_colon and (name.endswith((" ", ".")) or getattr(os.path, "isreserved", lambda n: PureWindowsPath(n).is_reserved())(name)))):
         raise HTTPException(400, "Invalid file name")
     return name
 
 
-def validate_path(value, remote=False):
+def validate_path(value, remote=False, allow_colon=False):
     path = PurePosixPath(value or ".")
     if path.is_absolute() and not remote:
         raise HTTPException(400, "Use a relative path")
     for part in path.parts:
         if part != path.anchor:
-            component(part)
+            component(part, allow_colon=allow_colon and (remote or os.name != "nt"))
     return path
 
 
@@ -29,13 +29,13 @@ def linked(path):
     return path.is_symlink() or path.is_junction()
 
 
-def contained(root, relative="", must=True):
+def contained(root, relative="", must=True, allow_colon=False):
     if root is None:
         raise HTTPException(404, "Mount not found")
     if linked(root) or not root.is_dir() or root.resolve() != root:
         raise HTTPException(409, "Mount unavailable")
     target = root
-    for name in validate_path(relative).parts:
+    for name in validate_path(relative, allow_colon=allow_colon).parts:
         target /= name
         if linked(target):
             raise HTTPException(403, "Links are disabled")
@@ -50,16 +50,16 @@ def contained(root, relative="", must=True):
     return target
 
 
-def validate_tree(root):
+def validate_tree(root, allow_colon=False):
     if root.is_dir():
         for child in root.iterdir():
-            validate_tree(contained(root, child.name))
+            validate_tree(contained(root, child.name, allow_colon=allow_colon), allow_colon=allow_colon)
 
 
 def check_provider(c):
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", c["host"]):
         raise HTTPException(400, "Enter a hostname or IPv4 address without a URL or port")
-    validate_path(c["path"], remote=True)
+    validate_path(c["path"], remote=True, allow_colon=c["protocol"] == "webdav")
     if c["protocol"] == "smb" and not any(p != "/" for p in validate_path(c["path"], remote=True).parts):
         raise HTTPException(400, "Enter the SMB share name as the first folder path component")
     if c["protocol"] in ("webdav", "ftps") and not c["verify_tls"]:

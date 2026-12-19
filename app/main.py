@@ -22,6 +22,7 @@ import socket
 import ipaddress
 import stat
 import tempfile
+from email.utils import parsedate_to_datetime
 import paramiko
 from .security import component, contained, validate_path, validate_tree, check_provider, linked
 import requests
@@ -43,13 +44,17 @@ from . import storage
 from . import dashboard, metrics, update_client
 from . import backups
 from . import file_manager as fm
+from . import checkpoints, space, file_rules, bandwidth, job_queue, folder_monitor, trash_cleanup, remote_sync, remote_write
 from .maintenance import copy_database, stamp_backup, prepare_recovery, activate_recovery
 from . import auth
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
+SYNC_QUEUE = job_queue.JobQueue(FILESYSTEM)
+WATCHER = folder_monitor.Debouncer()
+WATCH_ERRORS = set()
 from .database import connect, initialize
-from .schemas import Action, Connection, ConnectionUpdate, Directory, Job, GeneralSettings, ProfileSettings, NoticeSettings, NoticeTypes, SSHHost, SSHApproval
+from .schemas import Action, Connection, ConnectionUpdate, Directory, Job, GeneralSettings, ProfileSettings, NoticeSettings, NoticeTypes, SSHHost, SSHApproval, FailedFileRetry
 
 DEFAULT_PORTS = {"sftp": 2222, "ftp": 21, "ftps": 21, "webdav": 443, "smb": 445}
 
@@ -173,6 +178,14 @@ class RunProgress:
             samples[-1] += size
             self.data["_second"] = now
 
+    def complete_server_copy(self, size):
+        # Server-side COPY does not consume the desktop's upload bandwidth.
+        with PROGRESS_LOCK:
+            self.data["bytes_done"] += size
+            current = self.currents.get(threading.get_ident())
+            if current:
+                current["done"] += size
+
     def snapshot(self):
         with PROGRESS_LOCK:
             return progress_snapshot(self.data)
@@ -213,11 +226,17 @@ def progress_snapshot(data):
 
 
 class ProgressWriter:
-    def __init__(self, output, progress, cancel=None):
+    def __init__(self, output, progress, cancel=None, space_path=None, reserve=0, limiter=None):
         self.output = output
         self.progress = progress
         self.cancel = cancel
         self.digest = hashlib.sha256()
+        self.space_path = space_path
+        self.reserve = reserve
+        self.limiter = limiter
+        self.next_space_check = 0
+        self.checkpoint = None
+        self.next_checkpoint = 0
 
     def __enter__(self):
         self.progress.transfer_started()
@@ -227,13 +246,30 @@ class ProgressWriter:
         self.progress.transfer_ended()
 
     def write(self, block):
+        if self.limiter and self.limiter.current_rate():
+            written = 0
+            for offset in range(0, len(block), 16 * 1024):
+                chunk = block[offset:offset + 16 * 1024]
+                self.limiter.wait(len(chunk), self.cancel)
+                written += self.write_chunk(chunk)
+            return written
+        return self.write_chunk(block)
+
+    def write_chunk(self, block):
         if self.cancel and self.cancel.is_set():
             raise InterruptedError("Transfer cancelled")
+        if self.space_path and time.monotonic() >= self.next_space_check:
+            check_free_space(self.space_path, self.reserve, len(block))
+            self.next_space_check = time.monotonic() + 1
         written = self.output.write(block)
         self.digest.update(block[:written])
         self.progress.transferred(written)
+        if self.checkpoint and self.output.tell() >= self.next_checkpoint:
+            self.output.flush()
+            os.fsync(self.output.fileno())
+            self.checkpoint(self.output.tell(), self.digest.hexdigest())
+            self.next_checkpoint = self.output.tell() + 8 * 1024 * 1024
         return written
-
     def rewind(self):
         self.output.seek(0)
         self.output.truncate()
@@ -243,6 +279,25 @@ class ProgressWriter:
             if current:
                 self.progress.data["bytes_done"] -= current["done"]
                 current["done"] = 0
+
+
+def check_free_space(path, reserve, required=0):
+    if shutil.disk_usage(path).free < reserve + max(0, required):
+        raise DownloadError("Destination has insufficient free space for the transfer and reserve.")
+
+
+def transfer_failure_reason(exc):
+    if isinstance(exc, DownloadError):
+        return str(exc)
+    if isinstance(exc, remote_write.RemoteSyncError):
+        return str(exc)
+    if isinstance(exc, PermissionError):
+        return "Permission denied. Check source and destination permissions."
+    if isinstance(exc, (TimeoutError, ConnectionError, EOFError, requests.exceptions.RequestException)):
+        return "Connection interrupted. Check the network and retry."
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return "Destination is out of space. Free space and retry."
+    return "Transfer failed. Check source, destination and connection settings."
 
 
 def file_digest(path, cancel=None):
@@ -255,8 +310,8 @@ def file_digest(path, cancel=None):
     return digest.digest()
 
 
-def download_with_retry(remote, path, writer, cancel):
-    for attempt in range(3):
+def download_with_retry(remote, path, writer, cancel, attempts=3, delay=1):
+    for attempt in range(attempts):
         try:
             if cancel.is_set():
                 raise InterruptedError("Transfer cancelled")
@@ -269,18 +324,141 @@ def download_with_retry(remote, path, writer, cancel):
         except (TimeoutError, ConnectionError, EOFError, ftplib.error_temp,
                 requests.exceptions.Timeout, requests.exceptions.ConnectionError,
                 requests.exceptions.ChunkedEncodingError):
-            if attempt == 2:
+            if attempt == attempts - 1:
                 raise
             writer.rewind()
             remote.close()
-            if cancel.wait(attempt + 1):
+            if cancel.wait(min(60, delay * (attempt + 1))):
+                raise InterruptedError("Transfer cancelled") from None
+
+
+def sftp_identity(remote, path):
+    info = remote.ftp.stat(posixpath.join(remote.base, path.lstrip('/')))
+    if info.st_size is None or not info.st_mtime:
+        return None
+    return [remote.c["id"], remote.c["host"], remote.c["port"], remote.c["username"],
+            remote.base, path, int(info.st_size), int(info.st_mtime)]
+
+
+class ResumeUnsupported(Exception):
+    pass
+
+
+def remote_identity(remote, path):
+    if remote.c["protocol"] == "sftp":
+        return sftp_identity(remote, path)
+    protocol = remote.c["protocol"]
+    size = modified = None
+    if protocol == "smb":
+        import smbclient
+        info = smbclient.stat(remote.smb_path(path), **remote.smb_options())
+        size, modified = info.st_size, info.st_mtime
+    elif protocol in ("ftp", "ftps"):
+        full = posixpath.join(remote.base, path.lstrip('/'))
+        try:
+            remote.ftp.voidcmd("TYPE I")
+            size = remote.ftp.size(full)
+            response = remote.ftp.sendcmd("MDTM " + full)
+            if response.startswith("213 "):
+                modified = timestamp_value(response[4:].strip(), ftp=True)
+        except (ftplib.error_perm, ftplib.error_reply):
+            pass
+    else:
+        url = remote.base.rstrip("/") + "/" + quote(path.strip("/"))
+        response = remote.session.request("PROPFIND", url, headers={"Depth":"0", "Content-Type":"application/xml"},
+            data='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>',
+            timeout=45, allow_redirects=False)
+        if response.status_code in (405, 501):
+            return None
+        if response.status_code != 207:
+            response.raise_for_status()
+            return None
+        root = ET.fromstring(response.content)
+        expected = urlsplit(url)
+        for node in root.findall('{DAV:}response'):
+            href = urlsplit(node.findtext('{DAV:}href') or '')
+            if ((href.scheme or href.netloc) and (href.scheme != 'https' or href.hostname != expected.hostname
+                    or (href.port or 443) != (expected.port or 443) or href.username is not None)):
+                continue
+            if unquote(href.path).rstrip('/') != unquote(expected.path).rstrip('/') or href.query or href.fragment:
+                continue
+            for propstat in node.findall('{DAV:}propstat'):
+                if ' 200 ' in propstat.findtext('{DAV:}status', ''):
+                    prop = propstat.find('{DAV:}prop')
+                    if prop is not None:
+                        length = prop.findtext('{DAV:}getcontentlength')
+                        if length and length.isdigit():
+                            size = int(length)
+                        modified = timestamp_value(prop.findtext('{DAV:}getlastmodified')) or modified
+                        if size is not None and modified:
+                            break
+            break
+    if size is not None and modified:
+        return [remote.c["id"], remote.c["host"], remote.c["port"], remote.c["username"],
+                protocol, remote.base, path, int(size), int(modified)]
+    return None
+
+
+def local_identity(path):
+    info = path.stat()
+    return ["local", str(path), info.st_size, info.st_mtime_ns]
+
+
+def timestamp_value(value, ftp=False):
+    if not value:
+        return 0
+    try:
+        if ftp:
+            return datetime.strptime(value.split('.')[0], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+        return parsedate_to_datetime(value).timestamp()
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
+def download_resumable(remote, source, path, writer, cancel, identity, attempts, delay):
+    def current_identity():
+        return remote_identity(remote, path) if remote else local_identity(source)
+
+    for attempt in range(attempts):
+        try:
+            if cancel.is_set():
+                raise InterruptedError("Transfer cancelled")
+            if attempt and remote:
+                remote.close()
+                remote.open()
+            if current_identity() != identity:
+                raise DownloadError("Source changed during transfer. Retry the file.")
+            offset = writer.output.tell()
+            if remote:
+                try:
+                    remote.download_from(path, writer, offset)
+                except ResumeUnsupported:
+                    if not offset:
+                        raise
+                    writer.rewind()
+                    remote.download_from(path, writer, 0)
+            else:
+                with source.open("rb") as stream:
+                    stream.seek(offset)
+                    shutil.copyfileobj(stream, writer, 1024 * 1024)
+            if current_identity() != identity:
+                raise DownloadError("Source changed during transfer. Retry the file.")
+            return
+        except (paramiko.AuthenticationException, requests.exceptions.SSLError):
+            raise
+        except (TimeoutError, ConnectionError, EOFError, paramiko.SSHException, ftplib.error_temp,
+                requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError):
+            if attempt == attempts - 1:
+                raise
+            if cancel.wait(min(60, delay * (attempt + 1))):
                 raise InterruptedError("Transfer cancelled") from None
 
 
 def same_local_content(source, destination, cancel):
     """Compare equal-size files whose timestamps cannot establish equality."""
     with source.open("rb") as left, destination.open("rb") as right:
-        while not cancel.is_set():
+        while not cancel or not cancel.is_set():
             a = left.read(1024 * 1024)
             b = right.read(1024 * 1024)
             if a != b:
@@ -290,7 +468,7 @@ def same_local_content(source, destination, cancel):
     raise InterruptedError("Verification cancelled")
 
 
-def file_needs_transfer(destination, size, mtime, local_source=None, cancel=None):
+def file_needs_transfer(destination, size, mtime, local_source=None, cancel=None, verify_contents=False):
     if not destination.exists():
         return True
     if size is None and not mtime:
@@ -298,6 +476,10 @@ def file_needs_transfer(destination, size, mtime, local_source=None, cancel=None
     info = destination.stat()
     if size is not None and info.st_size != size:
         return True
+    if local_source is not None and verify_contents:
+        return not same_local_content(local_source, destination, cancel)
+    if size is None or not mtime:
+        return not same_local_content(local_source, destination, cancel) if local_source else True
     if mtime and abs(info.st_mtime - mtime) > 2:
         if local_source is not None:
             return not same_local_content(local_source, destination, cancel)
@@ -333,6 +515,12 @@ async def lifespan(app):
     sched = BackgroundScheduler(timezone=app_timezone())
     sched.start(paused=True)
     try:
+        WATCHER.retain(set())
+        WATCH_ERRORS.clear()
+        sched.add_job(check_local_folders, "interval", seconds=15, id="local-folder-monitor",
+                      max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
+        sched.add_job(clean_expired_trash, "interval", hours=1, id="trash-retention-cleanup",
+                      max_instances=1, coalesce=True)
         refresh_schedule()
         refresh_backup_schedule()
         event("info", "Application started")
@@ -345,7 +533,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.4", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.5", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
@@ -445,6 +633,21 @@ def connrow(cid):
 
 class DownloadError(ValueError):
     """A local diagnostic safe to present without disclosing a signed URL."""
+
+
+class WebDAVListingError(DownloadError):
+    """A WebDAV listing problem described without credentials or server URLs."""
+
+
+def webdav_properties(node):
+    """WebDAV may split successful properties across several propstat blocks."""
+    properties = ET.Element("{DAV:}prop")
+    for block in node.findall("{DAV:}propstat"):
+        if " 200 " in block.findtext("{DAV:}status", ""):
+            prop = block.find("{DAV:}prop")
+            if prop is not None:
+                properties.extend(list(prop))
+    return properties
 
 
 def ssh_fingerprint(key):
@@ -548,51 +751,63 @@ class Remote:
                     continue
                 if kind not in ('file', 'dir'):
                     raise ValueError("Incomplete FTP listing")
-                out.append((component(name),kind=='dir',int(facts['size']) if 'size' in facts else None,0))
+                out.append((component(name),kind=='dir',int(facts['size']) if 'size' in facts else None,
+                            timestamp_value(facts.get('modify'), ftp=True)))
             return out
-        res=self.session.request('PROPFIND',p,headers={'Depth':'1','Content-Type':'application/xml'},data='<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>',timeout=45,allow_redirects=False); res.raise_for_status(); out=[]
+        def propfind(include_modified):
+            optional = "<d:getlastmodified/>" if include_modified else ""
+            body = ('<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
+                    '<d:resourcetype/><d:getcontentlength/>' + optional + '</d:prop></d:propfind>')
+            return self.session.request('PROPFIND',p,headers={'Depth':'1','Content-Type':'application/xml'},
+                                        data=body,timeout=45,allow_redirects=False)
+        res = propfind(True)
+        if res.status_code in (400, 403, 422, 500, 501):
+            res.close()
+            res = propfind(False)
+        res.raise_for_status()
+        out=[]
         if res.status_code != 207:
-            raise ValueError("Unexpected WebDAV response")
+            raise WebDAVListingError("The server did not return a WebDAV folder listing. Check the HTTPS WebDAV endpoint.")
         root = ET.fromstring(res.content)
         if root.tag != '{DAV:}multistatus':
-            raise ValueError("Invalid WebDAV listing")
+            raise WebDAVListingError("The server returned an invalid WebDAV listing.")
         nodes = root.findall('{DAV:}response')
         folder = urlsplit(p)
         folder_path = unquote(folder.path).rstrip('/')
         seen = set()
         for node in nodes:
             if node.find('{DAV:}status') is not None or not node.findtext('{DAV:}href'):
-                raise ValueError("Incomplete WebDAV entry")
+                raise WebDAVListingError("The server returned an incomplete WebDAV listing. Check folder permissions.")
             href = urlsplit(node.findtext("{DAV:}href"))
             if ((href.scheme or href.netloc) and
                     (href.scheme != 'https' or href.hostname != folder.hostname or
                      (href.port or 443) != folder.port or href.username is not None)):
-                raise ValueError("Unexpected WebDAV origin")
+                raise WebDAVListingError("The listing references a different server. Check the WebDAV endpoint configuration.")
             raw_path = href.path.rstrip('/')
             entry = unquote(raw_path)
             if not href.path.startswith('/') or href.query or href.fragment or entry in seen:
-                raise ValueError("Unexpected WebDAV entry")
+                raise WebDAVListingError("The server returned an invalid or duplicate WebDAV folder entry.")
             seen.add(entry)
-            prop = next((ps.find('{DAV:}prop') for ps in node.findall('{DAV:}propstat')
-                         if ' 200 ' in ps.findtext('{DAV:}status','') and ps.find('{DAV:}prop/{DAV:}resourcetype') is not None), None)
-            if prop is None:
-                raise ValueError("Incomplete WebDAV properties")
+            prop = webdav_properties(node)
+            if prop.find('{DAV:}resourcetype') is None:
+                raise WebDAVListingError("The server did not return folder properties. Check WebDAV listing permissions.")
             isdir=prop.find('{DAV:}resourcetype/{DAV:}collection') is not None
             if entry == folder_path and isdir:
                 continue
             if unquote(raw_path.rpartition('/')[0]) != folder_path or entry == folder_path:
-                raise ValueError("Unexpected WebDAV path")
-            name = component(unquote(raw_path.rpartition('/')[2]))
-            out.append((name,isdir,int(prop.findtext('{DAV:}getcontentlength')) if prop.findtext('{DAV:}getcontentlength') else None,0))
+                raise WebDAVListingError("The server returned an entry outside the requested folder. Check the WebDAV endpoint path.")
+            name = component(unquote(raw_path.rpartition('/')[2]), allow_colon=True)
+            out.append((name,isdir,int(prop.findtext('{DAV:}getcontentlength')) if prop.findtext('{DAV:}getcontentlength') else None,
+                        timestamp_value(prop.findtext('{DAV:}getlastmodified'))))
         if folder_path not in seen:
-            raise ValueError("Incomplete WebDAV listing")
+            raise WebDAVListingError("The server omitted the requested folder from its WebDAV listing. Check the endpoint and folder permissions.")
         return out
 
     @contextmanager
-    def webdav_file(self, path, sample=False):
+    def webdav_file(self, path, sample=False, offset=0):
         url = self.base.rstrip("/") + "/" + quote(path.strip("/"))
         origin = urlsplit(self.base)
-        headers = {"Range": "bytes=0-0"} if sample else {}
+        headers = {"Range": "bytes=0-0"} if sample else ({"Range": f"bytes={offset}-"} if offset else {})
         # A separate session keeps Basic auth, cookies and netrc off CDN requests.
         with requests.Session() as delivery:
             delivery.trust_env = False
@@ -601,7 +816,12 @@ class Remote:
             for _ in range(5):
                 with client.get(url, headers=headers, stream=True, timeout=(30, 180),
                                 allow_redirects=False) as response:
-                    if response.status_code == 200 or (sample and response.status_code == 206):
+                    if offset and not response.is_redirect and response.status_code in (200, 416):
+                        raise ResumeUnsupported("WebDAV server did not honor the requested range.")
+                    if offset and not response.is_redirect and (response.status_code != 206 or not re.fullmatch(
+                            rf"bytes {offset}-\d+/\d+", response.headers.get("Content-Range", ""))):
+                        raise DownloadError("WebDAV returned an invalid partial response.")
+                    if response.status_code == 200 or ((sample or offset) and response.status_code == 206):
                         yield response
                         return
                     if not response.is_redirect:
@@ -628,30 +848,36 @@ class Remote:
             raise DownloadError("WebDAV file exceeded the redirect limit.")
 
     def download(self,path,dst):
-        p=posixpath.join(self.base,path.lstrip('/'))
-        if self.c["protocol"] == "smb":
-            import smbclient
-            with smbclient.open_file(self.smb_path(path), mode="rb", **self.smb_options()) as source:
-                while block := source.read(1024 * 1024):
-                    dst.write(block)
-                    record_traffic(len(block))
+        self.download_from(path, dst, 0)
 
-        elif self.c['protocol']=='sftp':
-            previous=0
-            def progress(done,total):
-                nonlocal previous
-                record_traffic(done-previous); previous=done
-            self.ftp.getfo(p,dst,callback=progress)
-        elif self.c['protocol'] in ('ftp','ftps'):
-            def write(block):
-                dst.write(block)
-                record_traffic(len(block))
-            self.ftp.retrbinary("RETR " + p, write, blocksize=1024*1024)
+    def download_from(self, path, dst, offset=0):
+        protocol = self.c['protocol']
+        full = posixpath.join(self.base, path.lstrip('/'))
+        def write(block):
+            dst.write(block)
+            record_traffic(len(block))
+        if protocol == 'sftp':
+            with self.ftp.open(full, 'rb') as stream:
+                stream.seek(offset)
+                while block := stream.read(1024 * 1024):
+                    write(block)
+        elif protocol == 'smb':
+            import smbclient
+            with smbclient.open_file(self.smb_path(path), mode='rb', **self.smb_options()) as stream:
+                stream.seek(offset)
+                while block := stream.read(1024 * 1024):
+                    write(block)
+        elif protocol in ('ftp', 'ftps'):
+            try:
+                self.ftp.retrbinary('RETR ' + full, write, blocksize=1024*1024, rest=offset or None)
+            except (ftplib.error_perm, ftplib.error_reply) as exc:
+                if offset and str(exc)[:3] in ('500', '501', '502', '504'):
+                    raise ResumeUnsupported() from exc
+                raise
         else:
-            with self.webdav_file(path) as response:
-                for block in response.iter_content(1024*1024):
-                    dst.write(block)
-                    record_traffic(len(block))
+            with self.webdav_file(path, offset=offset) as response:
+                for block in response.iter_content(1024 * 1024):
+                    write(block)
 
     def read_sample(self, path):
         protocol = self.c["protocol"]
@@ -780,13 +1006,13 @@ def notify_run(jid,status,rid=None):
                 except Exception: event('error',provider+' notification delivery failed')
     except Exception: event('error','Notification configuration could not be read')
 
-def run_job(jid,analyze=False):
+def run_job(jid,analyze=False,retry_path=None):
     rid=uuid.uuid4().hex
     with GUARD:
         if UPDATING: return {'status':'update_in_progress'}
         if jid in LOCKS: return {'status':'already_running'}
         with db() as c:
-            job_row = c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
+            job_row = c.execute("SELECT name,priority FROM jobs WHERE id=?", (jid,)).fetchone()
             if not job_row:
                 return {"status": "not_found"}
             job_name = job_row["name"]
@@ -800,221 +1026,316 @@ def run_job(jid,analyze=False):
     remote = None
     counts.update(removed=0, planned_removals=0, planned_folders=0, created_folders=0)
     seen = set()
-    FILESYSTEM.acquire()
+    acquired = False
     try:
+        progress.update(phase="Queued")
+        acquired = SYNC_QUEUE.acquire(jid, job_row["priority"], cancel,
+                                      lambda position: progress.update(queue_position=position))
+        if not acquired:
+            raise InterruptedError("Queued job cancelled")
+        progress.update(queue_position=None)
         progress.update(phase="Scanning")
         with db() as c: j=c.execute('select * from jobs where id=?',(jid,)).fetchone()
         if not j: raise ValueError('Job not found')
-        j=dict(j); root=safe_path(j['dest_mount'],j['dest_path']); validate_job(Job(**{k:v for k,v in j.items() if k != "schedule_ui"}))
-        remote=None; localroot=None
-        if j['source_type']=='local':
-            localroot=safe_path(j['source_mount'],j['source_path'])
-        else: remote=Remote(connrow(j['source_connection'])); remote.open()
-        progress.update(phase="Verifying")
-        # Keep the plan on disk so large trees do not require a list of every file.
-        with tempfile.TemporaryFile(mode="w+t", encoding="utf8") as plan_file:
-            def plan_item(relative, directory, size, mtime):
-                plan_file.write(json.dumps([relative, directory, size, mtime]) + "\n")
+        j=dict(j)
+        j["file_rules"] = json.loads(j["file_rules"])
+        j["bandwidth"] = json.loads(j["bandwidth"])
+        validate_job(Job(**{k:v for k,v in j.items() if k != "schedule_ui"}))
+        if j.get("dest_connection"):
+            remote_sync.sync(__import__(__name__, fromlist=[""]), j, analyze, retry_path, cancel, progress, counts, logs)
+        else:
+            root=safe_path(j["dest_mount"],j["dest_path"])
+            remote=None; localroot=None
+            if j['source_type']=='local':
+                localroot=safe_path(j['source_mount'],j['source_path'])
+            else: remote=Remote(connrow(j['source_connection'])); remote.open()
+            webdav_colons = bool(remote and remote.c["protocol"] == "webdav" and os.name != "nt")
+            def destination_path(relative, must=False):
+                return contained(root, relative, must, allow_colon=webdav_colons)
+            progress.update(phase="Verifying")
+            # Keep the plan on disk so large trees do not require a list of every file.
+            with tempfile.TemporaryFile(mode="w+t", encoding="utf8") as plan_file:
+                retry_found = False
+                space_plan = space.SpacePlan(j["reserve_mib"] * 1024 * 1024)
+                rules = j["file_rules"]
+                rules_now = time.time()
+                limiter = bandwidth.BandwidthLimiter(**j["bandwidth"], zone=app_timezone())
+                def plan_item(relative, directory, size, mtime):
+                    plan_file.write(json.dumps([relative, directory, size, mtime]) + "\n")
 
-            def scan(rel=""):
-                if cancel.is_set():
-                    return
-                try:
-                    if remote:
-                        entries = remote.list(posixpath.join(j["source_path"], rel).strip("/"))
-                    else:
-                        def local_entries():
-                            for item in contained(localroot, rel).iterdir():
-                                relative = "/".join(filter(None, (rel, item.name)))
-                                item = contained(localroot, relative)
-                                info = item.stat()
-                                yield item.name, item.is_dir(), info.st_size, info.st_mtime
-                        entries = local_entries()
-                    for name, isdir, size, mtime in entries:
-                        if cancel.is_set():
-                            return
-                        component(name)
-                        relative = "/".join(filter(None, (rel, name)))
-                        if not storage.selected(j, relative, isdir):
-                            continue
-                        destination = contained(root, relative, False)
-                        progress.discover(relative, isdir, size)
-                        if j["delete_extras"]:
-                            seen.add(os.path.normcase(relative))
-                        if destination.exists() and destination.is_dir() != isdir:
-                            raise ValueError("File and folder collision")
-                        if isdir:
-                            if localroot and contained(localroot, relative).samefile(root):
-                                raise ValueError("Source contains destination alias")
-                            if not destination.exists():
-                                counts["planned_folders"] += 1
-                                plan_item(relative, True, size, mtime)
-                            scan(relative)
-                        else:
-                            source = contained(localroot, relative) if localroot else None
-                            if file_needs_transfer(destination, size, mtime, source, cancel):
-                                progress.plan_file(size)
-                                plan_item(relative, False, size, mtime)
-                            else:
-                                counts["skipped"] += 1
-                                progress.finish_file(relative, "Skipped")
-                                if not analyze:
-                                    info = destination.stat()
-                                    if source and mtime and abs(info.st_mtime - mtime) > 2:
-                                        source_info = source.stat()
-                                        try:
-                                            os.utime(destination, ns=(info.st_atime_ns, source_info.st_mtime_ns))
-                                        except OSError:
-                                            pass
-                                        info = destination.stat()
-                                    with db() as c:
-                                        c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
-                                                  (jid, relative, info.st_size, info.st_mtime))
-                except InterruptedError:
-                    cancel.set()
-                except Exception:
-                    counts["errors"] += 1
-                    logs.append("Remote listing failed" if remote else
-                                "Source verification failed. Check paths and permissions.")
-
-            scan()
-            if not cancel.is_set() and not counts["errors"]:
-                plan_file.seek(0)
-                progress.update(phase="Analyzing" if analyze else "Transferring")
-                workers=1 if analyze else max(1,min(4,int(j.get("parallel_transfers",1))))
-                counts_lock=threading.Lock()
-                def transfer_file(relative,size,mtime):
-                    temp = None
-                    worker_remote=remote
+                def scan(rel=""):
+                    nonlocal retry_found
+                    if cancel.is_set():
+                        return
                     try:
-                        destination=contained(root,relative,False)
-                        if remote and workers>1:
-                            worker_remote=Remote(remote.c)
-                            worker_remote.open()
-                        source = contained(localroot, relative) if localroot else None
-                        # Recheck the destination in case another process changed it after verification.
-                        if not file_needs_transfer(destination, size, mtime, source, cancel):
-                            with counts_lock: counts["skipped"] += 1
-                            progress.finish_file(relative, "Skipped", planned=True)
-                            return
-                        progress.item(relative, "Transferring", size)
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        before = source.stat() if source else None
-                        if before and (before.st_size != size or before.st_mtime != mtime):
-                            raise ValueError("Source changed after verification")
-                        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".cink-", delete=False) as output:
-                            temp = Path(output.name)
-                            with ProgressWriter(output, progress, cancel) as writer:
-                                if worker_remote:
-                                    download_with_retry(worker_remote, posixpath.join(j["source_path"], relative).strip("/"), writer, cancel)
-                                else:
-                                    with source.open("rb") as stream:
-                                        shutil.copyfileobj(stream, writer, 1024 * 1024)
-                                output.flush()
-                                os.fsync(output.fileno())
-                        if cancel.is_set():
-                            return
-                        if size is not None and temp.stat().st_size != size:
-                            raise ValueError("Transfer length mismatch")
-                        if file_digest(temp, cancel) != writer.digest.digest():
-                            raise ValueError("Staged file checksum mismatch")
-                        if source:
-                            after = source.stat()
-                            if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-                                raise ValueError("Source changed during transfer")
-                            os.utime(temp, ns=(after.st_atime_ns, after.st_mtime_ns))
-                        elif mtime:
-                            os.utime(temp, (mtime, mtime))
-                        destination = contained(root, relative, False)
-                        existed = destination.exists()
-                        if existed:
-                            with db() as c:
-                                prev = c.execute("SELECT size,mtime FROM state WHERE job_id=? AND path=?",
-                                                 (jid, relative)).fetchone()
-                            info = destination.stat()
-                            if not prev or info.st_size != prev["size"] or abs(info.st_mtime - prev["mtime"]) > 2:
-                                backup = destination.with_name(destination.name + ".conflict-" + uuid.uuid4().hex)
-                                with destination.open("rb") as original, backup.open("xb") as saved:
-                                    shutil.copyfileobj(original, saved)
-                                    saved.flush()
-                                    os.fsync(saved.fileno())
-                                if file_digest(backup, cancel) != file_digest(destination, cancel):
-                                    raise ValueError("Conflict backup verification failed")
-                                with counts_lock: counts["conflicts"] += 1
-                                logs.append(f"Preserved destination edit: {backup.name}")
-                            latest = destination.stat()
-                            if (latest.st_size, latest.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
-                                raise ValueError("Destination changed before replacement")
-                        if existed:
-                            os.replace(temp, destination)
+                        if remote:
+                            entries = remote.list(posixpath.join(j["source_path"], rel).strip("/"))
                         else:
-                            storage.publish(temp, destination)
-                        with counts_lock: counts["downloaded"] += 1
-                        progress.finish_file(relative, "Transferred")
-                        info = destination.stat()
-                        with db() as c:
-                            c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
-                                      (jid, relative, info.st_size, info.st_mtime))
+                            def local_entries():
+                                for item in contained(localroot, rel).iterdir():
+                                    relative = "/".join(filter(None, (rel, item.name)))
+                                    item = contained(localroot, relative)
+                                    info = item.stat()
+                                    yield item.name, item.is_dir(), info.st_size, info.st_mtime
+                            entries = local_entries()
+                        for name, isdir, size, mtime in entries:
+                            if cancel.is_set():
+                                return
+                            if ":" in name and remote and remote.c["protocol"] == "webdav" and not webdav_colons:
+                                raise DownloadError("This destination cannot safely store a colon in a file or folder name.")
+                            component(name, allow_colon=webdav_colons)
+                            relative = "/".join(filter(None, (rel, name)))
+                            if retry_path and relative != retry_path and not retry_path.startswith(relative + "/"):
+                                continue
+                            if retry_path == relative and isdir:
+                                raise ValueError("Failed file is now a directory")
+                            if not storage.selected(j, relative, isdir):
+                                continue
+                            destination = destination_path(relative)
+                            progress.discover(relative, isdir, size)
+                            if j["delete_extras"]:
+                                seen.add(os.path.normcase(relative))
+                            if destination.exists() and destination.is_dir() != isdir:
+                                raise ValueError("File and folder collision")
+                            if isdir:
+                                if localroot and contained(localroot, relative).samefile(root):
+                                    raise ValueError("Source contains destination alias")
+                                if not destination.exists():
+                                    counts["planned_folders"] += 1
+                                    plan_item(relative, True, size, mtime)
+                                scan(relative)
+                            else:
+                                if not file_rules.matches_rules(rules, relative, size, mtime, rules_now):
+                                    counts["skipped"] += 1
+                                    progress.finish_file(relative, "Skipped")
+                                    continue
+                                if retry_path == relative:
+                                    retry_found = True
+                                source = contained(localroot, relative) if localroot else None
+                                if file_needs_transfer(destination, size, mtime, source, cancel, j["verify_contents"]):
+                                    space_plan.add(destination, size)
+                                    progress.plan_file(size)
+                                    plan_item(relative, False, size, mtime)
+                                else:
+                                    counts["skipped"] += 1
+                                    progress.finish_file(relative, "Skipped")
+                                    if not analyze:
+                                        with db() as c:
+                                            c.execute("DELETE FROM failed_files WHERE job_id=? AND path=?", (jid,relative))
+                                        info = destination.stat()
+                                        if source and mtime and abs(info.st_mtime - mtime) > 2:
+                                            source_info = source.stat()
+                                            try:
+                                                os.utime(destination, ns=(info.st_atime_ns, source_info.st_mtime_ns))
+                                            except OSError:
+                                                pass
+                                            info = destination.stat()
+                                        with db() as c:
+                                            c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
+                                                      (jid, relative, info.st_size, info.st_mtime))
                     except InterruptedError:
                         cancel.set()
-                        return
                     except Exception as exc:
-                        with counts_lock: counts["errors"] += 1
-                        progress.finish_file(relative, "Failed")
-                        reason = f" ({exc})" if isinstance(exc, DownloadError) else ""
-                        logs.append(f"Transfer failed: {relative}{reason}")
-                    finally:
-                        if temp:
-                            temp.unlink(missing_ok=True)
-                        if worker_remote is not None and worker_remote is not remote:
-                            worker_remote.close()
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    pending=deque()
-                    for line in plan_file:
-                        if cancel.is_set():
-                            break
-                        relative, isdir, size, mtime = json.loads(line)
-                        destination = contained(root, relative, False)
-                        if isdir:
-                            if analyze:
-                                logs.append(f"Create folder: {relative}")
+                        counts["errors"] += 1
+                        logs.append(str(exc) if isinstance(exc, DownloadError) else
+                                    "Remote listing failed" if remote else
+                                    "Source verification failed. Check paths and permissions.")
+
+                scan()
+                if retry_path and not retry_found and not cancel.is_set():
+                    counts["errors"] += 1
+                    logs.append("The selected file was not found in the current source or is excluded by the job filters.")
+                if not cancel.is_set() and not counts["errors"]:
+                    storage_check = space_plan.snapshot()
+                    progress.update(storage=storage_check)
+                    if storage_check["sufficient"] is False:
+                        logs.append("Destination has insufficient free space for the planned transfers and reserve.")
+                        if not analyze:
+                            counts["errors"] += 1
+                    elif storage_check["sufficient"] is None:
+                        logs.append("Some source sizes are unknown. Free space will also be checked during transfer.")
+                if not cancel.is_set() and not counts["errors"]:
+                    plan_file.seek(0)
+                    progress.update(phase="Analyzing" if analyze else "Transferring")
+                    workers=1 if analyze else max(1,min(4,int(j.get("parallel_transfers",1))))
+                    counts_lock=threading.Lock()
+                    shared_remote_needs_reconnect = False
+                    def transfer_file(relative,size,mtime):
+                        nonlocal shared_remote_needs_reconnect
+                        temp = None
+                        partial = metadata = None
+                        worker_remote=remote
+                        try:
+                            destination=destination_path(relative)
+                            if remote and workers>1:
+                                worker_remote=Remote(remote.c)
+                                worker_remote.open()
+                            elif remote and shared_remote_needs_reconnect:
+                                remote.close()
+                                remote.open()
+                                shared_remote_needs_reconnect = False
+                            source = contained(localroot, relative) if localroot else None
+                            # Recheck the destination in case another process changed it after verification.
+                            if not file_needs_transfer(destination, size, mtime, source, cancel, j["verify_contents"]):
+                                with counts_lock: counts["skipped"] += 1
+                                progress.finish_file(relative, "Skipped", planned=True)
+                                return
+                            progress.item(relative, "Transferring", size)
+                            destination.parent.mkdir(parents=True, exist_ok=True)
+                            before = source.stat() if source else None
+                            if before and (before.st_size != size or before.st_mtime != mtime):
+                                raise ValueError("Source changed after verification")
+                            reserve = j["reserve_mib"] * 1024 * 1024
+                            extra = destination.stat().st_size if destination.exists() else 0
+                            remote_path = posixpath.join(j["source_path"], relative).strip("/")
+                            identity = (remote_identity(worker_remote, remote_path) if worker_remote
+                                        else local_identity(source))
+                            if identity:
+                                partial, metadata = checkpoints.paths(destination.parent, jid, relative)
+                                output_context = checkpoints.open_partial(partial, metadata, identity)
                             else:
-                                existed=destination.exists()
-                                destination.mkdir(parents=True, exist_ok=True)
-                                if not existed: counts["created_folders"] += 1
-                            continue
-                        if analyze:
-                            logs.append(f'{"Update" if destination.exists() else "Create"}: {relative}')
-                            counts["downloaded"] += 1
-                            progress.finish_file(relative, "Planned")
-                            continue
-                        pending.append(pool.submit(transfer_file,relative,size,mtime))
-                        if len(pending)>=workers:
+                                output_context = tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".cink-", delete=False)
+                            with output_context as output:
+                                temp = Path(output.name)
+                                offset = output.tell()
+                                check_free_space(destination.parent, reserve, max(0, (size or 0) - offset) + extra)
+                                with ProgressWriter(output, progress, cancel, destination.parent, reserve, limiter) as writer:
+                                    if identity:
+                                        if offset:
+                                            output.seek(0)
+                                            for block in iter(lambda: output.read(1024 * 1024), b""):
+                                                if cancel.is_set(): raise InterruptedError("Transfer cancelled")
+                                                writer.digest.update(block)
+                                            output.seek(offset)
+                                            progress.transferred(offset)
+                                        writer.checkpoint = lambda size, digest: checkpoints.save(metadata, identity, size, digest)
+                                        writer.next_checkpoint = offset + 8 * 1024 * 1024
+                                        download_resumable(worker_remote, source, remote_path, writer, cancel, identity,
+                                                           j["retry_attempts"], j["retry_delay"])
+                                    elif worker_remote:
+                                        download_with_retry(worker_remote, remote_path, writer, cancel,
+                                                            j["retry_attempts"], j["retry_delay"])
+                                    else:
+                                        with source.open("rb") as stream:
+                                            shutil.copyfileobj(stream, writer, 1024 * 1024)
+                                    output.flush()
+                                    os.fsync(output.fileno())
+                            if metadata:
+                                metadata.unlink(missing_ok=True)
+                            if cancel.is_set():
+                                return
+                            if size is not None and temp.stat().st_size != size:
+                                raise ValueError("Transfer length mismatch")
+                            if file_digest(temp, cancel) != writer.digest.digest():
+                                raise ValueError("Staged file checksum mismatch")
+                            if source:
+                                after = source.stat()
+                                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                                    raise ValueError("Source changed during transfer")
+                                os.utime(temp, ns=(after.st_atime_ns, after.st_mtime_ns))
+                            elif mtime:
+                                os.utime(temp, (mtime, mtime))
+                            destination = destination_path(relative)
+                            existed = destination.exists()
+                            if existed:
+                                with db() as c:
+                                    prev = c.execute("SELECT size,mtime FROM state WHERE job_id=? AND path=?",
+                                                     (jid, relative)).fetchone()
+                                info = destination.stat()
+                                if not prev or info.st_size != prev["size"] or abs(info.st_mtime - prev["mtime"]) > 2:
+                                    backup = destination.with_name(destination.name + ".conflict-" + uuid.uuid4().hex)
+                                    with destination.open("rb") as original, backup.open("xb") as saved:
+                                        shutil.copyfileobj(original, saved)
+                                        saved.flush()
+                                        os.fsync(saved.fileno())
+                                    if file_digest(backup, cancel) != file_digest(destination, cancel):
+                                        raise ValueError("Conflict backup verification failed")
+                                    with counts_lock: counts["conflicts"] += 1
+                                    logs.append(f"Preserved destination edit: {backup.name}")
+                                latest = destination.stat()
+                                if (latest.st_size, latest.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+                                    raise ValueError("Destination changed before replacement")
+                            if existed:
+                                os.replace(temp, destination)
+                            else:
+                                storage.publish(temp, destination)
+                            with counts_lock: counts["downloaded"] += 1
+                            progress.finish_file(relative, "Transferred")
+                            info = destination.stat()
+                            with db() as c:
+                                c.execute("INSERT OR REPLACE INTO state VALUES(?,?,?,?)",
+                                          (jid, relative, info.st_size, info.st_mtime))
+                                c.execute("DELETE FROM failed_files WHERE job_id=? AND path=?", (jid,relative))
+                        except InterruptedError:
+                            cancel.set()
+                            return
+                        except Exception as exc:
+                            if remote and worker_remote is remote:
+                                shared_remote_needs_reconnect = True
+                            with counts_lock: counts["errors"] += 1
+                            progress.finish_file(relative, "Failed")
+                            reason = transfer_failure_reason(exc)
+                            with db() as c:
+                                c.execute("INSERT OR REPLACE INTO failed_files VALUES(?,?,?)", (jid,relative,reason))
+                            logs.append(f"Transfer failed: {relative} ({reason})")
+                        finally:
+                            if partial and metadata and (cancel.is_set() or not metadata.exists()):
+                                checkpoints.clear(partial, metadata)
+                            elif temp and not partial:
+                                temp.unlink(missing_ok=True)
+                            if worker_remote is not None and worker_remote is not remote:
+                                worker_remote.close()
+                    with ThreadPoolExecutor(max_workers=workers) as pool:
+                        pending=deque()
+                        for line in plan_file:
+                            if cancel.is_set():
+                                break
+                            relative, isdir, size, mtime = json.loads(line)
+                            destination = destination_path(relative)
+                            if isdir:
+                                if analyze:
+                                    logs.append(f"Create folder: {relative}")
+                                else:
+                                    existed=destination.exists()
+                                    destination.mkdir(parents=True, exist_ok=True)
+                                    if not existed: counts["created_folders"] += 1
+                                continue
+                            if analyze:
+                                logs.append(f'{"Update" if destination.exists() else "Create"}: {relative}')
+                                counts["downloaded"] += 1
+                                progress.finish_file(relative, "Planned")
+                                continue
+                            pending.append(pool.submit(transfer_file,relative,size,mtime))
+                            if len(pending)>=workers:
+                                pending.popleft().result()
+                        while pending:
                             pending.popleft().result()
-                    while pending:
-                        pending.popleft().result()
-        if j["delete_extras"] and not cancel.is_set() and not counts["errors"]:
-            plan = list(storage.candidates(root, j, seen, cancel, source=localroot))
-            counts["planned_removals"] = len(plan)
-            for rel, snapshot in plan:
-                if cancel.is_set():
-                    break
-                if analyze:
-                    logs.append(f"Would remove: {rel}")
-                    continue
-                if localroot and contained(localroot, rel, False).exists():
-                    raise ValueError("Source changed since listing")
-                storage.archive(root, rid, rel, snapshot)
-                counts["removed"] += 1
-                logs.append(f"Removed: {rel} → .cink-trash/{rid}/{rel}")
-                with db() as c:
-                    c.execute("DELETE FROM state WHERE job_id=? AND path=?", (jid,rel))
-        elif j["delete_extras"]:
-            logs.append("Skipped removals because the run did not finish cleanly.")
+            if j["delete_extras"] and not retry_path and not cancel.is_set() and not counts["errors"]:
+                plan = list(storage.candidates(root, j, seen, cancel, source=localroot, allow_colon=webdav_colons,
+                    file_filter=lambda rel, info: file_rules.matches_rules(rules, rel, info.st_size, info.st_mtime, rules_now)))
+                counts["planned_removals"] = len(plan)
+                for rel, snapshot in plan:
+                    if cancel.is_set():
+                        break
+                    if analyze:
+                        logs.append(f"Would remove: {rel}")
+                        continue
+                    if localroot and contained(localroot, rel, False).exists():
+                        raise ValueError("Source changed since listing")
+                    storage.archive(root, rid, rel, snapshot, allow_colon=webdav_colons)
+                    counts["removed"] += 1
+                    logs.append(f"Removed: {rel} → .cink-trash/{rid}/{rel}")
+                    with db() as c:
+                        c.execute("DELETE FROM state WHERE job_id=? AND path=?", (jid,rel))
+            elif j["delete_extras"] and not retry_path:
+                logs.append("Skipped removals because the run did not finish cleanly.")
         status='cancelled' if cancel.is_set() else ('error' if counts['errors'] else 'analyzed' if analyze else 'success')
+    except InterruptedError:
+        status='cancelled'
     except Exception as e: status='error'; counts['errors']+=1; logs.append('Operation failed. Check paths, permissions and connection settings.')
     finally:
-        FILESYSTEM.release()
+        if acquired:
+            SYNC_QUEUE.release()
         if remote: remote.close()
         progress.update(phase="Finished")
         counts["progress"] = progress.snapshot()
@@ -1041,6 +1362,60 @@ def scheduled(jid):
         row = c.execute("SELECT enabled FROM jobs WHERE id=?", (jid,)).fetchone()
     if row and row["enabled"]:
         run_job(jid)
+
+
+def check_local_folders():
+    with db() as c:
+        jobs = c.execute("SELECT * FROM jobs WHERE watch_enabled=1 AND source_type='local'").fetchall()
+    keys = {(j["id"], j["source_mount"], j["source_path"], j["include_patterns"], j["exclude_patterns"]) for j in jobs}
+    WATCHER.retain(keys)
+    WATCH_ERRORS.intersection_update(j["id"] for j in jobs)
+    for job in jobs:
+        jid = job["id"]
+        key = (jid, job["source_mount"], job["source_path"], job["include_patterns"], job["exclude_patterns"])
+        try:
+            signature = folder_monitor.fingerprint(safe_path(job["source_mount"], job["source_path"]), job)
+            if jid in WATCH_ERRORS:
+                WATCH_ERRORS.remove(jid)
+                event("info", f'Folder monitoring resumed for “{job["name"]}”.')
+            if WATCHER.observe(key, signature, job["watch_delay"]):
+                with GUARD:
+                    busy = jid in LOCKS or UPDATING
+                if not busy:
+                    WATCHER.acknowledge(key)
+                    threading.Thread(target=run_job, args=(jid,), daemon=True).start()
+        except Exception:
+            WATCHER.states.pop(key, None)
+            if jid not in WATCH_ERRORS:
+                WATCH_ERRORS.add(jid)
+                event("error", f'Could not monitor the source folder for “{job["name"]}”. Check its path and permissions.')
+
+
+def clean_expired_trash():
+    if not FILESYSTEM.acquire(blocking=False):
+        return
+    removed = 0
+    failures = 0
+    try:
+        with db() as c:
+            rows = c.execute("""SELECT r.id,j.dest_mount,j.dest_path,j.trash_retention_days,r.end
+                FROM runs r JOIN jobs j ON j.id=r.job_id
+                WHERE j.trash_retention_days>0 AND r.end IS NOT NULL AND r.status!='running'
+                AND coalesce(json_extract(r.summary,'$.removed'),0)>0""").fetchall()
+        for row in rows:
+            if row["end"] > time.time() - row["trash_retention_days"] * 86400:
+                continue
+            try:
+                root = safe_path(row["dest_mount"], row["dest_path"])
+                removed += trash_cleanup.remove_run(root, row["id"])
+            except Exception:
+                failures += 1
+    finally:
+        FILESYSTEM.release()
+    if removed:
+        event("info", f"Expired Cink Trash removed for {removed} sync runs.")
+    if failures:
+        event("error", f"Cink Trash cleanup could not process {failures} runs. Check destination permissions.")
 
 def refresh_schedule():
     with SCHEDULE_LOCK:
@@ -1160,6 +1535,35 @@ def test_new_connection(x: Connection):
     check_provider(settings)
     return check_connection(settings)
 
+def browse_failure(exc, protocol):
+    if isinstance(exc, WebDAVListingError):
+        return str(exc)
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "WebDAV TLS verification failed. Check the certificate chain and hostname."
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        status = exc.response.status_code
+        if status == 401:
+            return "WebDAV authentication failed. Check the username and password."
+        if status == 403:
+            return "The server denied access to this folder. Check folder permissions."
+        if status == 404:
+            return "This folder was not found. Check the configured root and folder path."
+        if status in (405, 501):
+            return "This endpoint does not support WebDAV folder listing (PROPFIND)."
+        return f"The WebDAV server returned HTTP {status} while listing this folder."
+    if isinstance(exc, (TimeoutError, requests.exceptions.Timeout)):
+        return "The server timed out while browsing. Check connectivity and try again."
+    if isinstance(exc, paramiko.AuthenticationException):
+        return "SFTP authentication failed. Check the username and password."
+    if isinstance(exc, paramiko.SSHException):
+        return "Check the SFTP server and its approved SSH host key."
+    if isinstance(exc, ET.ParseError):
+        return "The WebDAV server returned an invalid XML listing."
+    if protocol == "webdav":
+        return "Could not list this WebDAV folder. Check the HTTPS endpoint, folder path and permissions."
+    return "Could not browse this folder. Check the server, credentials and folder permissions."
+
+
 @app.post('/api/connections/browse')
 def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | None = None):
     settings = x.model_dump()
@@ -1172,7 +1576,7 @@ def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | 
             raise HTTPException(400, "Enter a password for the changed server or account.")
         settings["password"] = saved["password"]
     check_provider(settings)
-    path = str(validate_path(path, remote=True)).strip("/")
+    path = str(validate_path(path, remote=True, allow_colon=settings["protocol"] == "webdav")).strip("/")
     if path == ".":
         path = ""
     remote = Remote(settings)
@@ -1180,8 +1584,8 @@ def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | 
         remote.open()
         return {"items": [{"name": name, "is_directory": directory}
                           for name, directory, _, _ in remote.list(path) if directory]}
-    except Exception:
-        raise HTTPException(400, "Could not browse this folder. Check the server, credentials and SSH approval.") from None
+    except Exception as exc:
+        raise HTTPException(400, browse_failure(exc, settings["protocol"])) from None
     finally:
         remote.close()
 
@@ -1239,7 +1643,7 @@ def check_connection(settings):
 def del_connection(cid):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
-        if c.execute('select 1 from jobs where source_connection=?',(cid,)).fetchone():raise HTTPException(409,'Connection is used by a job')
+        if c.execute('select 1 from jobs where source_connection=? OR dest_connection=?',(cid,cid)).fetchone():raise HTTPException(409,'Connection is used by a job')
         if c.execute("SELECT 1 FROM directories WHERE connection_id=?", (cid,)).fetchone():
             raise HTTPException(409, "Connection is used by a directory")
         c.execute('delete from connections where id=?',(cid,))
@@ -1248,7 +1652,12 @@ def del_connection(cid):
 def directory_values(x, c):
     if bool(x.mount) == bool(x.connection_id):
         raise HTTPException(400, "Choose one storage source")
-    path = str(validate_path(x.path, remote=bool(x.connection_id))).strip("/")
+    connection = (c.execute("SELECT protocol FROM connections WHERE id=?", (x.connection_id,)).fetchone()
+                  if x.connection_id else None)
+    if x.connection_id and not connection:
+        raise HTTPException(404, "Connection not found")
+    path = str(validate_path(x.path, remote=bool(x.connection_id),
+                             allow_colon=bool(connection and connection["protocol"] == "webdav"))).strip("/")
     if path == ".":
         path = ""
     if x.mount:
@@ -1303,14 +1712,15 @@ def delete_directory(did: str):
 
 @app.get('/api/connections/{cid}/files')
 def remote_files(cid: str, path: str = ""):
-    validate_path(path, remote=True)
-    remote = Remote(connrow(cid))
+    settings = connrow(cid)
+    validate_path(path, remote=True, allow_colon=settings["protocol"] == "webdav")
+    remote = Remote(settings)
     try:
         remote.open()
         return {"items": [{"name": name, "is_directory": directory, "size": size, "modified": mtime}
                           for name, directory, size, mtime in remote.list(path.strip("/"))]}
-    except Exception:
-        raise HTTPException(400, "Could not list this remote folder. Check the path and connection.") from None
+    except Exception as exc:
+        raise HTTPException(400, browse_failure(exc, settings["protocol"])) from None
     finally:
         remote.close()
 
@@ -1323,6 +1733,8 @@ def jobs():
         scheduled_job = sched.get_job(row["id"])
         next_run = scheduled_job.next_run_time if scheduled_job else None
         result.append(dict(row) | {"schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
+                                   "file_rules": json.loads(row["file_rules"]),
+                                   "bandwidth": json.loads(row["bandwidth"]),
                                    "delete_extras": bool(row["delete_extras"]),
                                    "next_run": next_run.timestamp() if next_run else None})
     return result
@@ -1339,6 +1751,15 @@ def editable_job(jid):
             yield c
 
 def validate_job_settings(job):
+    b = job.bandwidth
+    if b.scheduled_kib is not None and (not b.start or not b.end or b.start == b.end):
+        raise HTTPException(400, "Choose different start and end times for the bandwidth schedule.")
+    if b.scheduled_kib is None and (b.start or b.end):
+        raise HTTPException(400, "Enter a scheduled bandwidth limit.")
+    for lower, upper in ((job.file_rules.min_size_mib, job.file_rules.max_size_mib),
+                         (job.file_rules.min_age_minutes, job.file_rules.max_age_minutes)):
+        if lower is not None and upper is not None and lower > upper:
+            raise HTTPException(400, "File filter minimum cannot exceed its maximum.")
     if not job.name.strip() or len(job.name) > 100:
         raise HTTPException(400, "Enter a sync job name of up to 100 characters")
     if job.cron:
@@ -1362,27 +1783,46 @@ def normalize_schedule(job):
         return job.model_copy(update={"cron": "0 0 1 * *"})
     return job
 def validate_job(job):
-    dest = safe_path(job.dest_mount, job.dest_path)
-    if '.cink-trash' in dest.parts:
-        raise HTTPException(400, 'Choose a folder outside mirror recovery storage')
-    if not dest.is_dir():
-        raise HTTPException(400, "Destination must be a directory")
+    if job.watch_enabled and job.source_type != "local":
+        raise HTTPException(400, "Folder monitoring requires a local source")
+    dest = None
+    if job.dest_connection:
+        if job.delete_extras or job.trash_retention_days:
+            raise HTTPException(400, "Mirror and Trash retention require a local destination.")
+        with db() as c:
+            target = c.execute("SELECT * FROM connections WHERE id=?", (job.dest_connection,)).fetchone()
+            origin = c.execute("SELECT * FROM connections WHERE id=?", (job.source_connection,)).fetchone() if job.source_connection else None
+        if not target or target["protocol"] not in remote_write.SUPPORTED:
+            raise HTTPException(400, "Choose an SFTP, SMB or WebDAV destination.")
+        validate_path(job.dest_path, remote=True, allow_colon=target["protocol"] == "webdav")
+        if origin and (origin["host"].lower(), origin["port"]) == (target["host"].lower(), target["port"]):
+            src = PurePosixPath(posixpath.normpath(posixpath.join(origin["path"], job.source_path.strip("/"))))
+            dst = PurePosixPath(posixpath.normpath(posixpath.join(target["path"], job.dest_path.strip("/"))))
+            if src.is_relative_to(dst) or dst.is_relative_to(src):
+                raise HTTPException(400, "Remote source and destination must not overlap.")
+    else:
+        dest = safe_path(job.dest_mount, job.dest_path)
+        if any(part in ('.cink-trash', '.cink-partials') for part in dest.parts):
+            raise HTTPException(400, 'Choose a folder outside mirror recovery storage')
+        if not dest.is_dir():
+            raise HTTPException(400, "Destination must be a directory")
     if job.source_type == "local":
         source = safe_path(job.source_mount, job.source_path)
-        if not source.is_dir() or storage.overlaps(source, dest):
+        if not source.is_dir() or (dest and storage.overlaps(source, dest)):
             raise HTTPException(400, "Choose separate, non-overlapping directories")
     else:
-        validate_path(job.source_path, remote=True)
         with db() as c:
-            if not c.execute("SELECT 1 FROM connections WHERE id=?", (job.source_connection,)).fetchone():
+            connection = c.execute("SELECT protocol FROM connections WHERE id=?", (job.source_connection,)).fetchone()
+            if not connection:
                 raise HTTPException(400, "Choose an existing connection")
+            validate_path(job.source_path, remote=True, allow_colon=connection["protocol"] == "webdav")
 
 
 def save_directory_refs(c, jid, job):
     for did, mount, connection, path in (
         (job.source_directory, job.source_mount if job.source_type == "local" else None,
          job.source_connection if job.source_type == "connection" else None, job.source_path),
-        (job.dest_directory, job.dest_mount, None, job.dest_path),
+        (job.dest_directory, None if job.dest_connection else job.dest_mount, job.dest_connection, job.dest_path),
     ):
         if not did:
             continue
@@ -1401,7 +1841,7 @@ def save_job(x:Job):
     validate_job_settings(x)
     validate_job(x)
     if x.source_type=='connection' and not x.source_connection:raise HTTPException(400,'Choose a source connection')
-    if x.dest_mount not in MOUNTS:raise HTTPException(400,'Invalid destination mount')
+    if not x.dest_connection and x.dest_mount not in MOUNTS:raise HTTPException(400,'Invalid destination mount')
     jid=uuid.uuid4().hex
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
@@ -1409,6 +1849,15 @@ def save_job(x:Job):
         c.execute("UPDATE jobs SET schedule_anchor=created WHERE id=?", (jid,))
         c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (json.dumps(x.schedule_ui) if x.schedule_ui else None, jid))
         c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (x.parallel_transfers,jid))
+        c.execute("UPDATE jobs SET retry_attempts=?,retry_delay=?,reserve_mib=? WHERE id=?",
+                  (x.retry_attempts,x.retry_delay,x.reserve_mib,jid))
+        c.execute("UPDATE jobs SET file_rules=? WHERE id=?", (x.file_rules.model_dump_json(), jid))
+        c.execute("UPDATE jobs SET bandwidth=? WHERE id=?", (x.bandwidth.model_dump_json(), jid))
+        c.execute("UPDATE jobs SET priority=? WHERE id=?", (x.priority, jid))
+        c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (int(x.watch_enabled), x.watch_delay, jid))
+        c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (x.trash_retention_days, jid))
+        c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (int(x.verify_contents), jid))
+        c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
         save_directory_refs(c, jid, x)
     refresh_schedule();event('info',f'“{x.name}” was created.');return {'id':jid}
 @app.put('/api/jobs/{jid}')
@@ -1426,8 +1875,39 @@ def update_job(jid,x:Job):
             c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (json.dumps(x.schedule_ui), jid))
         c.execute('update jobs set name=?,source_type=?,source_connection=?,source_mount=?,source_path=?,dest_mount=?,dest_path=?,enabled=?,interval=?,cron=?,include_patterns=?,exclude_patterns=?,delete_extras=? where id=?',(x.name,x.source_type,x.source_connection,x.source_mount,x.source_path,x.dest_mount,x.dest_path,int(x.enabled),x.interval,x.cron,x.include_patterns,x.exclude_patterns,int(x.delete_extras),jid))
         c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (x.parallel_transfers,jid))
+        c.execute("UPDATE jobs SET retry_attempts=?,retry_delay=?,reserve_mib=? WHERE id=?",
+                  (x.retry_attempts,x.retry_delay,x.reserve_mib,jid))
+        c.execute("UPDATE jobs SET file_rules=? WHERE id=?", (x.file_rules.model_dump_json(), jid))
+        c.execute("UPDATE jobs SET bandwidth=? WHERE id=?", (x.bandwidth.model_dump_json(), jid))
+        c.execute("UPDATE jobs SET priority=? WHERE id=?", (x.priority, jid))
+        c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (int(x.watch_enabled), x.watch_delay, jid))
+        c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (x.trash_retention_days, jid))
+        c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (int(x.verify_contents), jid))
+        c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
         save_directory_refs(c, jid, x)
     refresh_schedule();event('info',f'“{x.name}” was updated.');return {'status':'saved'}
+@app.get('/api/jobs/{jid}/failed-files')
+def failed_files(jid):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
+            raise HTTPException(404, "Job not found")
+        return [dict(row) for row in c.execute(
+            "SELECT path,reason FROM failed_files WHERE job_id=? ORDER BY path", (jid,))]
+
+
+@app.post('/api/jobs/{jid}/retry-file')
+def retry_file(jid, data: FailedFileRetry):
+    validate_path(data.path)
+    with db() as c:
+        if not c.execute("SELECT 1 FROM failed_files WHERE job_id=? AND path=?", (jid,data.path)).fetchone():
+            raise HTTPException(404, "Failed file not found")
+    with GUARD:
+        if jid in LOCKS:
+            raise HTTPException(409, "This sync job is already running")
+    threading.Thread(target=run_job, args=(jid,False,data.path), daemon=True).start()
+    return {"status": "started"}
+
+
 @app.post('/api/jobs/{jid}/run')
 def start_job(jid,analyze:bool=False):
     with db() as c:
@@ -1458,12 +1938,22 @@ def duplicate_job(jid):
         c.execute("UPDATE jobs SET schedule_anchor=created WHERE id=?", (d["id"],))
         c.execute("UPDATE jobs SET schedule_ui=? WHERE id=?", (d["schedule_ui"], d["id"]))
         c.execute("UPDATE jobs SET parallel_transfers=? WHERE id=?", (d["parallel_transfers"],d["id"]))
+        c.execute("UPDATE jobs SET retry_attempts=?,retry_delay=?,reserve_mib=? WHERE id=?",
+                  (d["retry_attempts"],d["retry_delay"],d["reserve_mib"],d["id"]))
+        c.execute("UPDATE jobs SET file_rules=? WHERE id=?", (d["file_rules"], d["id"]))
+        c.execute("UPDATE jobs SET bandwidth=? WHERE id=?", (d["bandwidth"], d["id"]))
+        c.execute("UPDATE jobs SET priority=? WHERE id=?", (d["priority"], d["id"]))
+        c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (d["watch_enabled"], d["watch_delay"], d["id"]))
+        c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (d["trash_retention_days"], d["id"]))
+        c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (d["verify_contents"], d["id"]))
+        c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (d["dest_connection"], d["id"]))
     return {'id':d['id']}
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid):
     with editable_job(jid) as c:
         c.execute('delete from jobs where id=?',(jid,))
         c.execute('delete from state where job_id=?',(jid,))
+        c.execute('delete from failed_files where job_id=?',(jid,))
     refresh_schedule();return {'status':'deleted'}
 @app.post('/api/jobs/{jid}/reset')
 def reset_job(jid):
@@ -2317,5 +2807,14 @@ async def file_manager_upload(request: Request, kind: Literal["local", "remote"]
 
 
 app.mount('/static',StaticFiles(directory=Path(__file__).parent/'static'),name='static')
+@app.get('/manifest.webmanifest', include_in_schema=False)
+def pwa_manifest():
+    return FileResponse(Path(__file__).parent/'static'/'manifest.webmanifest', media_type="application/manifest+json")
+
+@app.get('/sw.js', include_in_schema=False)
+def pwa_worker():
+    return FileResponse(Path(__file__).parent/'static'/'sw.js', media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
 @app.get('/')
 def index():return FileResponse(Path(__file__).parent/'static'/'index.html')

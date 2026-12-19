@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 16
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -75,6 +75,44 @@ def initialize(path, cipher):
         if version < 8:
             connection.execute("ALTER TABLE jobs ADD COLUMN parallel_transfers INTEGER NOT NULL DEFAULT 1 CHECK(parallel_transfers BETWEEN 1 AND 4)")
             connection.execute("PRAGMA user_version = 8")
+
+        if version < 9:
+            connection.execute("ALTER TABLE jobs ADD COLUMN retry_attempts INTEGER NOT NULL DEFAULT 3 CHECK(retry_attempts BETWEEN 1 AND 8)")
+            connection.execute("ALTER TABLE jobs ADD COLUMN retry_delay INTEGER NOT NULL DEFAULT 1 CHECK(retry_delay BETWEEN 1 AND 60)")
+            connection.execute("ALTER TABLE jobs ADD COLUMN reserve_mib INTEGER NOT NULL DEFAULT 0 CHECK(reserve_mib BETWEEN 0 AND 1048576)")
+            connection.execute("""CREATE TABLE failed_files (
+                job_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
+                PRIMARY KEY(job_id,path))""")
+            connection.execute("PRAGMA user_version = 9")
+
+        if version < 10:
+            connection.execute("ALTER TABLE jobs ADD COLUMN file_rules TEXT NOT NULL DEFAULT '{}'")
+            connection.execute("PRAGMA user_version = 10")
+
+        if version < 11:
+            connection.execute("ALTER TABLE jobs ADD COLUMN bandwidth TEXT NOT NULL DEFAULT '{}'")
+            connection.execute("PRAGMA user_version = 11")
+
+        if version < 12:
+            connection.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 1 CHECK(priority BETWEEN 0 AND 2)")
+            connection.execute("PRAGMA user_version = 12")
+
+        if version < 13:
+            connection.execute("ALTER TABLE jobs ADD COLUMN watch_enabled INTEGER NOT NULL DEFAULT 0")
+            connection.execute("ALTER TABLE jobs ADD COLUMN watch_delay INTEGER NOT NULL DEFAULT 60")
+            connection.execute("PRAGMA user_version = 13")
+
+        if version < 14:
+            connection.execute("ALTER TABLE jobs ADD COLUMN trash_retention_days INTEGER NOT NULL DEFAULT 0")
+            connection.execute("PRAGMA user_version = 14")
+
+        if version < 15:
+            connection.execute("ALTER TABLE jobs ADD COLUMN verify_contents INTEGER NOT NULL DEFAULT 0")
+            connection.execute("PRAGMA user_version = 15")
+
+        if version < 16:
+            connection.execute("ALTER TABLE jobs ADD COLUMN dest_connection TEXT")
+            connection.execute("PRAGMA user_version = 16")
 
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'

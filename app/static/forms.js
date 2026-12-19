@@ -13,7 +13,7 @@ async function migrateDirectories(){
  finally{migratingDirs=false}
 }
 const origin=j=>({id:j.source_directory,remote:j.source_type==='connection'?j.source_connection:null,mount:j.source_mount,path:j.source_path})
-const target=j=>({id:j.dest_directory,mount:j.dest_mount,path:j.dest_path})
+const target=j=>({id:j.dest_directory,remote:j.dest_connection,mount:j.dest_mount,path:j.dest_path})
 const sourceName=id=>sources.find(s=>s.id===id)?.name||'Missing source'
 function locationPath(d){
  const relative=(d.path||'').replace(/^\/+|\/+$/g,'')
@@ -161,7 +161,7 @@ function directoryForm(done,destination=false,existing){
  f.querySelector('small').textContent=remote?'Browse folders under the configured remote root.':!endpoint.value?'No available storage source.':'Choose an existing folder or create one while browsing.'
  }
  function populate(id){
- endpoint.innerHTML=mounts.filter(m=>m.available).map(m=>option('m'+m.id,'Local storage · '+m.id)).join('')+(destination?'':sources.map(s=>option('r'+s.id,s.protocol.toUpperCase()+' · '+s.name)).join(''))
+ endpoint.innerHTML=mounts.filter(m=>m.available).map(m=>option('m'+m.id,'Local storage · '+m.id)).join('')+sources.filter(s=>!destination||['sftp','smb','webdav'].includes(s.protocol)).map(s=>option('r'+s.id,s.protocol.toUpperCase()+' · '+s.name)).join('')
  if(id)endpoint.value='r'+id
  change()
  }
@@ -174,10 +174,30 @@ function directoryForm(done,destination=false,existing){
 function jobForm(j){
  const f=modal(j?'Edit sync job':'New sync job',`
  ${field('Sync job name','name',j?.name,'required placeholder="Weekly media backup"')}
- ${['From · Source directory','To · Local destination'].map((label,i)=>`<div class="box"><label>${label}<select required name="dir${i}"></select></label><button type="button" class="link">${icon('plus')}Add directory</button></div>`).join('')}
+ ${['From · Source directory','To · Destination directory'].map((label,i)=>`<div class="box"><label>${label}<select required name="dir${i}"></select></label><button type="button" class="link">${icon('plus')}Add directory</button></div>`).join('')}
+ <small>Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination.</small>
  <div class="box"><h3>One-way sync</h3>
+ <label>Queue priority <select name="priority">${[[0,'Low'],[1,'Normal'],[2,'High']].map(([v,l])=>`<option value="${v}" ${v===(j?.priority??1)?'selected':''}>${l}</option>`).join('')}</select></label>
+ <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
  <fieldset class="connection-count"><legend>Simultaneous file connects</legend><div>${[1,2,3,4].map(n=>`<label><input type="radio" name="parallel_transfers" value="${n}" ${n===(j?.parallel_transfers||1)?'checked':''}><span>${n}</span></label>`).join('')}</div></fieldset>
  <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
+ <label class="switch"><input type="checkbox" name="verify_contents" ${j?.verify_contents?'checked':''}><span class="switch-track" aria-hidden="true"></span>Compare local file contents</label>
+ <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
+ <label class="switch"><input type="checkbox" name="watch_enabled" ${j?.watch_enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Monitor local source folder</label>
+ <label>Quiet period in seconds <input type="number" min="10" max="86400" name="watch_delay" value="${j?.watch_delay??60}"></label>
+ <small>Local folders are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
+ <h3>Transfer safety</h3>
+ <label>Maximum attempts <input type="number" name="retry_attempts" min="1" max="8" required value="${j?.retry_attempts??3}"></label>
+ <label>Retry delay in seconds <input type="number" name="retry_delay" min="1" max="60" required value="${j?.retry_delay??1}"></label>
+ <label>Minimum free space in MiB <input type="number" name="reserve_mib" min="0" max="1048576" required value="${j?.reserve_mib??0}"></label>
+ <small>Transfers stop when the destination cannot accommodate the file and reserved space.</small>
+ <label>Cink Trash retention in days <input type="number" min="0" max="3650" name="trash_retention_days" value="${j?.trash_retention_days??0}"></label>
+ <small>Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
+ <details ${j?.bandwidth?.rate_kib||j?.bandwidth?.scheduled_kib!=null?'open':''}><summary>Bandwidth limits</summary>
+ <label>Normal limit (KiB/s) <input type="number" min="0" max="10485760" name="rate_kib" value="${j?.bandwidth?.rate_kib??0}"></label>
+ <label>Scheduled limit (KiB/s) <input type="number" min="0" max="10485760" name="scheduled_kib" value="${j?.bandwidth?.scheduled_kib??''}"></label>
+ <div class="pair"><label>From <input type="time" name="bandwidth_start" value="${esc(j?.bandwidth?.start||'')}"></label><label>Until <input type="time" name="bandwidth_end" value="${esc(j?.bandwidth?.end||'')}"></label></div>
+ <small>Zero means unlimited. Leave the scheduled limit and times blank to disable the daily schedule. Times use ${esc(zone)}. Parallel transfers share the job limit.</small></details>
  <label class="switch"><input type="checkbox" name="delete_extras" ${j?.delete_extras?'checked':''}><span class="switch-track" aria-hidden="true"></span>Mirror · Remove destination-only files</label>
  <small>Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small></div>
 
@@ -191,9 +211,14 @@ function jobForm(j){
  <label class="month-day">Day of month<input type="number" name="monthday" min="1" max="28" value="1"></label>
  <label class="cron-field">Cron expression<input name="cron" placeholder="0 2 * * mon-fri"></label>
  <div class="box"><b>Schedule summary</b><small class="summary"></small></div></div></div>
- <details ${j?.include_patterns||j?.exclude_patterns?'open':''}><summary>File filters</summary><small>One pattern per line</small>${['include','exclude'].map(k=>`<label>${k==='include'?'Include':'Exclude'}<textarea name="${k}_patterns">${esc(j?.[k+'_patterns'])}</textarea></label>`).join('')}</details>`,async data=>{
+ <details ${j?.include_patterns||j?.exclude_patterns||Object.values(j?.file_rules||{}).some(v=>v!==null&&v!=='')?'open':''}><summary>File filters</summary><small>One name or directory pattern per line</small>${['include','exclude'].map(k=>`<label>${k==='include'?'Include':'Exclude'}<textarea name="${k}_patterns">${esc(j?.[k+'_patterns'])}</textarea></label>`).join('')}
+ <label>Extensions <input name="rule_extensions" placeholder="mp4, mkv" value="${esc(j?.file_rules?.extensions||'')}"></label>
+ <div class="pair">${[['min_size_mib','Minimum size (MiB)'],['max_size_mib','Maximum size (MiB)'],['min_age_minutes','Minimum age (minutes)'],['max_age_minutes','Maximum age (minutes)']].map(([key,label])=>`<label>${label}<input type="number" min="0" step="any" name="rule_${key}" value="${j?.file_rules?.[key]??''}"></label>`).join('')}</div>
+ <small>Leave limits blank to include all sizes or ages. Files with unknown required metadata are skipped. Mirror applies these rules to destination-only files too.</small></details>`,async data=>{
  const a=choices[data.dir0],b=choices[data.dir1]
  if(!available(a)||!available(b))throw Error('Choose available directories.')
+ if(data.watch_enabled&&a.remote)throw Error('Folder monitoring requires a local source.')
+ if(b.remote&&(data.delete_extras||Number(data.trash_retention_days)))throw Error('Mirror and Trash retention require a local destination.')
  const clean=p=>(p||'').split('/').filter(Boolean).join('/')
  const src=clean(a.path),dst=clean(b.path)
  if(!a.remote&&a.mount===b.mount&&[src,dst].some(p=>!p||[src,dst].every(x=>(x+'/').startsWith(p+'/'))))throw Error('Choose separate folders that do not contain each other.')
@@ -206,9 +231,17 @@ function jobForm(j){
  if(!schema?.components?.schemas?.Job?.properties?.delete_extras)throw Error('This server cannot save Mirror. Restart Cink with the updated backend and try again.')
  }
  if(data.delete_extras&&!await confirmApp('Save mirror job?',`Manual and scheduled runs will remove destination-only files from ${locationName(b)}, including files Cink never copied. Recover them from .cink-trash. An empty source can remove all matching files.`))throw Error('Mirror was not saved.')
+ if(Number(data.trash_retention_days)>0&&Number(data.trash_retention_days)!==(j?.trash_retention_days||0)&&!await confirmApp('Enable automatic Trash cleanup?','Expired Cink Trash run folders will be permanently deleted, including anything added inside them.'))throw Error('Cleanup setting was not saved.')
  await api(j?'jobs/'+j.id:'jobs',j?'PUT':'POST',{
- name:data.name.trim(),source_type:a.remote?'connection':'local',source_connection:a.remote||null,source_mount:a.remote?null:a.mount,source_path:src,dest_mount:b.mount,dest_path:dst,source_directory:a.id||null,dest_directory:b.id||null,
+ name:data.name.trim(),source_type:a.remote?'connection':'local',source_connection:a.remote||null,source_mount:a.remote?null:a.mount,source_path:src,dest_mount:b.mount||'',dest_connection:b.remote||null,dest_path:dst,source_directory:a.id||null,dest_directory:b.id||null,
  delete_extras:!!data.delete_extras,parallel_transfers:Number(data.parallel_transfers)||1,interval:0,cron:data.enabled?(data.cron?.trim()||'0 0 1 * *'):'',automatic:!!data.enabled,
+ priority:Number(data.priority??1),
+ verify_contents:!!data.verify_contents,
+ watch_enabled:!!data.watch_enabled,watch_delay:Number(data.watch_delay)||60,
+ trash_retention_days:Number(data.trash_retention_days)||0,
+ retry_attempts:Number(data.retry_attempts),retry_delay:Number(data.retry_delay),reserve_mib:Number(data.reserve_mib),
+ file_rules:{extensions:data.rule_extensions||'',...Object.fromEntries(['min_size_mib','max_size_mib','min_age_minutes','max_age_minutes'].map(k=>[k,data['rule_'+k]===''||data['rule_'+k]==null?null:Number(data['rule_'+k])]))},
+ bandwidth:{rate_kib:Number(data.rate_kib)||0,scheduled_kib:data.scheduled_kib===''?null:Number(data.scheduled_kib),start:data.bandwidth_start||'',end:data.bandwidth_end||''},
  schedule_ui:readSchedule(),
  enabled:!!data.enabled&&(!j||!scheduled(j)||j.enabled),include_patterns:data.include_patterns,exclude_patterns:data.exclude_patterns})
  await refresh()
@@ -229,7 +262,7 @@ function jobForm(j){
  const selected=j?[findCurrent(origin(j)),findCurrent(target(j))]:['','']
  function populate(i,value){
  const select=selects[i]
- select.innerHTML=option('','Choose directory')+choices.map((d,k)=>i&&d.remote?'':option(k,directoryLabel(d))).join('')
+  select.innerHTML=option('','Choose directory')+choices.map((d,k)=>i&&d.remote&&!['sftp','smb','webdav'].includes(sources.find(s=>s.id===d.remote)?.protocol)?'':option(k,directoryLabel(d))).join('')
  select.value=value
  }
  selects.forEach((s,i)=>{

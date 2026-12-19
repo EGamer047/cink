@@ -87,8 +87,62 @@ async function refreshDashboard(){
  dashboardData=data
  if(page===0&&!$('dialog[open]')&&!interactionHeld())render()
 }
+paths.bell='M18 8a6 6 0 0 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10M9 21a3 3 0 0 0 6 0'
+const noticeKey='cink-toast-history-v1'
+let noticeHistory=[]
+try{const saved=JSON.parse(localStorage.getItem(noticeKey)||'[]');if(Array.isArray(saved))noticeHistory=saved.filter(n=>typeof n.text==='string'&&Number.isFinite(n.time)).slice(0,200)}catch{}
+function saveNotices(){try{localStorage.setItem(noticeKey,JSON.stringify(noticeHistory))}catch{};updateNoticeButton();refreshNoticeMenu?.()}
+function updateNoticeButton(){
+ const b=$('#notification-button');if(!b)return
+ const unread=noticeHistory.filter(n=>!n.read).length
+ b.innerHTML=icon('bell')+(unread?`<span class="notice-count">${unread>99?'99+':unread}</span>`:'')
+ b.setAttribute('aria-label',`Notification history, ${unread} unread`)
+}
+let noticeMenu=null,refreshNoticeMenu=null
+function closeNotices(){
+ if(!noticeMenu)return
+ noticeHistory.forEach(n=>n.read=true);saveNotices()
+ noticeMenu.remove();noticeMenu=null;refreshNoticeMenu=null
+ $('#notification-button').setAttribute('aria-expanded','false')
+}
+function showNotices(){
+ if(noticeMenu){closeNotices();return}
+ const d=document.createElement('section');d.id='notification-menu';d.className='notice-menu';d.setAttribute('aria-label','Notification history')
+ noticeMenu=d
+ d.innerHTML='<header><div><h2>Notifications</h2><small>Recent messages from Cink</small></div><button type="button" class="notice-close" aria-label="Close notifications">'+icon('close')+'</button></header><div class="notice-tools"><button type="button" class="notice-read">Mark all read</button><button type="button" class="notice-clear">Clear history</button></div><div class="notice-list"></div>'
+ function renderNotices(){
+  const list=d.querySelector('.notice-list');list.replaceChildren()
+  if(!noticeHistory.length){const p=document.createElement('p');p.textContent='No notifications yet.';list.append(p)}
+  for(const n of noticeHistory){
+   const item=document.createElement('article');item.className='notice-entry '+(['success','warning','error'].includes(n.type)?n.type:'success')
+   const title=document.createElement('div');title.textContent=n.text
+   const time=document.createElement('small');time.textContent=new Date(n.time).toLocaleString()+(n.read?'':' · Unread')
+   item.append(title,time);list.append(item)
+  }
+  d.querySelector('.notice-read').disabled=!noticeHistory.some(n=>!n.read)
+  d.querySelector('.notice-clear').disabled=!noticeHistory.length
+ }
+ d.querySelector('.notice-close').onclick=()=>{closeNotices();$('#notification-button').focus()}
+ d.querySelector('.notice-read').onclick=()=>{noticeHistory.forEach(n=>n.read=true);saveNotices();renderNotices()}
+ d.querySelector('.notice-clear').onclick=()=>{noticeHistory=[];saveNotices();renderNotices()}
+ refreshNoticeMenu=renderNotices
+ document.body.append(d);renderNotices()
+ const button=$('#notification-button'),rect=button.getBoundingClientRect()
+ const width=d.getBoundingClientRect().width
+ d.style.left=Math.max(12,Math.min(window.innerWidth-width-12,rect.right-width))+'px'
+ d.style.top=Math.max(12,Math.min(rect.bottom+10,window.innerHeight-120))+'px'
+ d.style.maxHeight=Math.max(100,window.innerHeight-parseFloat(d.style.top)-12)+'px'
+ button.setAttribute('aria-expanded','true');d.querySelector('.notice-close').focus()
+}
+document.addEventListener('pointerdown',e=>{if(noticeMenu&&!noticeMenu.contains(e.target)&&!$('#notification-button').contains(e.target))closeNotices()})
+document.addEventListener('keydown',e=>{if(noticeMenu&&e.key==='Escape'){closeNotices();$('#notification-button').focus();e.preventDefault()}})
+window.addEventListener('resize',closeNotices)
+$('#notification-button').onclick=showNotices
+updateNoticeButton()
+window.addEventListener('storage',e=>{if(e.key===noticeKey){try{noticeHistory=JSON.parse(e.newValue||'[]');updateNoticeButton();refreshNoticeMenu?.()}catch{}}})
 function message(t,type='success'){
  if(!t)return
+ if(signedIn){noticeHistory.unshift({text:String(t).slice(0,2000),type,time:Date.now(),read:false});noticeHistory=noticeHistory.slice(0,200);saveNotices()}
  const dialog=[...document.querySelectorAll('dialog[open]')].at(-1)
  const host=dialog||$('#toast')
  const el=document.createElement('div')
@@ -483,8 +537,15 @@ function runMetrics(p,summary={},live=false){
  ${transferBar(percent,live&&p.mode!=='analysis','Files processed')}
  <div class="progress-label"><span>Data transferred</span><b>${formatBytes(p.bytes_done)} / ${p.bytes_planned==null?'Calculating':formatBytes(p.bytes_planned)}</b></div>
  ${transferBar(p.bytes_planned?100*p.bytes_done/p.bytes_planned:0,live&&p.mode!=='analysis','Data transferred')}
- <small>📂 ${p.folders??0} folders discovered · ${esc(p.phase||'Scanning')}</small>
+   <small>📂 ${p.folders??0} folders discovered · ${esc(p.phase||'Scanning')}${p.queue_position?' · Queue position '+p.queue_position:''}</small>
+   ${p.verification_total? `<div class="progress-label"><span>Verification reads</span><b>${formatBytes(p.verification_bytes||0)} / ${formatBytes(p.verification_total)}</b></div>
+   ${transferBar(100*(p.verification_bytes||0)/p.verification_total,live,'Verification reads')}`:''}
  <small>${formatBytes(p.bytes_total)} discovered in source. Planned transfer size grows during scanning.${p.unknown_sizes?' Some file sizes are unknown.':''}</small></div>
+   ${p.storage?.volumes?.length?`<div class="box"><b>Destination space check</b>
+   ${p.storage.volumes.map(v=>`<p class="job-path">${esc(v.path)}</p>
+   <small>Estimated writes ${formatBytes(v.required_bytes)} · Free ${formatBytes(v.available_bytes)} · Reserve ${formatBytes(v.reserve_bytes)}</small>
+   <small>${v.sufficient===false?'Insufficient space':v.sufficient===null?'Some sizes unknown; checked during transfer.':'Space available at preflight.'}</small>`).join('')}
+   </div>`:''}
  ${currents.length?`<div class="box"><b>Active transfers · ${currents.length}</b>
  ${currents.map(current=>`<div class="active-transfer"><p class="job-path">${esc(current.path)}</p>
  ${current.size?transferBar(100*current.done/current.size,live&&p.mode!=='analysis','File transfer'):''}
@@ -621,9 +682,31 @@ function details(j){
  ${card('folder','gold','Destination',name(dest),locationPath(dest))}
  ${card('Cink Source','mint','Source',name(source),locationPath(source))}</div>
  ${j.cron&&schedule(j)==='Advanced schedule'?`<small>Schedule expression · ${esc(j.cron)}</small>`:''}
- <h2>Actions</h2><div class="detail-actions">${actions.map(([a,l])=>btn(l,a+' '+j.id,'detail-action '+(a==='delete'?'bad':''),symbols[a])).join('')}</div>
+ <h2>Actions</h2><div class="detail-actions">${actions.map(([a,l])=>btn(l,a+' '+j.id,'detail-action '+(a==='delete'?'bad':''),symbols[a])).join('')}
+ <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button></div>
  <h2>Recent runs</h2>${runList(runs.filter(r=>r.job_id===j.id))}`)
 }
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-failed-job]');if(!button)return
+ const jid=button.dataset.failedJob
+ try{
+  const files=await api('jobs/'+jid+'/failed-files')
+  const d=document.createElement('dialog');d.className='notice-dialog';d.setAttribute('aria-label','Failed files')
+  d.innerHTML='<header><h2>Failed files</h2><button type="button" aria-label="Close">'+icon('close')+'</button></header><div class="notice-list"></div>'
+  d.querySelector('button').onclick=()=>d.close()
+  const list=d.querySelector('.notice-list')
+  if(!files.length){const p=document.createElement('p');p.textContent='No failed files recorded.';list.append(p)}
+  for(const file of files){
+   const row=document.createElement('article');row.className='notice-entry error'
+   const name=document.createElement('b');name.textContent=file.path
+   const reason=document.createElement('small');reason.textContent=file.reason
+   const retry=document.createElement('button');retry.type='button';retry.textContent='Retry file'
+   retry.onclick=async()=>{try{await api('jobs/'+jid+'/retry-file','POST',{path:file.path});d.close();button.closest('dialog')?.close();message('File retry requested.');await refresh()}catch(err){message(err.message,'error')}}
+   row.append(name,reason,retry);list.append(row)
+  }
+  d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal()
+ }catch(err){message(err.message,'error')}
+})
 async function jobAction(a,j,b){
  const route='jobs/'+j.id
  if(j.delete_extras&&(a==='run'||(a==='toggle'&&!j.enabled))&&!await confirmApp(a==='run'?'Run mirror?':'Enable scheduled mirror?',`Mirror moves destination-only files in ${locationName(target(j))} to .cink-trash. Use Analyze to preview removals.`))return

@@ -1,7 +1,7 @@
 services:
   sync-app:
     build: .
-    image: ${CINK_IMAGE:-cink-local:1.0.4}
+    image: ${CINK_IMAGE:-cink-local:1.0.5}
     restart: unless-stopped
     user: "${CINK_UID:-10001}:${CINK_GID:-10001}"
     read_only: true
@@ -21,6 +21,7 @@ services:
       CINK_KNOWN_HOSTS: /run/cink-trust/known_hosts
       CREDENTIAL_KEY_FILE: /run/secrets/credential_key
       CINK_SECURE_COOKIE: ${CINK_SECURE_COOKIE:-false}
+      FORWARDED_ALLOW_IPS: ${CINK_TRUSTED_PROXIES:-127.0.0.1,::1}
       CINK_RELEASE_URL: ${CINK_RELEASE_URL:-}
       CINK_ALLOWED_HOSTS: ${CINK_ALLOWED_HOSTS:-}
       CINK_WEBDAV_DELIVERY_HOSTS: ${CINK_WEBDAV_DELIVERY_HOSTS:-}

@@ -24,12 +24,12 @@ def overlaps(first, second):
 
 
 @contextmanager
-def directory(root, relative="", create=False):
+def directory(root, relative="", create=False, allow_colon=False):
     """Keep parents open during Linux mutations, even if another process renames them."""
-    parts = validate_path(relative).parts
+    parts = validate_path(relative, allow_colon=allow_colon).parts
     if not sys.platform.startswith("linux"):
         for part in parts:
-            root = contained(root, part, not create)
+            root = contained(root, part, not create, allow_colon=allow_colon)
             if create:
                 root.mkdir(exist_ok=True)
         if not root.is_dir():
@@ -173,8 +173,8 @@ def selected(job, relative, is_dir):
     return is_dir or not job["include_patterns"].strip() or matches(relative, job["include_patterns"])
 
 
-def candidates(root, job, seen, cancel, folder="", source=None):
-    for entry in contained(root, folder).iterdir():
+def candidates(root, job, seen, cancel, folder="", source=None, allow_colon=False, file_filter=None):
+    for entry in contained(root, folder, allow_colon=allow_colon).iterdir():
         if cancel.is_set():
             return
         if source and not linked(entry) and entry.samefile(source):
@@ -182,23 +182,23 @@ def candidates(root, job, seen, cancel, folder="", source=None):
         if entry.name.startswith(".") or ".conflict-" in entry.name:
             continue
         rel = "/".join(filter(None, (folder, entry.name)))
-        item = contained(root, rel)
+        item = contained(root, rel, allow_colon=allow_colon)
         is_dir = item.is_dir()
         if not selected(job, rel, is_dir):
             continue
         if is_dir:
-            yield from candidates(root, job, seen, cancel, rel, source)
-        elif os.path.normcase(rel) not in seen:
+            yield from candidates(root, job, seen, cancel, rel, source, allow_colon, file_filter)
+        elif os.path.normcase(rel) not in seen and (not file_filter or file_filter(rel, item.stat())):
             yield rel, signature(item)
 
 
-def archive(root, run_id, relative, expected):
+def archive(root, run_id, relative, expected, allow_colon=False):
     path = Path(relative)
-    with directory(root, path.parent.as_posix()) as parent:
+    with directory(root, path.parent.as_posix(), allow_colon=allow_colon) as parent:
         source = parent / path.name
         if signature(source) != expected:
             raise HTTPException(409, "Destination changed after analysis")
         recovery = (Path(".cink-trash") / run_id / path.parent).as_posix()
-        with directory(root, recovery, create=True) as target:
+        with directory(root, recovery, create=True, allow_colon=allow_colon) as target:
             publish(source, target / path.name)
 

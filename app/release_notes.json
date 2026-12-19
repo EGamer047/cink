@@ -1,5 +1,38 @@
 [
   {
+    "version": "1.0.5",
+    "date": null,
+    "summary": "Transfer reliability, automation, remote destinations and mobile installation.",
+    "changes": {
+      "Features": [
+        "Review toast messages from the notification button.",
+        "Resume interrupted sync transfers across local, SFTP, FTP/FTPS, SMB and WebDAV sources when metadata and server capabilities permit.",
+        "Configure retry limits, delays and minimum free space per sync job.",
+        "Review and retry individual failed files from job details.",
+        "Configure size, age and extension filters alongside name and directory patterns.",
+        "Set a shared per-job bandwidth limit for parallel file transfers, with an optional daily schedule.",
+        "Choose low, normal or high priority for waiting sync jobs.",
+        "Monitor local sources and start sync after a configurable quiet period.",
+        "Configure per-job retention for mirror recovery folders. Expired folders are permanently removed by the hourly cleanup.",
+        "Optionally compare local file contents when sizes and timestamps match.",
+        "Add a standalone web app manifest, mobile icons and installation controls.",
+        "Support trusted reverse proxy configuration through Compose.",
+        "Copy to SFTP, SMB and WebDAV destinations with staged verification and preserved previous files."
+      ],
+      "Improvements": [
+        "Check destination space during transfers and report actionable failures.",
+        "Estimate destination space before sync writes, including potential conflict copies and the configured reserve.",
+        "Show per-volume space estimates in analysis and run details.",
+        "Treat missing source metadata conservatively during change detection.",
+        "Use server-side WebDAV COPY for compatible same-account transfers without bandwidth limits, with verification and fallback.",
+        "Show staging, upload and verification phases in sync progress."
+      ],
+      "Fixes": [
+        "Follow approved HTTPS delivery redirects before validating the resumed byte range."
+      ]
+    }
+  },
+  {
     "version": "1.0.4",
     "date": "2026-12-19",
     "summary": "File management, automated backups and recovery improvements.",
@@ -22,8 +55,12 @@
     "date": null,
     "summary": "Private deployment preparation and transfer-speed corrections.",
     "changes": {
-      "Fixes": ["Correct transfer-speed calculations for submillisecond runs."],
-      "Improvements": ["Prepare private deployment and signed release publishing."]
+      "Fixes": [
+        "Correct transfer-speed calculations for submillisecond runs."
+      ],
+      "Improvements": [
+        "Prepare private deployment and signed release publishing."
+      ]
     }
   },
   {
@@ -31,7 +68,9 @@
     "date": null,
     "summary": "Optional Docker updates.",
     "changes": {
-      "Features": ["Check for and install signed releases through the optional Docker updater."]
+      "Features": [
+        "Check for and install signed releases through the optional Docker updater."
+      ]
     }
   },
   {
@@ -39,7 +78,9 @@
     "date": null,
     "summary": "Improved resource reporting.",
     "changes": {
-      "Improvements": ["Show container working set, file cache and Python process memory separately."]
+      "Improvements": [
+        "Show container working set, file cache and Python process memory separately."
+      ]
     }
   }
 ]

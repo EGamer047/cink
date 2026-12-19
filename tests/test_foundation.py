@@ -55,7 +55,7 @@ class Foundation(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.key = self.root / "credential_key"
         self.key.write_bytes(Fernet.generate_key())
         self.mount = self.root / "media"
@@ -84,7 +84,8 @@ class Foundation(unittest.TestCase):
         for _ in range(2):
             initialize(self.db, self.cipher)
         with connect(self.db) as c:
-            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 8)
+            from app.database import SCHEMA_VERSION
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(c.execute("SELECT delete_extras FROM jobs").fetchone()[0], 0)
             self.assertEqual(tuple(c.execute("SELECT name,source_mount FROM jobs").fetchone()), ("Original", ""))
             self.assertEqual(c.execute("SELECT password FROM connections").fetchone()[0], secret)
@@ -141,6 +142,7 @@ class Foundation(unittest.TestCase):
         self.assertFalse(main.sched.running)
         with server() as request:
             self.assertEqual(request("GET", "/api/jobs").json()[0]["id"], jid)
-            self.assertEqual(len(main.sched.get_jobs()), 1)
+            self.assertEqual({job.id for job in main.sched.get_jobs()},
+                             {jid, "local-folder-monitor", "trash-retention-cleanup"})
             self.assertNotIn(data["password"], request("GET", "/api/connections").text)
             self.assertEqual(main.connrow(cid)["password"], data["password"])

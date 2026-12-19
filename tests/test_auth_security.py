@@ -124,7 +124,9 @@ class AuthSecurity(unittest.TestCase):
                 result = main.run_job(jid)
             self.assertEqual(result["status"], "error")
             self.assertEqual((target / "file").read_bytes(), b"old")
-            self.assertFalse(list(target.glob(".cink-*")))
+            for temporary in target.glob(".cink-*"):
+                self.assertEqual(temporary.name, ".cink-partials")
+                self.assertFalse(list(temporary.iterdir()))
 
     def test_console_reset_revokes_sessions(self):
         with foundation.server() as request:

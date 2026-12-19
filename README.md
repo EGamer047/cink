@@ -142,7 +142,7 @@ Run the isolated suite with `python -m unittest discover -s tests -v` or build t
 
 To include real protocol tests, install the test dependencies in a development virtual environment with `python -m pip install -r requirements.txt -r tests/requirements-live.txt`. Set `CINK_LIVE_TESTS=1` (PowerShell: `$env:CINK_LIVE_TESTS='1'`) and run the same unittest command. The fixtures bind ephemeral loopback ports and generate temporary keys, certificates and passwords.
 
-Keep one container and one Uvicorn worker per database. Scheduling and active run locks are process-local. Stop active transfers before upgrading. Stop the service and snapshot the app_data volume before changing images. Retain the original credential key separately. Startup migrates older databases to schema 7 in a transaction and checks stored secrets before scheduling. A mismatched key or newer schema blocks startup. Restore the matching key or use the matching image. To roll back an upgrade, stop the service and restore the pre-upgrade volume snapshot with its previous image and key.
+Keep one container and one Uvicorn worker per database. Scheduling and active run locks are process-local. Stop active transfers before upgrading. Stop the service and snapshot the app_data volume before changing images. Retain the original credential key separately. Startup migrates older databases to schema 16 in a transaction and checks stored secrets before scheduling. A mismatched key or newer schema blocks startup. Restore the matching key or use the matching image. To roll back an upgrade, stop the service and restore the pre-upgrade volume snapshot with its previous image and key.
 
 ## Maintenance
 

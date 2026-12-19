@@ -143,9 +143,9 @@ class StorageTests(unittest.TestCase):
         extra.touch()
         jid = self.save(delete_extras=True)
         archive = storage.archive
-        def edit_first(*args):
+        def edit_first(*args, **kwargs):
             extra.write_text("new content")
-            archive(*args)
+            archive(*args, **kwargs)
         with patch.object(storage, "archive", side_effect=edit_first):
             self.assertEqual(main.run_job(jid)["status"], "error")
         self.assertEqual(extra.read_text(), "new content")

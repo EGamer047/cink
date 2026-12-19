@@ -257,6 +257,7 @@ function settingsContent(tab=settingsTab){
  ${localStorage.getItem('windows95-unlocked')==='yes'?`<div class="box"><h3>Platform</h3><button data-platform="windows95" aria-pressed="${document.documentElement.dataset.theme==='windows95'}">Windows 95</button> <button data-platform="modern" aria-pressed="${document.documentElement.dataset.theme!=='windows95'}">Modern</button></div>`:''}`
  case 5:return `<h2>App Details</h2><div class="box"><b>Cink</b><p>Version ${esc(d.version)} · Schema ${appDetails?.schema_version||'…'}</p>
  <small>${appDetails?Object.entries(appDetails.records).map(([k,v])=>v+' '+k).join(' · '):'Loading application details…'}</small></div>
+ <div class="box"><h3>Install Cink</h3><p>Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</p><button data-install-pwa hidden>Install app</button></div>
  <div class="box"><h3>System resources</h3><div id="resource-panel">${resourceContent()}</div></div>
  <div class="box"><h3>Updates</h3><p>Check the installed version and update availability.</p><div class="row"><button data-check-updates>Check for updates</button><button data-open-changelog>View changelog</button><button data-install-update hidden>Install update</button></div><p id="update-result" role="status"></p></div>
  <div class="box"><h3>Database recovery</h3><p>Export the database and its credential key together. The archive contains the key in plain text. Store it securely and separately from the server.</p>

@@ -24,6 +24,7 @@ function remoteBrowser(connection,path='',pick,loader){
   q('.up').disabled=!path
   if(pick)q('.choose').disabled=true
   const list=q('.file-list')
+  q('.remote-count').textContent=''
   list.textContent='Loading…'
   try{
    const result=loader?await loader(path):await api('connections/'+connection+'/files?'+new URLSearchParams({path}))
@@ -42,7 +43,13 @@ function remoteBrowser(connection,path='',pick,loader){
     list.append(button)
    }
    if(pick)q('.choose').disabled=false
-  }catch(err){if(current===sequence)list.textContent=err.message}
+  }catch(err){
+   if(current!==sequence)return
+   list.replaceChildren()
+   const error=document.createElement('p');error.textContent=err.message
+   const retry=document.createElement('button');retry.type='button';retry.textContent='Retry folder';retry.onclick=()=>load(path)
+   list.append(error,retry)
+  }
  }
  q('.up').onclick=()=>load(path.split('/').slice(0,-1).join('/'))
  if(pick)q('.choose').onclick=()=>{pick(path);f.closest('dialog').close()}

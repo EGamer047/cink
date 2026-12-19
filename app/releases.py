@@ -15,9 +15,10 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def version_tuple(value):
-    if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+", value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", value):
         raise ValueError("Invalid release version")
-    return tuple(map(int, value.split(".")))
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (4 - len(parts))
 
 
 def verify_release(envelope, public_key, repository):

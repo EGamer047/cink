@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process'
 import {spawnSync} from 'node:child_process'
 import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, dirname, basename, resolve} from 'node:path'
 import {randomBytes} from 'node:crypto'
 import {createServer} from 'node:net'
 import assert from 'node:assert/strict'
@@ -91,6 +91,11 @@ try{
  assert.ok(await evaluate("!!document.querySelector('.toast-item .toast-symbol svg')"))
  assert.equal(await evaluate("document.querySelector('.toast-item').textContent.includes('<svg')"),false)
  await evaluate("document.querySelector('.toast-item button').click()")
+ await evaluate("document.querySelector('#notification-button').click()")
+ await wait(()=>evaluate("!!document.querySelector('.notice-menu .notice-entry')"))
+ assert.ok(await evaluate("document.querySelector('.notice-list').textContent.includes('Settings saved')"))
+ await evaluate("document.querySelector('.notice-read').click();document.querySelector('.notice-close').click()")
+ await wait(()=>evaluate("!document.querySelector('.notice-menu')"))
  await evaluate("document.querySelector('[data-setting=\"5\"]').click()")
  await wait(()=>evaluate("!!document.querySelector('.resource-grid')"))
  await evaluate("document.querySelector('[data-recovery-export]').click()")
@@ -110,6 +115,7 @@ try{
  await wait(()=>evaluate("!!document.querySelector('#action [data-do=job]')"))
  await evaluate("document.querySelector('#action [data-do=job]').click()")
  await wait(()=>evaluate("!!document.querySelector('dialog[open] select[name=dir0]')"))
+ assert.ok(await evaluate("['priority','watch_enabled','watch_delay','verify_contents','rate_kib','scheduled_kib','trash_retention_days','rule_min_size_mib'].every(n=>!!document.querySelector('dialog[open] [name='+n+']'))"))
  assert.ok(await evaluate("document.querySelector('dialog[open] select[name=dir0]').options.length>1"))
  assert.ok(await evaluate("document.querySelector('dialog[open] select[name=dir1]').options.length>1"))
  assert.ok(await evaluate("!!document.querySelector('dialog[open] .switch input[name=delete_extras]')"))
@@ -156,5 +162,6 @@ try{
  service?.kill()
  await sleep(800)
  // Browser profiles can remain locked briefly on Windows.
- await Promise.race([rm(root,{recursive:true,force:true,maxRetries:1,retryDelay:100}).catch(()=>{}),sleep(2000)])
+ if(dirname(resolve(root))===resolve(tmpdir())&&basename(root).startsWith('cink-ui-'))
+  await Promise.race([rm(root,{recursive:true,force:true,maxRetries:1,retryDelay:100}).catch(()=>{}),sleep(2000)])
 }
