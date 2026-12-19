@@ -1,0 +1,45 @@
+[
+  {
+    "version": "1.0.4",
+    "date": "2026-12-19",
+    "summary": "File management, automated backups and recovery improvements.",
+    "changes": {
+      "Features": [
+        "Download and restore recovery archives with the database and credential key.",
+        "Schedule daily, weekly or monthly backups with retention and download history.",
+        "Configure password and MFA verification for critical backup and recovery actions.",
+        "Browse local and remote storage in File Manager, with previews, editing, uploads and background copy and move operations.",
+        "Receive notifications for backup completion and failure, and review the changelog in Settings."
+      ],
+      "Improvements": [
+        "Settings navigation and responsive layouts have been refined.",
+        "Pipeline SFTP writes and show upload progress, speed and cancellation."
+      ]
+    }
+  },
+  {
+    "version": "1.0.3",
+    "date": null,
+    "summary": "Private deployment preparation and transfer-speed corrections.",
+    "changes": {
+      "Fixes": ["Correct transfer-speed calculations for submillisecond runs."],
+      "Improvements": ["Prepare private deployment and signed release publishing."]
+    }
+  },
+  {
+    "version": "1.0.2",
+    "date": null,
+    "summary": "Optional Docker updates.",
+    "changes": {
+      "Features": ["Check for and install signed releases through the optional Docker updater."]
+    }
+  },
+  {
+    "version": "1.0.1",
+    "date": null,
+    "summary": "Improved resource reporting.",
+    "changes": {
+      "Improvements": ["Show container working set, file cache and Python process memory separately."]
+    }
+  }
+]

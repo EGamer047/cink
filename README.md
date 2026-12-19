@@ -111,6 +111,14 @@ Telegram and Gotify tests use the saved configuration. Prefer HTTPS for Gotify t
 
 ## Owner access and recovery
 
+### Web recovery
+
+In Settings → App Details → Database recovery, download the recovery archive after confirming your password and, when enabled, an authenticator or recovery code. The ZIP contains a SQLite snapshot and `credential-key.txt` in plain text. Store the archive in a secure location. Anyone with the database and key can decrypt saved connection credentials.
+
+On a fresh installation, complete the initial sign-in and password change, then open Database recovery. Extract the archive, select `cink-backup.sqlite3`, enter the key from `credential-key.txt` and confirm with the current installation's credentials. Backups up to 64 MiB are supported. After restoration, sign in using the account and MFA from the backup. Existing sessions and trusted devices are revoked.
+
+The web restore requires an installation without jobs, runs, connections or saved directories. It stages and verifies the database and key before activating them. The recovered key and database are stored together in the persistent application data volume under `recovery/`. Keep that volume protected and retain the original recovery archive. Sync files and Docker mount configuration are outside the database and must be restored separately. Legacy backups without a key verification record require at least one encrypted credential for web key verification. Otherwise use the offline recovery procedure below.
+
 The initial account is `admin` with password `admin`. The first sign-in requires a new password of at least 12 characters. Change the username and password later in Settings → User Profile. Authenticator MFA is optional and uses TOTP. Scan the enrollment QR code or enter its setup key in an authenticator app. Save the one-time recovery codes when enrolling.
 
 General settings controls automatic sign out after five minutes of inactivity by default. Background syncs continue. Background polling does not extend the session. The owner can change the timeout or disable inactivity sign out. Sessions still expire after 12 hours.
@@ -132,6 +140,44 @@ docker compose exec sync-app python -m app.admin revoke-sessions
 Use `--disable-mfa` only for owner recovery when the authenticator and recovery codes are lost. Password resets revoke all sessions. The backup and restore commands above can also be run inside the container with paths accessible to it.
 
 Transfers stage files in the destination directory, flush them to disk, and verify their SHA-256 against the received stream before publishing. Existing conflicting files are copied and verified before replacement. This detects staging corruption and protects observed conflicts. Remote providers do not all supply source checksums, and external writers can still race filesystem checks. Keep independent backups of important data.
+
+## Automated recovery backups
+
+Settings → General includes **Require verification for critical actions**. It is enabled by default. When enabled, backup and recovery actions require the password and an MFA code if MFA is configured. Changing this protection always requires password and configured MFA verification. Account password and MFA management retain their own verification requirements.
+
+Disabling critical-action verification allows anyone with an active signed-in session to export credential keys and perform recovery actions. Enable it on shared or network-accessible installations.
+
+Open Settings → Backups to enable daily, weekly or monthly recovery archives. Times use the application time zone. Choose how many archives to retain, or use **Back up now** for an immediate snapshot. Cink removes older files matching its own archive naming pattern after a successful backup. Scheduled backups run while Cink is running, with a one-hour grace period for missed executions.
+
+Each ZIP contains the SQLite database and the credential key in plain text. Restrict folder access and protect copies in transit and at rest. The archive includes application settings, jobs, connection credentials and account/MFA data. Sync payload files, Docker configuration and host mount contents require separate backups.
+
+Docker uses the persistent `backup_data` volume at `/app/backups`. To access archives directly on the host, use the optional bind-mount override. Create a private host directory writable by the container's configured UID/GID, then set `CINK_BACKUP_HOST_PATH` to its absolute path in your Compose environment.
+
+```sh
+docker compose -f compose.yaml -f compose.backups.example.yaml up -d
+```
+
+Use the same override for subsequent Compose commands. For a direct installation, backups default to `APP_DATA_DIR/backups`. Set `CINK_BACKUP_DIR` to an absolute directory outside all sync mounts to change it. Existing archives remain in their original location when changing the mount.
+
+Settings → Notifications provides separate Backup completed and Backup failed switches. Manual and scheduled backup runs send the selected notifications to enabled integrations.
+
+## File manager
+
+Open File manager from the navigation menu and select a mounted local storage source or configured SFTP, FTP, FTPS, SMB or WebDAV connection. The browser starts at that source's configured root.
+
+Use the breadcrumbs to navigate, search the current folder, switch between list and grid views, and select multiple items for copy, cut or confirmed deletion. Paste into another folder or source. New folder, rename, download, properties, multi-file upload and drag-and-drop upload are also available. Files with supported image, audio and video extensions can be previewed up to 256 MiB. Other files can be opened in the UTF-8 text editor up to 2 MB. Uploads are limited to 1 GiB per file.
+
+Copy and upload operations verify file contents before publishing them. Cross-source moves verify the copied source before removing it. Text saves check for concurrent changes and keep a recovery copy until the replacement succeeds. Remote server permissions and protocol capabilities still apply. Remote text replacement may use the server's default permissions.
+
+Copy and move transfers run on the Cink server and appear under File transfers in File manager. Closing the browser leaves the transfer running. Reopening File manager reconnects to its status while the server process remains up. Server restarts interrupt in-flight transfers, and transfer history is held in memory. Only one storage-changing operation can run at a time.
+
+PDF previews are available alongside supported image, audio and video previews, up to 256 MiB per file. The browser's PDF viewer must be enabled.
+
+## Release notes
+
+Settings → Changelog shows the release history from `app/release_notes.json`. Add an entry with the exact application version, a summary and categorized changes when preparing a release. An optional `date` can be set to the release date.
+
+The first authenticated session after a version change shows the current release summary. Viewing the changelog or dismissing the popup records the version as seen for the owner. App Details also links to the changelog.
 
 ## Roadmap
 

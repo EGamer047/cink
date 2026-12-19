@@ -6,7 +6,8 @@ button,input,textarea,select{font:inherit;color:inherit;border:1px solid var(--e
 button,header,.row,footer,.legend,.line{display:flex;align-items:center;gap:10px}
 button{cursor:pointer;justify-content:center;font-weight:600;transition:background .15s}
 button:hover,button[aria-pressed=true]{background:var(--hover)}
-button:active{transform:translateY(1px)}
+button:active{filter:brightness(.93)}
+button{user-select:none;-webkit-user-select:none;touch-action:manipulation}
 button:disabled{color:var(--soft);cursor:default}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 svg{width:19px;height:19px;flex:none}
@@ -155,6 +156,7 @@ progress{width:100%;height:12px;accent-color:var(--mint);margin:8px 0}
 dialog[open]{display:flex;flex-direction:column;overflow:hidden;max-height:90dvh}
 dialog>header{flex:none}
 dialog>form{overflow:auto;min-height:0;overscroll-behavior:contain}
+dialog>form{scrollbar-gutter:stable}
 dialog .run-items,dialog .file-list{max-height:none}
 .auth-locked>aside,.auth-locked>main,.auth-locked>#toast{display:none}
 #auth-screen{display:none}
@@ -436,3 +438,21 @@ aside footer{gap:5px}
 .dashboard-job-actions{display:flex;flex-wrap:wrap;gap:5px;width:100%}
 .compact-action{padding:5px 8px;font-size:12px;gap:5px}
 .compact-action svg{width:15px;height:15px}
+:root{--space-xs:4px;--space-sm:8px;--space-md:12px;--space-lg:22px}
+/* Content spacing shared by pages, cards and dialogs. */
+:where(article,.box,dialog form,.settings-group)>:where(h2,h3,h4,b,header)+:where(p,small,code){margin-top:var(--space-sm)}
+:where(article,.box,dialog form,.settings-group)>:where(p,small,code)+:where(button,.row,footer,form,.box){margin-top:var(--space-md)}
+:where(article,.box,dialog form)>:where(h2,h3,b)+:where(button,.row,form){margin-top:var(--space-md)}
+:where(article,.box,dialog form)>:where(button,.row)+hr,
+:where(article,.box,dialog form)>hr{margin:var(--space-lg) 0;border:0;border-top:1px solid var(--edge)}
+:where(article,.box,dialog form)>hr+:where(h2,h3,p){margin-top:var(--space-md)}
+:where(article,.box,dialog form)>.row{gap:var(--space-sm)}
+:where(article,.box,dialog form)>:where(p){line-height:1.6}
+article>p+button,article>p+.row,article>p+form,
+.box>p+button,.box>p+.row,.box>p+form,
+dialog form>p+button,dialog form>p+.row{margin-top:var(--space-sm)}
+article>h2+p,article>h3+p,.box>h3+p,.box>h2+p{margin-top:var(--space-sm)}
+.box>hr,article>hr,dialog form>hr{margin:var(--space-lg) 0;border:0;border-top:1px solid var(--edge)}
+.box>hr+h3,article>hr+h3{margin-top:var(--space-md)}
+.box>.row+hr,.box>button+hr{margin-top:var(--space-lg)}
+article>.row,.box>.row,dialog form>.row{gap:var(--space-sm)}

@@ -1,4 +1,7 @@
 import json
+import base64
+import io
+import zipfile
 import os
 import sqlite3
 import unittest
@@ -8,12 +11,51 @@ from unittest.mock import MagicMock, patch
 from cryptography.fernet import Fernet
 from app.database import connect, initialize
 from app.maintenance import copy_database, restore_isolated
+from app.config import load_config, credential_key
 from app import main
 import test_foundation as foundation
 
 
 class Maintenance(unittest.TestCase):
     setUp = foundation.Foundation.setUp
+
+    def test_web_recovery_export_restore_and_restart(self):
+        password = "test-password-123"
+        with foundation.server() as request:
+            with main.db() as c:
+                c.execute("INSERT INTO connections(id,name,password) VALUES('c','Remote',?)",
+                          (main.CIPHER.encrypt(b"remote-password").decode(),))
+            self.assertEqual(request("POST", "/api/settings/recovery-export",
+                                     json={"password": "wrong"}).status_code, 403)
+            response = request("POST", "/api/settings/recovery-export", json={"password": password})
+            response.raise_for_status()
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                backup = archive.read("cink-backup.sqlite3")
+                key = archive.read("credential-key.txt").decode().strip()
+            self.assertEqual(key, self.key.read_text().strip())
+
+        fresh = self.root / "fresh"
+        fresh_key = self.root / "fresh-key"
+        fresh_key.write_bytes(Fernet.generate_key())
+        with patch.dict(os.environ, {"APP_DATA_DIR": str(fresh), "CREDENTIAL_KEY_FILE": str(fresh_key)}):
+            with foundation.server() as request:
+                payload = {"password": password, "key": Fernet.generate_key().decode(),
+                           "backup": base64.b64encode(backup).decode()}
+                self.assertEqual(request("POST", "/api/settings/restore", json=payload).status_code, 400)
+                self.assertFalse((fresh / "active-recovery").exists())
+                payload["key"] = key
+                response = request("POST", "/api/settings/restore", json=payload)
+                response.raise_for_status()
+                self.assertEqual(request("GET", "/api/jobs").status_code, 401)
+                self.assertEqual(credential_key(), key)
+                with main.db() as c:
+                    token = c.execute("SELECT password FROM connections").fetchone()[0]
+                    self.assertEqual(main.CIPHER.decrypt(token.encode()), b"remote-password")
+            db, _, cipher = load_config()
+            self.assertTrue(db.is_relative_to(fresh))
+            initialize(db, cipher)
+            with foundation.server() as request:
+                self.assertEqual(request("POST", "/api/settings/restore", json=payload).status_code, 409)
 
     def test_backup_restore_requires_matching_separate_key(self):
         initialize(self.db, self.cipher)
@@ -50,7 +92,7 @@ class Maintenance(unittest.TestCase):
             with patch.object(main.requests, "post", return_value=response) as post:
                 request("POST", "/api/settings/notifications/telegram/test").raise_for_status()
                 self.assertEqual(post.call_args.kwargs["json"]["chat_id"], "456")
-            backup = request("POST", "/api/settings/backup")
+            backup = request("POST", "/api/settings/backup", json={"password": "test-password-123"})
             backup.raise_for_status()
             path = self.root / "download.sqlite3"
             path.write_bytes(backup.content)

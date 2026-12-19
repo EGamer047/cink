@@ -16,7 +16,7 @@ RUN python -m unittest discover -s tests -v
 
 FROM base AS runtime
 RUN groupadd --gid 10001 cink && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin cink \
-    && mkdir -p /app/data/tmp && chown -R 10001:10001 /app/data && chmod 700 /app/data /app/data/tmp
+    && mkdir -p /app/data/tmp /app/backups && chown -R 10001:10001 /app/data /app/backups && chmod 700 /app/data /app/data/tmp /app/backups
 ENV TMPDIR=/app/data/tmp
 USER 10001:10001
 EXPOSE 8080

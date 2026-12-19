@@ -42,7 +42,7 @@ class PasswordChange(BaseModel):
 
 
 class Reauthenticate(BaseModel):
-    password: str = Field(max_length=1024)
+    password: str = Field(default="", max_length=1024)
     code: str = Field(default="", max_length=64)
 
 

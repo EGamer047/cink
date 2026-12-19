@@ -1,15 +1,18 @@
 let settingsTab=6,settingsData=null,settingsLogs=[],settingsLoading=false,settingsSearch=''
-let appDetails=null,resourceData=null,usageData=null,logFilter='',logType='all'
+let appDetails=null,resourceData=null,usageData=null,backupData=null,backupLoading=false,logFilter='',logType='all'
+let changelogData=null,changelogLoading=false,changelogPopupShown=false,changelogAcknowledging=false
+let logPage=1,logPageSize=20
 const palettes={mint:'#54dcba',ocean:'#75b2ff',violet:'#b299ff',amber:'#f7bd67',rose:'#fa83b3',teal:'#42c9d1',indigo:'#939dff',lime:'#a6d66f'}
 const zones=()=>[...new Set(['UTC',settingsData?.timezone,...(Intl.supportedValuesOf?.('timeZone')||['Asia/Colombo','Europe/London','America/New_York'])].filter(Boolean))].sort()
-const settingTabs=['General','User Profile','Notifications','Logs','Theme','App Details','All Settings']
+const settingTabs=['General','User Profile','Notifications','Logs','Theme','App Details','All Settings','Backups','Changelog']
 const panel=()=>document.querySelector('#settings-panel')
 function settingsPage(){
  if(!settingsData&&!settingsLoading)loadSettings()
  return `<div class="settings-layout"><div class="settings-nav">
  <label class="settings-search">Search settings<input id="settings-search" type="search" placeholder="Search settings…" value="${esc(settingsSearch)}" aria-label="Search visible settings"></label>
  <small id="settings-search-status" role="status"></small>
- <div class="settings-tabs" role="tablist" aria-label="Settings sections">${[6,0,1,2,3,4,5].map(i=>`<button role="tab" aria-selected="${i===settingsTab}" data-setting="${i}">${settingTabs[i]}</button>`).join('')}</div></div><article id="settings-panel" role="tabpanel">${settingsData?settingsContent():'Loading settings…'}</article></div>`
+ <div class="settings-tabs" role="tablist" aria-label="Settings sections">${[6,0,1,2,7,3,4,5,8].map(i=>`<button role="tab" aria-selected="${i===settingsTab}" data-setting="${i}">${settingTabs[i]}${i===8&&changelogData?.unread?' <span class="changelog-badge">New</span>':''}</button>`).join('')}</div>
+ <label class="settings-mobile-select">Settings section<select id="settings-section">${[6,0,1,2,7,3,4,5,8].map(i=>`<option value="${i}" ${i===settingsTab?'selected':''}>${settingTabs[i]}${i===8&&changelogData?.unread?' (New)':''}</option>`).join('')}</select></label></div><article id="settings-panel" role="tabpanel">${settingsData?settingsContent():'Loading settings…'}</article></div>`
 }
 function filterSettings(){
  const query=settingsSearch.trim().toLowerCase()
@@ -79,6 +82,7 @@ async function loadSettings(){
  filterSettings()
  loadUsage()
  if(page===4&&settingsTab===6){loadLogs();loadResources()}
+ if(page===4&&[6,7].includes(settingsTab))loadBackupSettings()
  updateProfile()
  }catch(e){message(e.message,'error')}
  finally{settingsLoading=false}
@@ -90,7 +94,7 @@ async function loadUsage(){
  }catch{if($('#sync-usage'))$('#sync-usage').textContent='Usage statistics unavailable.'}
 }
 function metricCard(symbol,color,label,value,detail=''){
- return `<div class="metric-card" style="--metric-color:var(--${color})"><span class="metric-icon">${icon(symbol)}</span><div><small>${esc(label)}</small><strong>${esc(value)}</strong>${detail?`<small>${esc(detail)}</small>`:''}</div></div>`
+ return `<div class="metric-card" style="--metric-color:var(--${color})"><div class="metric-title">${esc(label)}</div><div class="metric-value"><span class="metric-icon">${icon(symbol)}</span><strong>${esc(value)}</strong></div>${detail?`<small class="metric-detail">${esc(detail)}</small>`:''}</div>`
 }
 function usageContent(){
  return usageData?[
@@ -98,6 +102,108 @@ function usageContent(){
   metricCard('file','purple','Files copied',usageData.files),
   metricCard('Cink','mint','Sync runs',usageData.runs)
  ].join(''):'Loading usage statistics…'
+}
+async function loadBackupSettings(){
+ if(backupLoading)return
+ backupLoading=true
+ try{backupData=await api('settings/backups')}
+ catch(err){backupData={error:err.message}}
+ finally{
+  backupLoading=false
+  if(page===4&&[6,7].includes(settingsTab)&&panel()){
+   panel().innerHTML=settingsContent()
+   filterSettings()
+  }
+ }
+}
+function backupContent(){
+ if(!backupData)return '<h2>Backups</h2><p>Loading backup settings…</p>'
+ if(backupData.error)return `<h2>Backups</h2><p role="alert">${esc(backupData.error)}</p><button data-backup-refresh>Retry</button>`
+ const s=backupData.settings,days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+ return `<h2>Backups</h2><p>Schedule recovery archives of your Cink database and credential key.</p>
+ <div class="box"><h3>Backup location</h3><code>${esc(backupData.directory)}</code>
+ <p>Each archive contains the encryption key in plain text. Restrict access to this folder and store transferred copies securely.</p></div>
+ <form id="backup-settings-form" class="box settings-form">
+ <h3>Automatic schedule</h3>
+ <label class="switch"><input type="checkbox" name="enabled" ${s.enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Enable automated backups</label>
+ <label>Frequency<select name="frequency">${['daily','weekly','monthly'].map(v=>`<option value="${v}" ${s.frequency===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></label>
+ <label data-backup-weekday ${s.frequency==='weekly'?'':'hidden'}>Day of week<select name="weekday">${days.map((v,i)=>`<option value="${i}" ${s.weekday===i?'selected':''}>${v}</option>`).join('')}</select></label>
+ <label data-backup-monthday ${s.frequency==='monthly'?'':'hidden'}>Day of month<input name="month_day" type="number" min="1" max="28" value="${s.month_day}"></label>
+ <label>Backup time<input name="time" type="time" required value="${esc(s.time)}"></label>
+ <small>Time zone · ${esc(backupData.timezone)}</small>
+ <label>Archives to keep<input name="retention" type="number" min="1" max="365" required value="${s.retention}"></label>
+ <small>Older Cink-generated archives are removed after a successful backup.</small>
+ <button class="primary">Save backup settings</button></form>
+ <div class="box archive-panel"><header><h3>Recovery archives</h3><div class="row"><button data-backup-refresh>Refresh</button><button class="primary" data-backup-run>Back up now</button></div></header>
+ ${backupData.last?`<p>Last attempt · ${esc(stamp(backupData.last.time))} · ${esc(backupData.last.status)}</p>`:''}
+ ${backupData.archives.map(a=>`<div class="line"><div class="grow"><b>${esc(a.name)}</b><small>${esc(stamp(a.time))} · ${formatBytes(a.size)}</small></div><button data-stored-backup="${esc(a.name)}">Download</button></div>`).join('')||'<div class="archive-empty"><b>No recovery archives yet</b><p>Create an archive now or enable an automatic schedule above.</p></div>'}</div>`
+}
+function changelogContent(){
+ if(!changelogData)return '<h2>Changelog</h2><p>Loading release notes…</p>'
+ if(changelogData.error)return `<h2>Changelog</h2><p role="alert">${esc(changelogData.error)}</p><button data-retry-changelog>Retry</button>`
+ return `<h2>Changelog</h2><p>Release notes for Cink.</p>
+ <div class="changelog-list">${changelogData.releases.map(r=>`<details class="changelog-release" ${r.version===changelogData.version?'open':''}>
+ <summary><span><strong>Cink ${esc(r.version)}</strong> ${r.version===changelogData.version?'<span class="changelog-badge">Current version</span>':''}</span>
+ ${r.date?`<small>${esc(r.date)}</small>`:''}</summary>
+ <p>${esc(r.summary)}</p>${Object.entries(r.changes||{}).map(([type,items])=>`<section><h3>${esc(type)}</h3><ul>${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul></section>`).join('')}</details>`).join('')}</div>`
+}
+async function loadChangelog(showPopup=false){
+ if(!signedIn||changelogLoading)return
+ changelogLoading=true
+ try{
+  changelogData=await api('changelog')
+  if(changelogData.unread){
+   const tab=document.querySelector('.settings-tabs [data-setting="8"]')
+   if(tab&&!tab.querySelector('.changelog-badge'))tab.insertAdjacentHTML('beforeend',' <span class="changelog-badge">New</span>')
+   const option=document.querySelector('#settings-section option[value="8"]')
+   if(option)option.textContent='Changelog (New)'
+  }
+  if(page===4&&settingsTab===8&&panel())panel().innerHTML=changelogContent()
+  if(showPopup&&changelogData.unread&&!changelogPopupShown)showWhatsNew()
+ }catch(err){
+  changelogData={error:err.message}
+  if(page===4&&settingsTab===8&&panel())panel().innerHTML=changelogContent()
+ }finally{changelogLoading=false}
+}
+async function acknowledgeChangelog(){
+ if(!signedIn||!changelogData?.unread||changelogAcknowledging)return
+ changelogAcknowledging=true
+ try{
+  const response=await fetch('/api/changelog/seen',{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({version:changelogData.version})})
+  if(!response.ok)throw Error('Could not mark the changelog as seen.')
+  changelogData.unread=false
+  document.querySelectorAll('.settings-tabs [data-setting="8"] .changelog-badge').forEach(b=>b.remove())
+  const opt=document.querySelector('#settings-section option[value="8"]')
+  if(opt)opt.textContent='Changelog'
+ }catch(err){message(err.message,'error')}
+ finally{changelogAcknowledging=false}
+}
+async function openChangelog(){
+ page=4;settingsTab=8;settingsSearch='';drawer(false);render()
+ if(!changelogData||changelogData.error)await loadChangelog()
+ await acknowledgeChangelog()
+ window.scrollTo(0,0)
+}
+function showWhatsNew(){
+ const release=changelogData?.releases.find(r=>r.version===changelogData.version)
+ if(!release)return
+ const existing=document.querySelector('dialog[open]')
+ if(existing){
+  existing.addEventListener('close',()=>{if(signedIn&&changelogData?.unread&&!changelogPopupShown)showWhatsNew()},{once:true})
+  return
+ }
+ changelogPopupShown=true
+ const d=document.createElement('dialog')
+ d.className='app-dialog whats-new-dialog'
+ const highlights=Object.values(release.changes||{}).flat().slice(0,4)
+ d.innerHTML=`<header><h2>What’s new in Cink ${esc(release.version)}</h2><button aria-label="Close">${icon('close')}</button></header>
+ <div class="whats-new-content"><p>${esc(release.summary)}</p><ul>${highlights.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+ <footer><button data-view-release>View full changelog</button><button class="primary" data-dismiss-release>Got it</button></footer>`
+ d.querySelector('header button').onclick=()=>d.close()
+ d.querySelector('[data-dismiss-release]').onclick=()=>d.close()
+ d.querySelector('[data-view-release]').onclick=()=>{d.close();openChangelog()}
+ d.addEventListener('close',()=>{d.remove();if(signedIn)acknowledgeChangelog()},{once:true})
+ document.body.append(d);d.showModal()
 }
 function settingsContent(tab=settingsTab){
  const d=settingsData
@@ -112,6 +218,9 @@ function settingsContent(tab=settingsTab){
  <label class="switch"><input type="checkbox" name="dashboard_show_manual" ${d.dashboard_show_manual?'checked':''}><span class="switch-track" aria-hidden="true"></span>Show manual sync jobs on the dashboard</label>
  <small>When enabled, the Schedules card becomes Sync Jobs and includes manual jobs.</small>
  <button class="primary">Save general settings</button></form>
+ <div class="box"><h3>Critical-action verification</h3>
+ <label class="switch"><input type="checkbox" data-critical-verification ${d.critical_verification!==false?'checked':''}><span class="switch-track" aria-hidden="true"></span>Require verification for critical actions</label>
+ <small>When enabled, backup and recovery actions require your password and an MFA code when MFA is configured. Changing this setting always requires verification.</small></div>
  <div class="box"><h3>Lifetime sync usage</h3><small>Across all sync jobs. Transfer size includes partial transfers.</small><div id="sync-usage" class="usage-grid">${usageContent()}</div></div>`
  case 1:return `<h2>User Profile</h2><p>Manage your Cink account and sign-in security.</p>
  <form id="username-form" class="settings-form">${field('Username','username',authState?.username,'required minlength="3" maxlength="64" autocomplete="username"')}
@@ -134,7 +243,7 @@ function settingsContent(tab=settingsTab){
  <div class="row"><button class="primary">Save integration</button><button type="button" data-test-notice="${p}" ${n.configured?'':'disabled'}>Send test</button></div></form>`}).join('')}</section>
  <section class="notification-section"><h3>Notification types</h3><p>Selected events are sent to every enabled integration.</p>
  <form id="notice-types-form" class="box">
- ${[['success','Sync completed'],['error','Sync or analysis failed'],['analyzed','Analysis completed'],['cancelled','Run cancelled']].map(([v,l])=>`<label><input type="checkbox" name="types" value="${v}" ${(d.notification_types||['success','error']).includes(v)?'checked':''}>${l}</label>`).join('')}
+ ${[['success','Sync completed'],['error','Sync or analysis failed'],['analyzed','Analysis completed'],['cancelled','Run cancelled'],['backup_success','Backup completed'],['backup_error','Backup failed']].map(([v,l])=>`<label><input type="checkbox" name="types" value="${v}" ${(d.notification_types||['success','error','backup_success','backup_error']).includes(v)?'checked':''}>${l}</label>`).join('')}
  <button class="primary">Save notification types</button></form></section>`
  case 3:return `<header><h2>Application and sync logs</h2><button data-log-refresh>Refresh</button></header>
  <p>Recent application events and completed sync logs.</p>
@@ -144,15 +253,19 @@ function settingsContent(tab=settingsTab){
  case 4:return `<h2>Theme</h2><p>Choose an accent palette for each appearance.</p>
  ${['dark','light'].map(t=>`<div class="box"><h3>${t==='dark'?'Dark':'Light'} theme</h3><div class="palette-grid">${Object.entries(palettes).map(([c,color])=>`<button class="palette-card" style="--swatch:${color}" data-palette="${t}:${c}" aria-pressed="${(localStorage.getItem('palette-'+t)||'mint')===c}"><i></i>${c}</button>`).join('')}
  <button class="palette-card" style="--swatch:${localStorage.getItem('custom-'+t)||'#54dcba'}" data-palette="${t}:custom" aria-pressed="${localStorage.getItem('palette-'+t)==='custom'}"><i></i>Custom</button></div>
- <label class="custom-color">Custom accent <input type="color" data-custom-theme="${t}" value="${localStorage.getItem('custom-'+t)||(t==='dark'?'#54dcba':'#087961')}"></label></div>`).join('')}`
+ <label class="custom-color">Custom accent <input type="color" data-custom-theme="${t}" value="${localStorage.getItem('custom-'+t)||(t==='dark'?'#54dcba':'#087961')}"></label></div>`).join('')}
+ ${localStorage.getItem('windows95-unlocked')==='yes'?`<div class="box"><h3>Platform</h3><button data-platform="windows95" aria-pressed="${document.documentElement.dataset.theme==='windows95'}">Windows 95</button> <button data-platform="modern" aria-pressed="${document.documentElement.dataset.theme!=='windows95'}">Modern</button></div>`:''}`
  case 5:return `<h2>App Details</h2><div class="box"><b>Cink</b><p>Version ${esc(d.version)} · Schema ${appDetails?.schema_version||'…'}</p>
  <small>${appDetails?Object.entries(appDetails.records).map(([k,v])=>v+' '+k).join(' · '):'Loading application details…'}</small></div>
  <div class="box"><h3>System resources</h3><div id="resource-panel">${resourceContent()}</div></div>
- <div class="box"><h3>Updates</h3><p>Check the installed version and update availability.</p><button data-check-updates>Check for updates</button><button data-install-update hidden>Install update</button><p id="update-result" role="status"></p></div>
- <div class="box"><h3>Database backup</h3><p>Download a consistent SQLite snapshot. Keep the credential key separately to restore it.</p>
- <button data-backup>Download backup</button><p id="backup-result" role="status"></p>
- <small>Restore to a new database using the maintenance command in the README.</small></div>`
- case 6:return `<h2>All Settings</h2><p>Browse settings by section.</p>${settingTabs.slice(0,6).map((name,i)=>`<details class="settings-group" open><summary>${name}</summary><div>${settingsContent(i)}</div></details>`).join('')}<p id="settings-no-results" hidden>No matching settings found.</p>`
+ <div class="box"><h3>Updates</h3><p>Check the installed version and update availability.</p><div class="row"><button data-check-updates>Check for updates</button><button data-open-changelog>View changelog</button><button data-install-update hidden>Install update</button></div><p id="update-result" role="status"></p></div>
+ <div class="box"><h3>Database recovery</h3><p>Export the database and its credential key together. The archive contains the key in plain text. Store it securely and separately from the server.</p>
+ <div class="row"><button data-recovery-export>Download recovery archive</button><button data-backup>Download database only</button></div>
+ <hr><h3>Restore a fresh installation</h3><p>Extract the archive, select its SQLite backup and enter the key from credential-key.txt. Restoring replaces this installation's account and settings. Sign in afterward with the account from the backup.</p>
+ <button data-recovery-restore>Restore backup</button><p id="backup-result" role="status"></p></div>`
+ case 6:return `<h2>All Settings</h2><p>Browse settings by section.</p>${[0,1,2,3,4,5,7].map(i=>`<details class="settings-group" open><summary>${settingTabs[i]}</summary><div>${settingsContent(i)}</div></details>`).join('')}<p id="settings-no-results" hidden>No matching settings found.</p>`
+ case 7:return backupContent()
+ case 8:return changelogContent()
  }
 }
 function updateProfile(){
@@ -164,7 +277,11 @@ async function loadLogs(){
  const [events,history]=await Promise.all([api('logs'),api('runs')])
  settingsLogs=events
  runs=history
- if(page===4&&[3,6].includes(settingsTab)&&$('#log-entries'))$('#log-entries').innerHTML=logEntries()
+ const list=$('#log-entries')
+ if(!interactionHeld()&&page===4&&[3,6].includes(settingsTab)&&list&&!list.contains(document.activeElement)){
+  const html=logEntries()
+  if(list.innerHTML!==html)list.innerHTML=html
+ }
 }
 function friendlyEvent(message){
  const old=message.match(/^Cink ([a-f0-9]{8}) (.+)$/i)
@@ -181,14 +298,20 @@ function logEntries(){
  ].filter(l=>(logType==='all'||logType===l.type||logType==='errors'&&['error','interrupted'].includes(l.level))
   &&(l.text+' '+l.level).toLowerCase().includes(logFilter.toLowerCase())).sort((a,b)=>b.time-a.time)
  let day=''
- return entries.map(l=>{
+ const pages=Math.max(1,Math.ceil(entries.length/logPageSize))
+ logPage=Math.min(logPage,pages)
+ const visible=entries.slice((logPage-1)*logPageSize,logPage*logPageSize)
+ return visible.map(l=>{
   const date=new Date(l.time*1000).toLocaleDateString(undefined,{timeZone:zone,weekday:'short',day:'numeric',month:'long',year:'numeric'})
   const heading=date!==day?`<h3 class="log-day">${esc(date)}</h3>`:''
   day=date
   return `${heading}<div class="log-entry"><span class="log-badge ${['error','interrupted'].includes(l.level)?'error':l.level==='success'?'success':''}">${esc(labels[l.level]||({info:'Info',warning:'Warning',error:'Error'}[l.level])||l.level)}</span>
  <div class="grow"><b>${esc(l.text)}</b><small>${esc(stamp(l.time))} · ${l.type==='runs'?'Sync run':'Application'}</small></div>
  ${l.id?btn('Details','logs '+l.id,'link','info'):''}</div>`
- }).join('')||'<p>No matching log entries.</p>'
+ }).join('')+(entries.length?`<div class="log-pagination">
+ <label>Records per page<select id="log-page-size">${[20,50,100].map(n=>`<option ${n===logPageSize?'selected':''}>${n}</option>`).join('')}</select></label>
+ <span>Page ${logPage} of ${pages} · ${entries.length} records</span>
+ <div class="row"><button data-log-page="${logPage-1}" ${logPage===1?'disabled':''}>Previous</button><button data-log-page="${logPage+1}" ${logPage===pages?'disabled':''}>Next</button></div></div>`:'<p>No matching log entries.</p>')
 }
 function resourceContent(){
  if(!resourceData)return '<p>Loading resource usage…</p>'
@@ -196,10 +319,10 @@ function resourceContent(){
  const pct=r.memory_limit?Math.min(100,100*r.memory_bytes/r.memory_limit):null
  const uptime=Math.floor(r.uptime_seconds/60)
  return `<div class="resource-grid">
- ${metricCard('cpu','purple','CPU · '+r.scope,r.cpu_percent==null?'Sampling…':r.cpu_percent.toFixed(1)+'%',r.cpu_cores+' available cores')}
- ${metricCard('memory','blue','Memory · '+r.scope,r.memory_bytes==null?'Unavailable':formatBytes(r.memory_bytes),pct==null?'Working set':'of '+formatBytes(r.memory_limit))}
- ${metricCard('download','mint','Network receive · '+r.network_scope,r.network_received_per_second==null?'Sampling…':formatBytes(r.network_received_per_second)+'/s')}
- ${metricCard('upload','gold','Network transmit · '+r.network_scope,r.network_sent_per_second==null?'Sampling…':formatBytes(r.network_sent_per_second)+'/s')}</div>
+ ${metricCard('cpu','purple','CPU',r.cpu_percent==null?'Sampling…':r.cpu_percent.toFixed(1)+'%',r.cpu_cores+' available cores')}
+ ${metricCard('memory','blue','Memory',r.memory_bytes==null?'Unavailable':formatBytes(r.memory_bytes),pct==null?'Working set':'of '+formatBytes(r.memory_limit))}
+ ${metricCard('download','mint','Download',r.network_received_per_second==null?'Sampling…':formatBytes(r.network_received_per_second)+'/s')}
+ ${metricCard('upload','gold','Upload',r.network_sent_per_second==null?'Sampling…':formatBytes(r.network_sent_per_second)+'/s')}</div>
  ${r.memory_raw_bytes==null?'':`<small>Container total ${formatBytes(r.memory_raw_bytes)} · File cache ${r.memory_file_cache_bytes==null?'unavailable':formatBytes(r.memory_file_cache_bytes)} · Process RSS ${r.process_memory_bytes==null?'unavailable':formatBytes(r.process_memory_bytes)}</small>`}
  <small>${esc(r.platform)} · ${esc(r.architecture)} · Python ${esc(r.python)} · Uptime ${Math.floor(uptime/60)}h ${uptime%60}m</small>
  ${appDetails?`<small>Data disk ${formatBytes(appDetails.disk.used)} used of ${formatBytes(appDetails.disk.total)}</small>`:''}`
@@ -209,7 +332,7 @@ async function loadResources(){
  try{
   const [details,resources]=await Promise.all([api('settings/details'),api('settings/resources')])
   appDetails=details;resourceData=resources
-  if(page===4&&[5,6].includes(settingsTab)){
+  if(!interactionHeld()&&page===4&&[5,6].includes(settingsTab)){
    const el=$('#resource-panel')
    if(el)el.innerHTML=resourceContent()
    const heading=panel()?.querySelector('.box b')
@@ -239,18 +362,117 @@ function accessibleAccent(hex,theme){
  return '#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('')
 }
 applyPalette()
+function recoveryCredentials(){
+ return `<label>Current password<input name="password" type="password" autocomplete="current-password" required></label>
+ ${authState?.mfa_enabled?'<label>Authenticator or recovery code<input name="code" autocomplete="one-time-code" required></label>':''}`
+}
+function criticalCredentials(){
+ return settingsData?.critical_verification===false?'':recoveryCredentials()
+}
+function changeCriticalVerification(enabled){
+ modal(enabled?'Enable critical-action verification':'Disable critical-action verification',
+  `<p>${enabled?'Require password and configured MFA for backup and recovery actions.':'Disabling verification allows anyone with an active session to export credential keys and perform recovery actions.'}</p>
+  <p>Confirm your identity to change this setting.</p>${recoveryCredentials()}`,async data=>{
+   await api('settings/critical-verification','PUT',{...data,enabled})
+   settingsData.critical_verification=enabled
+   if(panel())panel().innerHTML=settingsContent()
+   message('Critical-action verification '+(enabled?'enabled.':'disabled.'))
+  },'Confirm change')
+}
+function recoveryExport(){
+ modal('Download recovery archive',`<p>Export the database and its encryption key. Anyone with both files can access saved connection credentials.</p>${criticalCredentials()}`,async data=>{
+  const finish=beginWait(450)
+  try{
+   const res=await fetch('/api/settings/recovery-export',{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify(data)})
+   if(!res.ok)throw Error((await res.json().catch(()=>({}))).detail||'Export failed.')
+   const url=URL.createObjectURL(await res.blob()),link=document.createElement('a')
+   link.href=url;link.download='cink-recovery.zip';link.click()
+   setTimeout(()=>URL.revokeObjectURL(url),60000)
+   message('Recovery archive downloaded.')
+  }finally{await finish()}
+ },'Download archive')
+}
+function recoveryRestore(){
+ modal('Restore database backup',`<p>Only use this on a fresh installation. The backup's account, MFA and settings will become active after restoration.</p>
+ <label>SQLite backup<input name="backup" type="file" accept=".sqlite3,.sqlite,.db" required></label>
+ <label>Credential key<input name="key" type="password" autocomplete="off" required></label>
+ ${criticalCredentials()}`,async(data,form)=>{
+  const file=form.elements.backup.files[0]
+  if(!file||file.size>64*1024*1024)throw Error('Select a SQLite backup up to 64 MiB.')
+  if(!data.key||(settingsData?.critical_verification!==false&&!data.password))throw Error('Enter the credential key and any required verification.')
+  if(!await confirmApp('Restore this backup?','Your current account and settings will be replaced. You will need to sign in with the backup account.'))throw Error('Restore cancelled.')
+  const backup=await new Promise((resolve,reject)=>{
+   const reader=new FileReader()
+   reader.onload=()=>resolve(String(reader.result).split(',')[1])
+   reader.onerror=()=>reject(Error('Could not read the backup.'))
+   reader.readAsDataURL(file)
+  })
+  await api('settings/restore','POST',{backup,key:data.key,password:data.password,code:data.code||''})
+  location.reload()
+ },'Restore backup')
+}
+function backupAction(kind,value){
+ const title=kind==='save'?'Confirm backup settings':kind==='run'?'Create recovery archive':'Download recovery archive'
+ modal(title,`<p>${kind==='save'?'Save these backup settings':kind==='run'?'Create an archive containing the credential key':'Download a backup file'}.</p>${criticalCredentials()}`,async credentials=>{
+  if(kind==='save'){
+   await api('settings/backups','PUT',{...value,...credentials})
+  }else if(kind==='run'){
+   await api('settings/backups/run','POST',credentials)
+  }else{
+   const finish=beginWait(450)
+   try{
+   const url=kind==='database'?'/api/settings/backup':'/api/settings/backups/download?name='+encodeURIComponent(value)
+   const response=await fetch(url,{
+     method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify(credentials)})
+    if(!response.ok)throw Error((await response.json().catch(()=>({}))).detail||'Download failed.')
+   const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a')
+   link.href=objectUrl;link.download=kind==='database'?'cink-backup.sqlite3':value;link.click()
+   setTimeout(()=>URL.revokeObjectURL(objectUrl),60000)
+   }finally{await finish()}
+  }
+  message(kind==='save'?'Backup settings saved.':kind==='run'?'Recovery archive created.':'Recovery archive downloaded.')
+  if(!['download','database'].includes(kind))await loadBackupSettings()
+ },kind==='save'?'Save settings':kind==='run'?'Create backup':'Download')
+}
 document.addEventListener('click',async e=>{
- const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-install-update],[data-backup],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
+ const platform=e.target.closest('[data-platform]')
+ if(platform){
+  const next=platform.dataset.platform
+  if(next==='windows95'){
+   if(localStorage.theme!=='windows95')localStorage.modernTheme=localStorage.theme||'dark'
+   localStorage.theme='windows95'
+  }else localStorage.theme=localStorage.modernTheme||'dark'
+  document.documentElement.dataset.theme=localStorage.theme
+  theme()
+  if(panel())panel().innerHTML=settingsContent()
+  return
+ }
+ const pageButton=e.target.closest('[data-log-page]')
+ if(pageButton){
+  logPage=Number(pageButton.dataset.logPage)
+  $('#log-entries').innerHTML=logEntries()
+  return
+ }
+ const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-install-update],[data-backup],[data-recovery-export],[data-recovery-restore],[data-backup-refresh],[data-backup-run],[data-stored-backup],[data-open-changelog],[data-retry-changelog],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
  if(!b)return
  e.stopPropagation()
  try{
  if(b.id==='profile-button'){page=4;settingsTab=1;drawer(false);render();if(!settingsData)await loadSettings();return}
+ if(b.hasAttribute('data-open-changelog')){await openChangelog();return}
+ if(b.hasAttribute('data-retry-changelog')){await loadChangelog();return}
  if(b.hasAttribute('data-setting')){
  settingsSearch='';settingsTab=+b.dataset.setting;render()
  if([3,6].includes(settingsTab))await loadLogs()
  if([5,6].includes(settingsTab))await loadResources()
+ if([6,7].includes(settingsTab)&&!backupData)await loadBackupSettings()
+ if(settingsTab===8){if(!changelogData)await loadChangelog();await acknowledgeChangelog()}
  }
+ if(b.hasAttribute('data-backup-refresh'))await loadBackupSettings()
+ if(b.hasAttribute('data-backup-run'))backupAction('run')
+ if(b.dataset.storedBackup)backupAction('download',b.dataset.storedBackup)
  if(b.hasAttribute('data-account'))await changeAccount()
+ if(b.hasAttribute('data-recovery-export'))recoveryExport()
+ if(b.hasAttribute('data-recovery-restore'))recoveryRestore()
  if(b.hasAttribute('data-signout'))await signOut()
  if(b.hasAttribute('data-mfa-setup'))await setupMfa()
  if(b.hasAttribute('data-mfa-disable'))disableMfa()
@@ -258,7 +480,9 @@ document.addEventListener('click',async e=>{
  await api('auth/devices/revoke','POST');message('Trusted devices forgotten.')
  }
  if(b.dataset.palette){
- const [t,c]=b.dataset.palette.split(':');localStorage.setItem('palette-'+t,c);applyPalette();panel().innerHTML=settingsContent()
+  const [t,c]=b.dataset.palette.split(':')
+  if(c==='custom'&&localStorage.getItem('custom-'+t)?.toLowerCase()==='#454545')localStorage.setItem('windows95-unlocked','yes')
+  localStorage.setItem('palette-'+t,c);applyPalette();panel().innerHTML=settingsContent()
  }
  if(b.dataset.testNotice){await api('settings/notifications/'+b.dataset.testNotice+'/test','POST');message('Test notification sent')}
  if(b.hasAttribute('data-log-refresh'))await loadLogs()
@@ -286,17 +510,7 @@ document.addEventListener('click',async e=>{
   setTimeout(poll,3000)
  }catch(err){result.textContent=err.message;b.disabled=false}
  }
- if(b.hasAttribute('data-backup')){
-  b.disabled=true
-  try{
-   const res=await fetch('/api/settings/backup',{method:'POST',headers:{'X-Cink-Request':'1'}})
-   if(!res.ok)throw Error('Backup failed')
-   const url=URL.createObjectURL(await res.blob()),link=document.createElement('a')
-   link.href=url;link.download='cink-backup.sqlite3';link.click()
-   setTimeout(()=>URL.revokeObjectURL(url),60000)
-   $('#backup-result').textContent='Backup downloaded. Store the credential key separately.'
-  }finally{b.disabled=false}
- }
+ if(b.hasAttribute('data-backup'))backupAction('database')
  }catch(err){message(err.message,'error')}
 })
 document.addEventListener('input',e=>{
@@ -310,7 +524,7 @@ document.addEventListener('input',e=>{
   }
   filterSettings()
  }
- if(e.target.id==='log-search'){logFilter=e.target.value;$('#log-entries').innerHTML=logEntries()}
+ if(e.target.id==='log-search'){logFilter=e.target.value;logPage=1;$('#log-entries').innerHTML=logEntries()}
  if(e.target.dataset.customTheme){
   const t=e.target.dataset.customTheme
   localStorage.setItem('custom-'+t,e.target.value)
@@ -318,8 +532,32 @@ document.addEventListener('input',e=>{
   applyPalette()
  }
 })
-document.addEventListener('change',e=>{
- if(e.target.id==='log-type'){logType=e.target.value;$('#log-entries').innerHTML=logEntries()}
+document.addEventListener('change',async e=>{
+ if(e.target.dataset.customTheme&&e.target.value.toLowerCase()==='#454545'){
+  localStorage.setItem('windows95-unlocked','yes')
+ }
+ if(e.target.hasAttribute('data-critical-verification')){
+  const enabled=e.target.checked
+  e.target.checked=settingsData?.critical_verification!==false
+  changeCriticalVerification(enabled)
+ }
+ if(e.target.id==='settings-section'){
+  settingsTab=Number(e.target.value);settingsSearch='';render()
+  if([3,6].includes(settingsTab))loadLogs()
+  if([5,6].includes(settingsTab))loadResources()
+  if([7,6].includes(settingsTab))loadBackupSettings()
+  if(settingsTab===8){if(!changelogData)await loadChangelog();await acknowledgeChangelog()}
+ }
+ if(e.target.id==='log-page-size'){
+  logPageSize=Number(e.target.value);logPage=1
+  $('#log-entries').innerHTML=logEntries()
+ }
+ if(e.target.name==='frequency'&&e.target.closest('#backup-settings-form')){
+  const f=e.target.closest('form')
+  f.querySelector('[data-backup-weekday]').hidden=e.target.value!=='weekly'
+  f.querySelector('[data-backup-monthday]').hidden=e.target.value!=='monthly'
+ }
+ if(e.target.id==='log-type'){logType=e.target.value;logPage=1;$('#log-entries').innerHTML=logEntries()}
  if(e.target.dataset.customTheme&&panel())panel().innerHTML=settingsContent()
 })
 setInterval(loadResources,3000)
@@ -328,6 +566,16 @@ setInterval(()=>{
 },5000)
 document.addEventListener('submit',async e=>{
  const f=e.target
+ if(f.id==='backup-settings-form'){
+  e.preventDefault()
+  const data=Object.fromEntries(new FormData(f))
+  data.enabled=f.elements.enabled.checked
+  for(const k of ['weekday','month_day','retention'])data[k]=Number(data[k])
+  if(!data.time||data.retention<1||data.retention>365||data.month_day<1||data.month_day>28){
+   message('Check the backup time, day and retention values.','error');return
+  }
+  backupAction('save',data);return
+ }
  if(!f.matches('#general-form,#profile-form,#username-form,.notice-form,#notice-types-form'))return
  e.preventDefault()
  const data=Object.fromEntries(new FormData(f))

@@ -16,6 +16,9 @@ const paths={
 }
 const pages=Object.keys(paths).slice(0,5)
 const pageLabels=['Dashboard','Sync operations','Directories','Sync sources','Settings']
+paths.fileManager='M3 6h7l2 3h9v11H3zM7 14h10'
+pages.push('fileManager')
+pageLabels.push('File manager')
 const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
 const tile=(k,c='mint')=>`<span class="tint" style="color:var(--${c})">${icon(k)}</span>`
 const empty=(k,t,d='')=>`<div class="empty">${tile(k)}<b>${t}</b>${d}</div>`
@@ -68,13 +71,21 @@ function observeRuns(list){
  }
  seenRunStates=new Map(list.map(r=>[r.id,r.status]))
 }
+// Keep controls mounted until the pointer interaction and its click have finished.
+const heldPointers=new Set()
+window.addEventListener('pointerdown',e=>heldPointers.add(e.pointerId),true)
+for(const type of ['pointerup','pointercancel']){
+ window.addEventListener(type,e=>setTimeout(()=>heldPointers.delete(e.pointerId),0),true)
+}
+window.addEventListener('blur',()=>heldPointers.clear())
+const interactionHeld=()=>heldPointers.size>0
 async function refreshDashboard(){
  if(!signedIn)return
  const seq=++dashboardRevision,period=week?'week':'today'
  const data=await api('dashboard?period='+period)
  if(seq!==dashboardRevision||period!==(week?'week':'today'))return
  dashboardData=data
- if(page===0&&!$('dialog[open]'))render()
+ if(page===0&&!$('dialog[open]')&&!interactionHeld())render()
 }
 function message(t,type='success'){
  if(!t)return
@@ -190,7 +201,7 @@ async function refresh(){
   $('#health').style.color='var(--mint)'
   ready=true
   if(page===0)await refreshDashboard()
-  if(page===0||(changed&&page!==4))render()
+  if(!interactionHeld()&&(page===0||(changed&&![4,5].includes(page))))render()
  }catch(e){
   $('#health').textContent='Offline'
   $('#health').style.color='var(--red)'
@@ -198,7 +209,7 @@ async function refresh(){
  }
 }
 function theme(){
- const dark=document.documentElement.dataset.theme==='dark'
+ const dark=document.documentElement.dataset.theme!=='light'
  const label=dark?'Light mode':'Dark mode'
  $('#theme').innerHTML=icon(dark?'sun':'moon')+`<span>${label}</span>`
  $('#theme').ariaLabel='Switch to '+label
@@ -239,7 +250,7 @@ $('#menu').onclick=()=>{
 $('#shade').onclick=$('#closeMenu').onclick=()=>drawer(false)
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('#shade').hidden)drawer(false)}
 matchMedia('(max-width:870px)').onchange=()=>drawer(false)
-$('nav').innerHTML=pages.map((p,i)=>`<button data-do="page ${i}" title="${esc(pageLabels[i])}" aria-label="${esc(pageLabels[i])}">${icon(p)}<span class="nav-label">${esc(pageLabels[i])}</span></button>`).join('')
+$('nav').innerHTML=[0,1,2,3,5,4].map(i=>`<button data-do="page ${i}" title="${esc(pageLabels[i])}" aria-label="${esc(pageLabels[i])}">${icon(pages[i])}<span class="nav-label">${esc(pageLabels[i])}</span></button>`).join('')
 $('#logout-button').innerHTML=icon('logout')+'<span>Sign out</span>'
 $('#logout-button').onclick=()=>signOut()
 function formatAppDate(date){
@@ -265,10 +276,11 @@ function render(){
  const focus=document.activeElement?.dataset.do
  document.title=pageLabels[page]+' · Cink'
  $('h1').textContent=pageLabels[page]
- document.querySelectorAll('nav button').forEach((b,i)=>i===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))
- $('#action').innerHTML=ready?['',btn('New sync job','job','primary','plus'),btn('Add directory','directory','primary','plus'),btn('Add source','source','primary','plus'),''][page]:''
+ document.querySelectorAll('nav button').forEach(b=>b.dataset.do===`page ${page}`?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))
+ $('#action').innerHTML=ready?(['',btn('New sync job','job','primary','plus'),btn('Add directory','directory','primary','plus'),btn('Add source','source','primary','plus'),''][page]||''):''
  if(!ready)return
- $('#view').innerHTML=`<div class="stack ${page===0?'dashboard-cards':''}">${[dashboard,jobPage,directoryPage,sourcePage,settingsPage][page]()}</div>`
+ $('#view').innerHTML=`<div class="stack ${page===0?'dashboard-cards':''}">${[dashboard,jobPage,directoryPage,sourcePage,settingsPage,fileManagerPage][page]()}</div>`
+ if(page===5)mountFileManager()
  if(focus&&!$('dialog'))document.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus({preventScroll:true})
 }
 const labels={success:'Succeeded',error:'Failed',analyzed:'Analyzed',cancelled:'Cancelled',interrupted:'Interrupted',running:'In progress'}
@@ -525,12 +537,12 @@ function showRun(r,dialog){
 }
 let progressPolling=false
 async function pollProgress(){
- if(!signedIn||!progressDialog||progressPolling)return
+ if(!signedIn||!progressDialog||progressPolling||interactionHeld())return
  progressPolling=true
  const view=progressDialog
  try{
   const status=await api('status')
-  if(progressDialog!==view)return
+  if(progressDialog!==view||interactionHeld())return
   liveProgress=status.progress||{}
   active=status.active
   const p=liveProgress[view.id]
@@ -538,7 +550,7 @@ async function pollProgress(){
   if(p&&p.run_id===view.runId)updateProgressContent(view.dialog,p)
   else if(view.runId){
    const run=await api('runs/'+view.runId)
-   if(progressDialog!==view)return
+   if(progressDialog!==view||interactionHeld())return
    showRun(run,view.dialog)
    progressDialog=null
    await refresh()
@@ -548,10 +560,11 @@ async function pollProgress(){
 }
 let activePollPending=false
 async function pollActiveJobs(){
- if(!signedIn||progressDialog||document.hidden||activePollPending||![0,1].includes(page))return
+ if(!signedIn||progressDialog||document.hidden||activePollPending||interactionHeld()||![0,1].includes(page))return
  activePollPending=true
  try{
   const status=await api('status')
+  if(interactionHeld())return
   traffic=status.traffic||[]
   sampleTime=status.sample_time||0
   if(page===0&&$('#network-chart'))$('#network-chart').outerHTML=networkChart()

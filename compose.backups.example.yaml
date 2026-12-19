@@ -1,0 +1,5 @@
+# Optional override for access to recovery archives from the Docker host.
+services:
+  sync-app:
+    volumes:
+      - ${CINK_BACKUP_HOST_PATH:?Set an absolute backup folder path}:/app/backups:rw

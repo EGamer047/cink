@@ -1,7 +1,7 @@
 services:
   sync-app:
     build: .
-    image: ${CINK_IMAGE:-cink-local:1.0.3}
+    image: ${CINK_IMAGE:-cink-local:1.0.4}
     restart: unless-stopped
     user: "${CINK_UID:-10001}:${CINK_GID:-10001}"
     read_only: true
@@ -17,6 +17,7 @@ services:
       TZ: ${TZ:-Asia/Colombo}
       SYNC_MOUNTS: ${CINK_SYNC_MOUNTS:-/mnt/media,/mnt/downloads}
       APP_DATA_DIR: /app/data
+      CINK_BACKUP_DIR: /app/backups
       CINK_KNOWN_HOSTS: /run/cink-trust/known_hosts
       CREDENTIAL_KEY_FILE: /run/secrets/credential_key
       CINK_SECURE_COOKIE: ${CINK_SECURE_COOKIE:-false}
@@ -27,6 +28,7 @@ services:
       - updater_socket:/run/cink-updater:ro
       - ./trust:/run/cink-trust:ro
       - app_data:/app/data
+      - backup_data:/app/backups
       - ${MEDIA_HOST_PATH:-./data/media}:/mnt/media:rw
       - ${DOWNLOADS_HOST_PATH:-./data/downloads}:/mnt/downloads:rw
       - ${CREDENTIAL_KEY_HOST_PATH:-./secrets/credential_key}:/run/secrets/credential_key:ro
@@ -54,5 +56,6 @@ services:
 
 volumes:
   app_data:
+  backup_data:
   updater_socket:
 

@@ -6,6 +6,7 @@ function lockSession(){
  jobs=[];sources=[];mounts=[];runs=[];active=[];liveProgress={};dashboardData=null
  seenRunStates=null
  settingsData=null;settingsLogs=[];appDetails=null;resourceData=null
+ changelogData=null;changelogPopupShown=false
  hideChartTip()
  document.body.classList.add('auth-locked')
  document.querySelectorAll('dialog[open]').forEach(d=>d.close())
@@ -52,6 +53,7 @@ function enterSession(state){
  $('#auth-panel').replaceChildren()
  refresh()
  loadSettings()
+ loadChangelog(true)
 }
 async function signOut(){
  try{await api('auth/logout','POST')}finally{authState=null;lockSession()}

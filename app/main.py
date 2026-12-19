@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import ftplib, json, os, shutil, threading, time, uuid, fnmatch, posixpath
+import asyncio
+import zipfile
+import logging
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from collections import deque
@@ -25,20 +29,23 @@ from cryptography.fernet import Fernet, InvalidToken
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from contextlib import asynccontextmanager, contextmanager
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.background import BackgroundTask
-from .config import load_config
+from .config import load_config, credential_key
 from . import storage
 from . import dashboard, metrics, update_client
-from .maintenance import copy_database
+from . import backups
+from . import file_manager as fm
+from .maintenance import copy_database, stamp_backup, prepare_recovery, activate_recovery
 from . import auth
-from .auth_routes import COOKIE, owner_state, router as auth_router
+from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
 from .database import connect, initialize
@@ -53,6 +60,7 @@ sched: BackgroundScheduler
 SCHEDULE_LOCK = threading.RLock()
 SCHEDULE_KEYS = {}
 NOTICE_LOCK = threading.Lock()
+BACKUP_LOCK = threading.Lock()
 LOCKS: dict[str, threading.Event] = {}; GUARD = threading.Lock()
 TRAFFIC = deque()
 PAYLOAD_TRAFFIC = deque()
@@ -60,6 +68,9 @@ TRAFFIC_LOCK = threading.Lock()
 PROGRESS = {}
 PROGRESS_LOCK = threading.Lock()
 UPDATING = False
+DEFAULT_NOTICE_TYPES = ["success", "error", "backup_success", "backup_error"]
+RESTORING = False
+API_REQUESTS = 0
 
 
 class RunLog(list):
@@ -314,11 +325,16 @@ async def lifespan(app):
     global DB, MOUNTS, CIPHER, sched
     DB, MOUNTS, CIPHER = load_config()
     initialize(DB, CIPHER)
+    if not preference("backup_notice_types_initialized", False):
+        types = preference("notification_types", DEFAULT_NOTICE_TYPES)
+        save_preference("notification_types", list(dict.fromkeys([*types, "backup_success", "backup_error"])))
+        save_preference("backup_notice_types_initialized", True)
     SCHEDULE_KEYS.clear()
     sched = BackgroundScheduler(timezone=app_timezone())
     sched.start(paused=True)
     try:
         refresh_schedule()
+        refresh_backup_schedule()
         event("info", "Application started")
         sched.resume()
         yield
@@ -329,7 +345,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.3", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.4", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
@@ -396,9 +412,27 @@ async def protect_browser(request, call_next):
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
         "base-uri 'self'; form-action 'self'; object-src 'none'")
+    if (request.url.path == "/api/file-manager/preview" and
+            response.headers.get("content-type", "").startswith("application/pdf")):
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'self'"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.middleware("http")
+async def recovery_gate(request, call_next):
+    global API_REQUESTS
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    if RESTORING:
+        return JSONResponse(status_code=503, content={"detail": "Database restore is in progress."})
+    API_REQUESTS += 1
+    try:
+        return await call_next(request)
+    finally:
+        API_REQUESTS -= 1
 
 
 def connrow(cid):
@@ -1475,12 +1509,34 @@ def settings():
     with db() as c:
         idle = auth.idle_minutes(c)
     return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
+            'critical_verification':preference('critical_verification',True),
             'clock_hours':preference('clock_hours','auto'),'clock_date':preference('clock_date','short'),
             'profile':preference('profile',{'display_name':'Owner','email':''}),
-            'notification_types':preference('notification_types',['success','error']),
+            'notification_types':preference('notification_types',DEFAULT_NOTICE_TYPES),
             'notifications':{k:{'enabled':v.get('enabled',False),'configured':bool(v.get('token')),
                 'target':v.get('target',''),'url':v.get('url','')} for k,v in notices.items()},
             'version':app.version}
+
+
+class ChangelogSeen(BaseModel):
+    version: str = Field(max_length=40)
+
+
+@app.get("/api/changelog")
+def changelog():
+    notes = json.loads(Path(__file__).with_name("release_notes.json").read_text(encoding="utf-8"))
+    current = next((entry for entry in notes if entry["version"] == app.version), None)
+    return {"version": app.version, "releases": notes,
+            "unread": bool(current and preference("changelog_seen", "") != app.version)}
+
+
+@app.post("/api/changelog/seen")
+def acknowledge_changelog(data: ChangelogSeen):
+    if data.version != app.version:
+        raise HTTPException(400, "The installed version has changed. Refresh the changelog.")
+    save_preference("changelog_seen", data.version)
+    return {"status": "saved"}
+
 
 @app.put('/api/settings/general')
 def general_settings(data:GeneralSettings):
@@ -1496,6 +1552,7 @@ def general_settings(data:GeneralSettings):
     if data.clock_date is not None:
         save_preference('clock_date',data.clock_date)
     refresh_schedule()
+    refresh_backup_schedule()
     event('info','General settings updated')
     return {'status':'saved'}
 
@@ -1569,18 +1626,262 @@ def application_details():
 def resource_usage():
     return metrics.sample()
 
+def verify_recovery_owner(data, request):
+    attempt = throttle(db, request, "recovery")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        state = owner_state(c, request.cookies.get(COOKIE))
+        if not state or state[1] != "session" or not auth.verify_password(data.password, state[0]["password_hash"]):
+            raise HTTPException(403, "Password or verification code is incorrect.")
+        if state[0]["totp_secret"] and not check_code(c, state[0], data.code, CIPHER):
+            raise HTTPException(403, "Password or verification code is incorrect.")
+    clear_attempts(db, attempt)
+
+
+class CriticalVerificationChange(Reauthenticate):
+    enabled: bool
+
+
+def verify_critical_owner(data, request):
+    if preference("critical_verification", True):
+        verify_recovery_owner(data, request)
+
+
+@app.put("/api/settings/critical-verification")
+def set_critical_verification(data: CriticalVerificationChange, request: Request):
+    # Changing the protection always requires full verification.
+    verify_recovery_owner(data, request)
+    save_preference("critical_verification", data.enabled)
+    event("info", "Critical-action verification " + ("enabled" if data.enabled else "disabled"))
+    return {"status": "saved", "enabled": data.enabled}
+
+
+def backup_settings():
+    return backups.BackupSettings.model_validate(preference("backup_settings", backups.DEFAULTS))
+
+
+def refresh_backup_schedule():
+    with SCHEDULE_LOCK:
+        config = backup_settings()
+        job_id = "automated-recovery-backup"
+        if sched.get_job(job_id):
+            sched.remove_job(job_id)
+        if not config.enabled:
+            return
+        hour, minute = map(int, config.time.split(":"))
+        options = {"hour": hour, "minute": minute, "timezone": app_timezone()}
+        if config.frequency == "weekly":
+            options["day_of_week"] = config.weekday
+        elif config.frequency == "monthly":
+            options["day"] = config.month_day
+        sched.add_job(run_automatic_backup, CronTrigger(**options), id=job_id,
+                      max_instances=1, coalesce=True, misfire_grace_time=3600)
+
+
+def notify_backup(status, trigger, archive=None):
+    try:
+        if status not in preference("notification_types", DEFAULT_NOTICE_TYPES):
+            return
+        now = datetime.now(ZoneInfo(app_timezone())).strftime("%d %b %Y, %H:%M:%S %Z")
+        lines = ["✅ Backup completed" if status == "backup_success" else "❌ Backup failed",
+                 "", f"⚙️ Trigger: {trigger.capitalize()}", f"🕒 Time: {now}"]
+        if archive:
+            lines.extend([f"📦 Archive: {archive.name}", f"💾 Size: {archive.stat().st_size:,} bytes"])
+        else:
+            lines.append("🔴 Check backup folder permissions and available space.")
+        for provider, config in notification_config().items():
+            if provider in ("telegram", "gotify") and config.get("enabled"):
+                try:
+                    send_notice(provider, config, "\n".join(lines))
+                except Exception:
+                    event("error", provider + " backup notification delivery failed")
+    except Exception:
+        event("error", "Backup notification could not be prepared")
+
+
+def run_automatic_backup(trigger="scheduled"):
+    with GUARD:
+        if UPDATING or not BACKUP_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "A backup or maintenance operation is already running.")
+    try:
+        config = backup_settings()
+        directory = backups.backup_directory(MOUNTS)
+        archive = backups.create_archive(DB, CIPHER, credential_key(), directory, config.retention)
+        save_preference("backup_last", {"time": time.time(), "status": "success", "name": archive.name})
+        event("info", "Recovery archive created")
+        notify_backup("backup_success", trigger, archive)
+        return archive.name
+    except Exception:
+        save_preference("backup_last", {"time": time.time(), "status": "error"})
+        event("error", "Recovery backup failed. Check backup folder permissions and available space.")
+        notify_backup("backup_error", trigger)
+        raise HTTPException(500, "Backup failed. Check the backup folder permissions and available space.") from None
+    finally:
+        BACKUP_LOCK.release()
+
+
+@app.get("/api/settings/backups")
+def get_backup_settings():
+    try:
+        directory = backups.backup_directory(MOUNTS)
+        files = [{"name": p.name, "size": p.stat().st_size, "time": p.stat().st_mtime}
+                 for p in backups.list_archives(directory)]
+    except (OSError, ValueError):
+        raise HTTPException(400, "The backup directory is unavailable or overlaps a sync mount.") from None
+    return {"settings": backup_settings().model_dump(), "directory": str(directory),
+            "timezone": app_timezone(), "last": preference("backup_last"), "archives": files}
+
+
+@app.put("/api/settings/backups")
+def update_backup_settings(data: backups.BackupChange, request: Request):
+    verify_critical_owner(data, request)
+    try:
+        backups.backup_directory(MOUNTS)
+    except ValueError:
+        raise HTTPException(400, "Configure a separate backup directory first.") from None
+    save_preference("backup_settings", data.model_dump(exclude={"password", "code"}))
+    refresh_backup_schedule()
+    event("info", "Automated backup settings updated")
+    return {"status": "saved"}
+
+
+@app.post("/api/settings/backups/run")
+def manual_backup(data: Reauthenticate, request: Request):
+    verify_critical_owner(data, request)
+    return {"name": run_automatic_backup("manual")}
+
+
+@app.post("/api/settings/backups/download")
+def download_stored_backup(data: Reauthenticate, request: Request, name: str):
+    verify_critical_owner(data, request)
+    if not backups.ARCHIVE.fullmatch(name):
+        raise HTTPException(404, "Backup not found.")
+    directory = backups.backup_directory(MOUNTS)
+    path = directory / name
+    if path.is_symlink() or not path.is_file():
+        raise HTTPException(404, "Backup not found.")
+    return FileResponse(path, media_type="application/zip", filename=name)
+
+
 @app.post('/api/settings/backup')
-def download_backup():
+def download_backup(data: Reauthenticate, request: Request):
+    verify_critical_owner(data, request)
     directory = tempfile.TemporaryDirectory(prefix="cink-backup-")
     try:
         path = Path(directory.name) / "cink-backup.sqlite3"
         copy_database(DB, path)
+        stamp_backup(path, CIPHER)
         event("info", "Database backup downloaded")
         return FileResponse(path, media_type="application/vnd.sqlite3",
                             filename="cink-backup.sqlite3", background=BackgroundTask(directory.cleanup))
     except Exception:
         directory.cleanup()
         raise HTTPException(500, "Could not create a database backup.") from None
+
+
+@app.post("/api/settings/recovery-export")
+def export_recovery(data: Reauthenticate, request: Request):
+    verify_critical_owner(data, request)
+    directory = tempfile.TemporaryDirectory(prefix="cink-recovery-export-")
+    try:
+        root = Path(directory.name)
+        key = credential_key()
+        # Ensure the exported key matches the cipher currently in use.
+        Fernet(key.encode("ascii")).decrypt(CIPHER.encrypt(b"check"))
+        snapshot = root / "cink-backup.sqlite3"
+        copy_database(DB, snapshot)
+        stamp_backup(snapshot, CIPHER)
+        archive = root / "cink-recovery.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.write(snapshot, snapshot.name)
+            z.writestr("credential-key.txt", key + "\n")
+        event("info", "Recovery backup and credential key exported")
+        return FileResponse(archive, media_type="application/zip", filename=archive.name,
+                            background=BackgroundTask(directory.cleanup))
+    except Exception:
+        directory.cleanup()
+        raise HTTPException(500, "Could not export the recovery files.") from None
+
+
+def install_recovery(source, key):
+    global DB, CIPHER, UPDATING
+    with GUARD:
+        if UPDATING or LOCKS or BACKUP_LOCK.locked() or not FILESYSTEM.acquire(blocking=False):
+            raise HTTPException(409, "Finish active operations before restoring.")
+        UPDATING = True
+    generation = None
+    activated = False
+    try:
+        with db() as c:
+            if any(c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                   for table in ("jobs", "runs", "connections", "directories")):
+                raise HTTPException(409, "Restore is available only on a fresh installation without configured jobs, sources or directories.")
+        data_dir = Path(os.getenv("APP_DATA_DIR", "/app/data")).resolve()
+        generation, cipher = prepare_recovery(source, data_dir, key)
+        activate_recovery(data_dir, generation)
+        activated = True
+        DB, CIPHER = generation / "sync.sqlite3", cipher
+        try:
+            refresh_schedule()
+            refresh_backup_schedule()
+            event("info", "Database recovery completed")
+        except Exception:
+            logging.exception("Recovery activated; scheduling or audit refresh failed")
+    finally:
+        if generation and not activated:
+            shutil.rmtree(generation, ignore_errors=True)
+        with GUARD:
+            UPDATING = False
+            FILESYSTEM.release()
+
+
+@app.post("/api/settings/restore")
+async def restore_backup(request: Request):
+    global RESTORING
+    limit = 90 * 1024 * 1024
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, "Backup exceeds the 64 MiB limit.")
+        body.extend(chunk)
+    try:
+        payload = json.loads(body)
+        credentials = Reauthenticate.model_validate({"password": payload.get("password", ""), "code": payload.get("code", "")})
+        key = payload["key"].strip()
+        if len(key) != 44:
+            raise ValueError()
+        raw = base64.b64decode(payload["backup"], validate=True)
+        if len(raw) > 64 * 1024 * 1024 or not raw.startswith(b"SQLite format 3\x00"):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise HTTPException(400, "Provide a valid Cink SQLite backup and credential key (maximum 64 MiB).") from None
+    await asyncio.to_thread(verify_critical_owner, credentials, request)
+    if RESTORING:
+        raise HTTPException(409, "A restore is already in progress.")
+    RESTORING = True
+    try:
+        for _ in range(300):
+            if API_REQUESTS <= 1:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise HTTPException(409, "Other requests are still running. Try again later.")
+        with tempfile.TemporaryDirectory(prefix="cink-upload-") as directory:
+            source = Path(directory) / "backup.sqlite3"
+            source.write_bytes(raw)
+            task = asyncio.create_task(asyncio.to_thread(install_recovery, source, key))
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
+        return {"status": "restored", "sign_in_required": True}
+    except HTTPException:
+        raise
+    except (ValueError, RuntimeError, OSError, sqlite3.Error):
+        raise HTTPException(400, "Backup or key could not be verified. Check that they belong together.") from None
+    finally:
+        RESTORING = False
 
 @app.post('/api/settings/check-updates')
 def check_updates():
@@ -1618,7 +1919,7 @@ def install_update():
     if not Path("/run/cink-updater/control.sock").exists():
         raise HTTPException(503, "The optional Docker updater is not configured.")
     with GUARD:
-        if UPDATING or LOCKS or not FILESYSTEM.acquire(blocking=False):
+        if UPDATING or LOCKS or BACKUP_LOCK.locked() or not FILESYSTEM.acquire(blocking=False):
             raise HTTPException(409, "Finish active syncs and file operations before updating.")
         UPDATING = True
     try:
@@ -1682,6 +1983,337 @@ def file_action(action:Literal['copy','move','rename','delete','mkdir'],b:Action
         raise HTTPException(409, "File operation failed. Check both locations.") from None
     finally:
         FILESYSTEM.release()
+
+
+@contextmanager
+def file_store(location):
+    path = fm.relative(location.path)
+    if location.kind == "local":
+        root = MOUNTS.get(location.id)
+        contained(root, path)
+        yield fm.Local(root)
+    else:
+        remote = Remote(connrow(location.id))
+        try:
+            remote.open()
+            store = fm.RemoteFiles(remote)
+            # Resolve each component through listings, which reject links and special files.
+            parent = ""
+            for part in fm.validate_path(path).parts:
+                entry = next((item for item in store.list(parent) if item["name"] == part), None)
+                if entry is None:
+                    raise HTTPException(404, "Remote path not found.")
+                if entry.get("unsupported"):
+                    raise HTTPException(403, "Unsupported remote item.")
+                parent = fm.child(parent, part)
+            yield store
+        finally:
+            remote.close()
+
+
+@app.get("/api/file-manager/sources")
+def file_manager_sources():
+    with db() as c:
+        remote = [dict(r) for r in c.execute("SELECT id,name,protocol,path FROM connections ORDER BY name")]
+    return ([{"kind": "local", "id": k, "name": k, "protocol": "local", "available": v.is_dir()}
+             for k, v in MOUNTS.items()] +
+            [dict(r, kind="remote", available=True) for r in remote])
+
+
+@app.get("/api/file-manager/list")
+def file_manager_list(kind: Literal["local", "remote"], id: str, path: str = ""):
+    location = fm.FileLocation(kind=kind, id=id, path=path)
+    try:
+        with file_store(location) as store:
+            items = store.list(fm.relative(path))
+        return {"items": sorted(items, key=lambda i: (not i["is_directory"], i["name"].casefold()))}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Could not list this folder. Check the source connection and permissions.") from None
+
+
+@app.post("/api/file-manager/action")
+def file_manager_action(data: fm.FileOperation):
+    if not FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+    try:
+        with file_store(data.source) as src:
+            destination = data.destination or data.source
+            same = (data.source.kind, data.source.id) == (destination.kind, destination.id)
+            if same:
+                return fm.perform(src, data.source.path, src, destination.path, data.action,
+                                  data.name, data.confirm, True)
+            with file_store(destination) as dst:
+                return fm.perform(src, data.source.path, dst, destination.path, data.action,
+                                  data.name, data.confirm, False)
+    except HTTPException:
+        raise
+    except FileExistsError:
+        raise HTTPException(409, "Destination already exists.") from None
+    except PermissionError:
+        raise HTTPException(403, "Storage permission denied.") from None
+    except Exception:
+        raise HTTPException(409, "File operation failed. Check both sources and their permissions.") from None
+    finally:
+        FILESYSTEM.release()
+
+
+FILE_TRANSFERS = {}
+FILE_TRANSFERS_LOCK = threading.Lock()
+
+
+@app.post("/api/file-manager/transfers")
+def start_file_transfer(data: fm.TransferRequest):
+    first = data.sources[0]
+    parent = posixpath.dirname(fm.relative(first.path))
+    if any((s.kind, s.id, posixpath.dirname(fm.relative(s.path))) != (first.kind, first.id, parent)
+           for s in data.sources):
+        raise HTTPException(400, "Select items from one source folder.")
+    if not FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+    transfer_id = uuid.uuid4().hex
+    progress = fm.TransferProgress(data.action, data.sources, data.destination)
+    with FILE_TRANSFERS_LOCK:
+        now = time.time()
+        for key, value in list(FILE_TRANSFERS.items()):
+            finished = value.snapshot()["finished"]
+            if finished and now - finished > 3600:
+                del FILE_TRANSFERS[key]
+        while len(FILE_TRANSFERS) >= 100:
+            oldest = next((key for key, value in FILE_TRANSFERS.items() if value.snapshot()["finished"]), None)
+            if oldest is None:
+                FILESYSTEM.release()
+                raise HTTPException(409, "Too many transfers are being tracked.")
+            del FILE_TRANSFERS[oldest]
+        FILE_TRANSFERS[transfer_id] = progress
+
+    def work():
+        try:
+            with file_store(first) as src, file_store(data.destination) as dst:
+                same = (first.kind, first.id) == (data.destination.kind, data.destination.id)
+                for source in data.sources:
+                    fm.scan_transfer(src, source.path, fm.item_at(src, source.path), progress)
+                for source in data.sources:
+                    fm.perform(src, source.path, dst, data.destination.path, data.action,
+                               same=same, progress=progress)
+                if same and data.action == "move":
+                    with progress.lock:
+                        progress.data["files_done"] = progress.data["files"]
+            progress.finish()
+        except HTTPException as exc:
+            progress.finish(str(exc.detail))
+        except Exception:
+            progress.finish("Transfer failed. Check source access and available space.")
+        finally:
+            FILESYSTEM.release()
+
+    try:
+        threading.Thread(target=work, daemon=True, name="cink-file-transfer").start()
+    except Exception:
+        FILESYSTEM.release()
+        with FILE_TRANSFERS_LOCK:
+            FILE_TRANSFERS.pop(transfer_id, None)
+        raise HTTPException(500, "Could not start transfer.") from None
+    return {"id": transfer_id}
+
+
+@app.get("/api/file-manager/transfers")
+def list_file_transfers():
+    with FILE_TRANSFERS_LOCK:
+        entries = [(key, value.snapshot()) for key, value in FILE_TRANSFERS.items()]
+    return [dict(snapshot, id=key) for key, snapshot in
+            sorted((entry for entry in entries if entry[1]["action"] != "upload"),
+                   key=lambda entry: entry[1]["started"], reverse=True)[:20]]
+
+
+@app.get("/api/file-manager/transfers/{transfer_id}")
+def file_transfer_status(transfer_id: str):
+    with FILE_TRANSFERS_LOCK:
+        progress = FILE_TRANSFERS.get(transfer_id)
+    if not progress:
+        raise HTTPException(404, "Transfer not found.")
+    return progress.snapshot()
+
+
+@app.post("/api/file-manager/transfers/{transfer_id}/cancel")
+def cancel_file_upload(transfer_id: str):
+    with FILE_TRANSFERS_LOCK:
+        progress = FILE_TRANSFERS.get(transfer_id)
+    if not progress:
+        raise HTTPException(404, "Upload not found.")
+    if not progress.cancel():
+        raise HTTPException(409, "This upload can no longer be cancelled.")
+    return {"status": "cancelling"}
+
+
+@app.get("/api/file-manager/properties")
+def file_manager_properties(kind: Literal["local", "remote"], id: str, path: str):
+    try:
+        with file_store(fm.FileLocation(kind=kind, id=id, path=path)) as store:
+            return fm.properties(store, path)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(409, "Could not retrieve properties from this source.") from None
+
+
+@app.get("/api/file-manager/download")
+def file_manager_download(kind: Literal["local", "remote"], id: str, path: str):
+    location = fm.FileLocation(kind=kind, id=id, path=path)
+    name = component(posixpath.basename(fm.relative(path)))
+    directory = tempfile.TemporaryDirectory(prefix="cink-file-download-")
+    try:
+        target = Path(directory.name) / name
+        with file_store(location) as store, target.open("xb") as output:
+            if fm.item_at(store, path)["is_directory"]:
+                raise HTTPException(400, "Choose a file to download.")
+            store.download(path, output)
+        return FileResponse(target, media_type="application/octet-stream", filename=name,
+                            background=BackgroundTask(directory.cleanup))
+    except HTTPException:
+        directory.cleanup()
+        raise
+    except Exception:
+        directory.cleanup()
+        raise HTTPException(409, "Download failed. Check source access.") from None
+
+
+PREVIEW_TYPES = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
+    ".webp": "image/webp", ".avif": "image/avif", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+    ".ogg": "audio/ogg", ".mp4": "video/mp4", ".webm": "video/webm", ".pdf": "application/pdf",
+}
+
+
+@app.get("/api/file-manager/preview")
+def file_manager_preview(kind: Literal["local", "remote"], id: str, path: str):
+    location = fm.FileLocation(kind=kind, id=id, path=path)
+    media = PREVIEW_TYPES.get(Path(path).suffix.lower())
+    if not media:
+        raise HTTPException(415, "Preview is unavailable for this file type.")
+    directory = tempfile.TemporaryDirectory(prefix="cink-preview-")
+    try:
+        target = Path(directory.name) / "preview"
+        with file_store(location) as store, target.open("xb") as output:
+            item = fm.item_at(store, path)
+            if item["is_directory"] or item.get("size") is None or item["size"] > 256 * 1024**2:
+                raise HTTPException(413, "Media previews require a known size below 256 MiB.")
+            class BoundedWriter:
+                def write(self, block):
+                    if output.tell() + len(block) > 256 * 1024**2:
+                        raise HTTPException(413, "Media preview is too large.")
+                    return output.write(block)
+            store.download(path, BoundedWriter())
+        return FileResponse(target, media_type=media, headers={"Content-Disposition": "inline"},
+                            background=BackgroundTask(directory.cleanup))
+    except HTTPException:
+        directory.cleanup()
+        raise
+    except Exception:
+        directory.cleanup()
+        raise HTTPException(409, "Preview failed. Check source access.") from None
+
+
+@app.get("/api/file-manager/text")
+def file_manager_text(kind: Literal["local", "remote"], id: str, path: str):
+    try:
+        with file_store(fm.FileLocation(kind=kind, id=id, path=path)) as store:
+            content, revision = fm.read_text(store, path)
+            return {"content": content, "revision": revision}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(409, "Could not read this file.") from None
+
+
+@app.put("/api/file-manager/text")
+def file_manager_update_text(data: fm.TextUpdate):
+    if not FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Try again later.")
+    try:
+        with file_store(data.location) as store:
+            return fm.update_text(store, fm.relative(data.location.path), data.content, data.revision)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(409, "Could not save this file. Check storage permissions.") from None
+    finally:
+        FILESYSTEM.release()
+
+
+@app.post("/api/file-manager/upload")
+async def file_manager_upload(request: Request, kind: Literal["local", "remote"], id: str,
+                              name: str, path: str = "", upload_id: str | None = None):
+    location = fm.FileLocation(kind=kind, id=id, path=path)
+    component(name)
+    fm.relative(path)
+    progress = None
+    if upload_id is not None:
+        try:
+            if uuid.UUID(hex=upload_id).hex != upload_id:
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(400, "Invalid upload identifier.") from None
+        progress = fm.TransferProgress("upload")
+        progress.phase("Receiving upload", name)
+        with FILE_TRANSFERS_LOCK:
+            if upload_id in FILE_TRANSFERS:
+                raise HTTPException(409, "Upload identifier already exists.")
+            for key, value in list(FILE_TRANSFERS.items()):
+                finished = value.snapshot()["finished"]
+                if finished and time.time() - finished > 3600:
+                    del FILE_TRANSFERS[key]
+            if len(FILE_TRANSFERS) >= 100:
+                oldest = next((key for key, value in FILE_TRANSFERS.items() if value.snapshot()["finished"]), None)
+                if oldest is None:
+                    raise HTTPException(409, "Too many transfers being tracked.")
+                del FILE_TRANSFERS[oldest]
+            FILE_TRANSFERS[upload_id] = progress
+    with tempfile.TemporaryFile() as stream:
+        size = 0
+        try:
+            async for block in request.stream():
+                if progress and progress.cancelled.is_set():
+                    raise HTTPException(409, "Upload cancelled.")
+                size += len(block)
+                if size > 1024 ** 3:
+                    raise HTTPException(413, "Uploads are limited to 1 GiB.")
+                stream.write(block)
+        except BaseException:
+            if progress:
+                progress.finish("Upload interrupted.")
+            raise
+        stream.seek(0)
+        if progress:
+            progress.discover(size)
+        def save():
+            if not FILESYSTEM.acquire(blocking=False):
+                if progress:
+                    progress.finish("Storage is busy.")
+                raise HTTPException(409, "Storage is busy. Try again later.")
+            try:
+                with file_store(location) as store:
+                    fm.upload_file(store, path, name, stream, progress)
+                if progress:
+                    progress.finish()
+                return {"status": "uploaded"}
+            except HTTPException as exc:
+                if progress:
+                    progress.finish(str(exc.detail))
+                raise
+            except Exception:
+                if progress:
+                    progress.finish("Upload failed.")
+                raise HTTPException(409, "Upload failed. Check destination permissions and space.") from None
+            finally:
+                FILESYSTEM.release()
+        task = asyncio.create_task(asyncio.to_thread(save))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
 
 
 app.mount('/static',StaticFiles(directory=Path(__file__).parent/'static'),name='static')

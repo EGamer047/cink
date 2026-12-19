@@ -89,4 +89,4 @@ class NoticeSettings(BaseModel):
 
 
 class NoticeTypes(BaseModel):
-    types: list[Literal["success", "error", "analyzed", "cancelled"]] = Field(default_factory=list, max_length=4)
+    types: list[Literal["success", "error", "analyzed", "cancelled", "backup_success", "backup_error"]] = Field(default_factory=list, max_length=6)
