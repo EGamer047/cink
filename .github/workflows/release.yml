@@ -3,6 +3,15 @@ name: Cink release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release version tag, such as v1.0.3
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -28,8 +37,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-qemu-action@v3
-      - uses: actions/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -43,7 +55,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.image.outputs.name }}:${{ github.ref_name }}
+          tags: ${{ steps.image.outputs.name }}:${{ env.RELEASE_TAG }}
       - name: Sign and publish private release metadata
         env:
           SIGNING_KEY: ${{ secrets.CINK_RELEASE_SIGNING_KEY }}
@@ -56,5 +68,5 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$SIGNING_KEY" > "$key"
           pip install cryptography
-          python -m app.sign_release --version "${GITHUB_REF_NAME#v}" --image "$IMAGE" --key "$key" --output /tmp/latest.json
+          python -m app.sign_release --version "${RELEASE_TAG#v}" --image "$IMAGE" --key "$key" --output /tmp/latest.json
           python scripts/publish_metadata.py /tmp/latest.json

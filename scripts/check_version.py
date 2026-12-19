@@ -8,5 +8,5 @@ versions = [keyword.value.value for node in ast.walk(tree)
             and node.func.id == "FastAPI"
             for keyword in node.keywords if keyword.arg == "version"
             and isinstance(keyword.value, ast.Constant)]
-if versions != [os.environ["GITHUB_REF_NAME"].removeprefix("v")]:
+if versions != [os.environ["RELEASE_TAG"].removeprefix("v")]:
     raise SystemExit("Release tag must match the application version.")
