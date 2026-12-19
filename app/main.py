@@ -194,7 +194,8 @@ def progress_snapshot(data):
     snapshot.pop("_transfer_starts",None)
     snapshot["currents"]=[dict(v) for v in data["_currents"].values()]
     snapshot.pop("_currents",None)
-    snapshot["average_speed"] = data["bytes_done"] / max(0.001, snapshot["transfer_seconds"])
+    snapshot["average_speed"] = (data["bytes_done"] / snapshot["transfer_seconds"]
+                                 if snapshot["transfer_seconds"] > 0 else 0)
     snapshot["overall_speed"] = data["bytes_done"] / max(0.001, snapshot["elapsed"])
     snapshot.pop("_second", None)
     return snapshot
@@ -328,7 +329,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.2", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.3", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
