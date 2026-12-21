@@ -13,3 +13,6 @@ test.txt
 test1.txt
 compose.override.yaml
 .cink-update-override.tmp
+frontend/node_modules/
+frontend/.pnpm-store/
+app/react-static/

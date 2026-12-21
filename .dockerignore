@@ -6,5 +6,10 @@
 !app/**
 !tests/
 !tests/**
+!frontend/
+!frontend/**
+frontend/node_modules/
+frontend/.pnpm-store/
+app/react-static/
 **/__pycache__/
 **/*.pyc

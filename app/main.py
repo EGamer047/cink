@@ -31,7 +31,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -47,6 +47,7 @@ from . import file_manager as fm
 from . import checkpoints, space, file_rules, bandwidth, job_queue, folder_monitor, trash_cleanup, remote_sync, remote_write, two_way
 from .maintenance import copy_database, stamp_backup, prepare_recovery, activate_recovery
 from . import auth
+from . import ui_rollout
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -567,7 +568,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.6", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.7.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
@@ -2861,6 +2862,19 @@ async def file_manager_upload(request: Request, kind: Literal["local", "remote"]
 
 
 app.mount('/static',StaticFiles(directory=Path(__file__).parent/'static'),name='static')
+app.mount('/ui-assets', StaticFiles(directory=ui_rollout.BUILD, check_dir=False), name='ui-assets')
+
+@app.get('/ui-config.json', include_in_schema=False)
+def ui_config():
+    return JSONResponse(ui_rollout.rollout(), headers={"Cache-Control": "no-store"})
+
+@app.get('/ui/{page}', include_in_schema=False)
+def react_page(page: str):
+    if page not in ui_rollout.PAGES:
+        raise HTTPException(404, "Page not found.")
+    if page not in ui_rollout.rollout()["pages"]:
+        return RedirectResponse('/?ui=legacy#' + page, status_code=307, headers={"Cache-Control": "no-store"})
+    return FileResponse(ui_rollout.BUILD / 'index.html', headers={"Cache-Control": "no-store"})
 @app.get('/manifest.webmanifest', include_in_schema=False)
 def pwa_manifest():
     return FileResponse(Path(__file__).parent/'static'/'manifest.webmanifest', media_type="application/manifest+json")
@@ -2871,4 +2885,12 @@ def pwa_worker():
                         headers={"Cache-Control": "no-cache"})
 
 @app.get('/')
-def index():return FileResponse(Path(__file__).parent/'static'/'index.html')
+def index(request: Request):
+    pages = ui_rollout.rollout()['pages']
+    if request.query_params.get('ui') != 'legacy' and 'dashboard' in pages:
+        return RedirectResponse('/ui/dashboard', status_code=307, headers={"Cache-Control": "no-store"})
+    if pages:
+        legacy = (Path(__file__).parent/'static'/'index.html').read_text(encoding="utf-8")
+        return HTMLResponse(legacy.replace("</head>", '<script defer src="/static/ui-bridge.js"></script></head>'),
+                            headers={"Cache-Control": "no-store"})
+    return FileResponse(Path(__file__).parent/'static'/'index.html', headers={"Cache-Control": "no-store"})

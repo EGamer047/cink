@@ -1,3 +1,11 @@
+FROM node:24-slim AS frontend-build
+WORKDIR /frontend
+RUN npm install --global pnpm@11.25.0
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY frontend/ ./
+RUN pnpm build
+
 FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,6 +17,7 @@ WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY --from=frontend-build /app/react-static ./app/react-static
 
 FROM base AS test
 COPY tests ./tests

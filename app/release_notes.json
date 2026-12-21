@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.7.0",
+    "date": null,
+    "summary": "React and Chakra UI migration preview.",
+    "changes": {
+      "Interface": [
+        "Introduce a React workspace with TypeScript, Redux Toolkit and Chakra UI.",
+        "Retain the legacy interface and allow individual pages to be switched back."
+      ]
+    }
+  },
+  {
     "version": "1.0.6",
     "date": null,
     "summary": "Synchronization reliability and interface improvements.",
