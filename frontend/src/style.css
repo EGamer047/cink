@@ -1,0 +1,27 @@
+:root, [data-cink-theme] {
+  --chakra-colors-bg: var(--cink-bg);
+  --chakra-colors-bg-panel: var(--cink-card);
+  --chakra-colors-bg-emphasized: var(--cink-edge);
+  --chakra-colors-fg: var(--cink-ink);
+  --chakra-colors-fg-muted: var(--cink-soft);
+  --chakra-colors-border: var(--cink-edge);
+}
+:root, [data-cink-theme="dark"] {
+  color-scheme: dark;
+  --cink-bg:#0c1019; --cink-card:#141a26; --cink-edge:#263043; --cink-ink:#f0f4fc; --cink-soft:#a2aec4;
+}
+[data-cink-theme="light"] { color-scheme: light; }
+[data-cink-theme="windows95"] { color-scheme: light; }
+body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--cink-bg); color:var(--cink-ink); }
+html[data-cink-theme] a, html[data-cink-theme] button { color:var(--cink-ink); }
+html[data-cink-theme] nav a:hover { color:var(--cink-accent); }
+html[data-cink-theme] input:not([type="checkbox"]):not([type="radio"]), html[data-cink-theme] select, html[data-cink-theme] textarea {
+  color:var(--cink-ink); background-color:var(--cink-card); border-color:var(--cink-edge);
+}
+:focus-visible { outline:3px solid #75b2ff; outline-offset:2px; }
+[data-cink-theme="windows95"] button, [data-cink-theme="windows95"] input, [data-cink-theme="windows95"] select {
+  border-radius: 0 !important;
+  box-shadow: inset 2px 2px #fff, inset -2px -2px #555 !important;
+}
+html[data-cink-theme] button[data-variant="solid"] { background: var(--cink-accent); color: #0c1019; }
+[data-cink-theme="light"] button[data-variant="solid"] { color: #0c1019; }
