@@ -25,3 +25,102 @@ html[data-cink-theme] input:not([type="checkbox"]):not([type="radio"]), html[dat
 }
 html[data-cink-theme] button[data-variant="solid"] { background: var(--cink-accent); color: #0c1019; }
 [data-cink-theme="light"] button[data-variant="solid"] { color: #0c1019; }
+
+/* Shared legacy layout and theme tokens for the React workspace. */
+:root { --cink-accent:#54dcba; }
+html[data-cink-theme] .cink-react nav a {display:flex;align-items:center;gap:13px;width:100%;padding:13px;border-radius:10px;margin-bottom:5px;color:var(--soft);text-decoration:none;font-weight:600}
+html[data-cink-theme] .cink-react nav a[aria-current] {color:var(--mint);background:color-mix(in srgb,var(--mint) 11%,transparent)}
+.cink-react nav a:hover {background:var(--hover)}
+.cink-react .workspace-header {display:flex;align-items:center;gap:10px}
+.cink-react .workspace-header h1 {margin-right:auto}
+.cink-react .workspace-header time {font-size:12px;color:var(--soft)}
+.notice-anchor {position:relative;display:flex}
+.notice-menu.react-notice {position:absolute;top:calc(100% + 8px);right:0;width:min(420px,calc(100vw - 32px));z-index:40}
+.notice-anchor:has(.react-notice) {z-index:40}
+.password-wrap {position:relative;display:block;margin:5px 0 12px}
+.password-wrap input {margin:0!important;padding-right:46px!important}
+.password-wrap .password-preview {position:absolute;right:5px;top:50%;transform:translateY(-50%);padding:7px;background:transparent;border:0}
+.password-strength {margin-top:-4px}
+.strength-track {height:7px;background:var(--edge);border-radius:8px;overflow:hidden;margin:5px 0}
+.strength-track span {display:block;height:100%;transition:width .15s;border-radius:8px}
+.auth-card .chakra-stack {gap:16px}
+.auth-card label {font-size:14px}
+.auth-card button[data-variant=solid], .auth-card button[data-variant=outline] {width:100%;min-height:40px}
+html[data-cink-theme] button[data-variant=solid] {background:var(--cink-accent);color:var(--bg);border-color:transparent}
+@media(min-width:871px) {
+ .cink-react.nav-collapsed aside {width:68px}
+ .cink-react.nav-collapsed main {margin-left:68px}
+ .cink-react.nav-collapsed .nav-label,.cink-react.nav-collapsed .brand-label,.cink-react.nav-collapsed aside footer {display:none}
+ .cink-react.nav-collapsed nav a {justify-content:center;padding:13px 8px}
+}
+@media(max-width:870px) {
+ .cink-react .workspace-header {flex-wrap:wrap}
+ .cink-react .workspace-header time {display:none}
+ .notice-menu.react-notice {position:fixed;top:70px;right:12px}
+}
+.field-error { display: block; color: var(--red); font-weight: 500; } [aria-invalid=true] { border-color: var(--red) !important; }
+.field-error { margin: 4px 0 10px !important; line-height: 1.4; font-size: 12px; }
+
+/* Shared dialog close controls and header avatar match the legacy dimensions. */
+dialog[open] > header > button[aria-label^="Close"] {
+ display: inline-grid !important;
+ place-items: center !important;
+ width: 33px !important;
+ height: 33px !important;
+ min-width: 33px !important;
+ min-height: 33px !important;
+ flex: 0 0 33px !important;
+ padding: 0 !important;
+ line-height: 1 !important;
+}
+dialog[open] > header > button[aria-label^="Close"] svg,
+.notice-menu.react-notice > header button svg { width: 19px; height: 19px; }
+.notice-menu.react-notice .notice-dismiss svg { width: 16px; height: 16px; }
+main > header #profile-button { width:40px; height:40px; min-width:40px; max-width:40px; max-height:40px; display:grid; place-items:center; padding:4px; overflow:hidden; border-radius:9px; }
+main > header #profile-button .profile-avatar { display:block; width:100%; height:100%; min-width:0; min-height:0; max-width:100%; max-height:100%; border-radius:6px; object-fit:cover; }
+@media(max-width:870px) { main > header #profile-button { width:32px; height:32px; min-width:32px; max-width:32px; max-height:32px; padding:3px; } }
+@media(max-width:370px) { main > header #profile-button { width:30px; height:30px; min-width:30px; max-width:30px; max-height:30px; } }
+
+/* Keep scrollbar thumbs clear of content in every scrollable surface. */
+@supports selector(::-webkit-scrollbar) {
+ html[data-cink-theme], html[data-cink-theme] * {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+ }
+ html[data-cink-theme] ::-webkit-scrollbar {
+  width: 20px;
+  height: 20px;
+ }
+ html[data-cink-theme] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--cink-soft) 48%, var(--cink-card));
+  background-clip: padding-box;
+  border: solid transparent;
+  border-width: 2px 3px 2px 11px;
+  border-radius: 12px;
+ }
+ html[data-cink-theme] ::-webkit-scrollbar-track { background: transparent; }
+}
+/* Give content equal breathing room on either side of a divider. */
+.cink-react dialog form > footer,
+dialog.settings-recovery-dialog form footer,
+dialog.dashboard-dialog > footer {
+ margin-top: 12px;
+ padding-top: 12px;
+}
+.settings-panel .account-security hr { margin: 12px 0; }
+/* Shared text and select controls use the same border-box height. */
+html[data-cink-theme] :is(input:not([type]), input[type="text"], input[type="password"], input[type="email"], input[type="number"], input[type="search"], input[type="url"], input[type="time"], input[type="date"], select) {
+ box-sizing:border-box;
+ height:42px !important;
+ min-height:42px !important;
+ max-height:42px !important;
+}
+
+/* Match the legacy viewport gutter while retaining wider internal scrollbars. */
+@supports selector(::-webkit-scrollbar) {
+ html[data-cink-theme]::-webkit-scrollbar {width:8px;height:8px}
+ html[data-cink-theme]::-webkit-scrollbar-thumb {border:2px solid var(--card);border-radius:20px}
+}
+
+/* Align navigation row rhythm with the legacy workspace. */
+html[data-cink-theme] .cink-react nav a { margin-bottom:2px; }

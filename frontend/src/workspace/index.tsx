@@ -1,14 +1,42 @@
+import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
+import CloseIcon from "../CloseIcon";
+import { Modal } from "../Modal";
+import { formatDate as formatWorkspaceDate } from "../dateFormat";
+import type { Directory, Mount, Connection } from "../files/Directories";
+import { createPortal } from "react-dom";
+const displayClock={timezone:"UTC",clock_hours:"24",clock_date:"short"};
+import "./parity.css";
+import { schedule } from "./schedule";
 import { apiRequest } from "../api"
+import { setThemePreference } from "../theme"
 import { SyncEditor } from "./SyncEditor"
+import { requestPageAction, listenPageAction } from "../pageActions"
 import { NotificationHistory, notify } from "../notifications"
-import { DashboardCharts } from "./DashboardCharts"
+import { ProfileAvatar } from "../settings/AvatarControls"
+import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Box, Button, Flex, Heading, Text, Stack, SimpleGrid, Badge, Link, HStack } from "@chakra-ui/react"
+import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
 
 type Job = { id:string; name:string; enabled:boolean; sync_mode?:string; delete_extras?:boolean; next_run?:string; interval?:number; [key:string]:unknown }
 type Run = { id:string; job_id:string; status:string; start:number|string }
 type Status = { active:string[]; progress:Record<string,Record<string,unknown>>; timezone:string; traffic:number[] }
 type DashboardData = { totals:Record<string,number>; buckets:Array<Record<string,number|string>>; files:number; skipped:number; recent:Run[] }
+function confirmJob(title:string,message:string):Promise<boolean>{
+ return new Promise(resolve=>{
+  const dialog=document.createElement("dialog");dialog.className="react-modal";
+  const header=document.createElement("header"),heading=document.createElement("h2"),close=document.createElement("button");
+  heading.textContent=title;close.type="button";close.setAttribute("aria-label","Close dialog");
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),path=document.createElementNS("http://www.w3.org/2000/svg","path");
+  for(const [key,value] of Object.entries({viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.9","stroke-linecap":"round","aria-hidden":"true"}))svg.setAttribute(key,value);
+  path.setAttribute("d","M5 5l14 14M5 19 19 5");svg.append(path);close.append(svg);header.append(heading,close);
+  const text=document.createElement("p");text.textContent=message;
+  const footer=document.createElement("footer"),cancel=document.createElement("button"),confirm=document.createElement("button");
+  cancel.textContent="Cancel";confirm.textContent="Confirm";confirm.className="primary";footer.append(cancel,confirm);
+  dialog.append(header,text,footer);document.body.append(dialog);
+  let accepted=false;close.onclick=cancel.onclick=()=>dialog.close();confirm.onclick=()=>{accepted=true;dialog.close()};
+  dialog.addEventListener("close",()=>{dialog.remove();resolve(accepted)},{once:true});dialog.showModal();
+ });
+}
 const pages = [["dashboard","Dashboard"],["sync","Sync operations"],["directories","Directories"],["sources","Sync sources"],["files","File manager"],["settings","Settings"]]
 const icons:Record<string,string>={
  dashboard:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
@@ -19,72 +47,176 @@ const icons:Record<string,string>={
  settings:"M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9zM13 16h4v4h-4z"
 };
 const request = apiRequest
-export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;enabledPages?:string[]}) {
- const [open,setOpen]=useState(false)
- const current=location.pathname.split("/")[2]||"dashboard"
- return <Flex minH="100vh" bg="bg" color="fg" direction={{base:"column",md:"row"}}>
-  <Box as="aside" w={{base:"full",md:"240px"}} flexShrink={0} borderRightWidth="1px" borderColor="border" p="4" position={{md:"sticky"}} top="0" h={{md:"100vh"}}>
-   <Flex align="center" gap="3" justify="space-between"><HStack><img src="/static/cink.svg" width="38" alt=""/><Heading size="lg">Cink</Heading></HStack><Button display={{md:"none"}} onClick={()=>setOpen(!open)} aria-expanded={open}>Menu</Button></Flex>
-   <Stack as="nav" aria-label="Workspace" mt="6" display={{base:open?"flex":"none",md:"flex"}} gap="1">
-    {pages.map(([id,label])=><Link key={id} href={enabledPages.includes(id)?"/ui/"+id:"/?ui=legacy#"+id} p="3" borderRadius="md" display="flex" gap="3" alignItems="center" bg={current===id?"bg.emphasized":"transparent"} fontWeight={current===id?"semibold":"normal"} aria-current={current===id?"page":undefined}>
-     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={icons[id]}/></svg>{label}</Link>)}
-   </Stack>
-   <Link href={"/?ui=legacy#"+current+(current==="settings"&&location.hash?"/"+(location.hash==="#security"?"profile":location.hash.slice(1)):"")} display="inline-block" mt="6" fontSize="sm">Open legacy version</Link>
-  </Box>
-  <Box as="main" flex="1" minW="0" p={{base:"4",md:"6",lg:"8"}}><Heading size="2xl" mb="6">{pages.find(p=>p[0]===current)?.[1]}</Heading><NotificationHistory/>{children}</Box>
- </Flex>
+function Icon({path,color}:{path:string;color?:string}) {
+ return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={color?{color}:undefined}><path d={path}/></svg>
 }
-function Card({children}:{children:ReactNode}) {return <Box borderWidth="1px" borderColor="border" borderRadius="xl" p="5" bg="bg.panel">{children}</Box>}
+export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;enabledPages?:string[]}) {
+ const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(()=>localStorage.getItem("nav-collapsed")==="true");
+ const [mobile,setMobile]=useState(()=>matchMedia("(max-width:870px)").matches);
+ const menuButton=useRef<HTMLButtonElement>(null), closeButton=useRef<HTMLButtonElement>(null);
+ const wasOpen=useRef(false);
+ const [clock,setClock]=useState(new Date()),[theme,setTheme]=useState(()=>localStorage.getItem("theme")||"dark");
+ const [clockConfig,setClockConfig]=useState({timezone:"UTC",clock_hours:"24",clock_date:"short"});
+ const [online,setOnline]=useState<boolean|null>(null);
+ const [version,setVersion]=useState("");
+ const [profile,setProfile]=useState<{avatar:{png?:string;seed?:string}|null;username?:string}>({avatar:null});
+ useEffect(()=>{
+  let live=true;
+  const load=()=>{
+   void Promise.all([request<{avatar?:{png?:string;seed?:string}|null;version?:string}>("settings"),request<{username?:string}>("auth/session")])
+    .then(([settings,session])=>{if(live){setProfile({avatar:settings.avatar||null,username:session.username});setVersion(settings.version||"")}}).catch(()=>{});
+  };
+  load();window.addEventListener("cink-profile-change",load);
+  return()=>{live=false;window.removeEventListener("cink-profile-change",load)};
+ },[]);
+
+ useEffect(()=>{
+  let live=true;
+  const check=()=>{void request("status").then(()=>{if(live)setOnline(true)}).catch(()=>{if(live)setOnline(false)})};
+  check();const timer=setInterval(check,8000);return()=>{live=false;clearInterval(timer)};
+ },[]);
+ useEffect(()=>{
+  const load=()=>{void request<typeof clockConfig>("settings").then(v=>{setClockConfig(v);Object.assign(displayClock,v)}).catch(()=>{})};
+  load();window.addEventListener("focus",load);window.addEventListener("cink-settings-change",load);
+  return()=>{window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
+ },[])
+ const [release,setRelease]=useState<{version:string;summary:string;changes:Record<string,string[]>}|null>(null);
+ const releaseShown=useRef(false);
+ useEffect(()=>{
+  let live=true,timer:ReturnType<typeof setInterval>|undefined;
+  void request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog").then(data=>{
+   const current=data.releases.find(r=>r.version===data.version);
+   if(!live||!data.unread||!current||releaseShown.current)return;
+   const show=()=>{if(!live||document.querySelector("dialog[open]"))return;releaseShown.current=true;setRelease(current);if(timer)clearInterval(timer)};
+   show();if(!releaseShown.current)timer=setInterval(show,500);
+  }).catch(()=>{});
+  return()=>{live=false;if(timer)clearInterval(timer)};
+ },[]);
+ function closeRelease(view=false){
+  if(!release)return;
+  const version=release.version;setRelease(null);
+  void request("changelog/seen","POST",{version}).catch(e=>notify(e.message,"error")).finally(()=>{
+   if(view)location.assign(enabledPages.includes("settings")?"/ui/settings#changelog":"/?ui=legacy#settings/changelog");
+  });
+ }
+ const current=location.pathname.split("/")[2]||"dashboard";
+ useEffect(()=>{const t=setInterval(()=>setClock(new Date()),1000);const sync=()=>setTheme(localStorage.getItem("theme")||"dark");window.addEventListener("cink-theme-change",sync);return()=>{clearInterval(t);window.removeEventListener("cink-theme-change",sync)}},[]);
+ useEffect(()=>{
+  const media=matchMedia("(max-width:870px)");
+  const resize=()=>{setMobile(media.matches);setOpen(false)};
+  media.addEventListener("change",resize);return()=>media.removeEventListener("change",resize);
+ },[]);
+ useEffect(()=>{
+  if(!open){if(wasOpen.current)menuButton.current?.focus();wasOpen.current=false;return}
+  wasOpen.current=true;
+  closeButton.current?.focus();
+  const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"){setOpen(false);menuButton.current?.focus()}};
+  window.addEventListener("keydown",escape);return()=>window.removeEventListener("keydown",escape);
+ },[open]);
+ function menu(){if(matchMedia("(max-width:870px)").matches)setOpen(true);else{localStorage.setItem("nav-collapsed",String(!collapsed));setCollapsed(!collapsed)}}
+ const title=pages.find(p=>p[0]===current)?.[1]||"Dashboard";
+ return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
+  <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
+   <nav aria-label="Workspace">{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];return <a key={id} href={enabledPages.includes(id)?"/ui/"+id:"/?ui=legacy#"+id} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}</nav>
+   <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig.timezone}</small>{version&&<small>Cink v{version}</small>}</footer>
+  </aside>
+  {open&&<div id="shade" onClick={()=>{setOpen(false);menuButton.current?.focus()}}/>}
+  {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
+  <ChartTooltips/><main inert={open&&mobile}><header className="workspace-header"><button ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
+   <h1>{title}</h1><time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatWorkspaceDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>
+   <NotificationHistory/>
+   <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
+   <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
+   <button id="logout-button" aria-label="Sign out" title="Sign out" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><Icon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></button>
+   {current==="sync"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
+   {current==="directories"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
+   {current==="sources"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}
+  </header><div id="view">{children}</div></main>
+ </div>
+}
+function Card({children,id}:{children:ReactNode;id?:string}) {return <article id={id}>{children}</article>}
 function useWorkspace() {
  const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState("")
  const refresh=()=>Promise.all([request<Job[]>("jobs"),request<Status>("status")]).then(([j,s])=>{setJobs(j);setStatus(s);setError("")}).catch(e=>setError(e.message))
  useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),5000);return()=>clearInterval(t)},[])
  async function action(job:Job,kind:string) {
-  if(["cancel","delete","reset"].includes(kind)||(kind==="run"||kind==="toggle"&&!job.enabled)&&job.delete_extras) {
-   if(!window.confirm(job.delete_extras&&(kind==="run"||kind==="toggle")?"Mirror may move destination-only files to trash. Continue?":kind+" "+job.name+"?"))return
+  if(job.delete_extras&&(kind==="run"||kind==="toggle"&&!job.enabled)){
+   if(!await confirmJob(kind==="run"?"Run mirror?":"Enable scheduled mirror?","Mirror moves destination-only files in "+String(job.dest_path||"/")+" to .cink-trash. Use Analyze to preview removals."))return false;
   }
+  if(kind==="reset"&&!await confirmJob("Reset state","Forget tracked file versions? Destination edits may no longer be recognized on the next sync."))return false;
+  if(kind==="delete"&&!await confirmJob("Delete sync job","Delete "+job.name+" and its saved sync state? Files will remain."))return false;
   try{
    if(kind==="toggle")await request("jobs/"+job.id,"PUT",{...job,enabled:!job.enabled})
    else if(kind==="delete")await request("jobs/"+job.id,"DELETE")
    else await request("jobs/"+job.id+"/"+(kind==="analyze"?"run?analyze=true":kind),"POST")
-   notify("Sync job action requested: "+kind+".");await refresh()
-  }catch(e){setError((e as Error).message);notify("Sync job action failed.","error")}
+   notify(({run:"Sync requested.",analyze:"Analysis requested.",cancel:"Stopping the run.",duplicate:"Sync job duplicated. Its schedule is paused.",reset:"Sync state reset.",toggle:job.enabled?"Automatic sync paused.":"Automatic sync enabled.",delete:"Sync job deleted."} as Record<string,string>)[kind]||"Sync job action requested.",kind==="cancel"?"warning":"success");await refresh();return true
+  }catch(e){setError((e as Error).message);notify("Sync job action failed.","error");return false}
  }
  return {jobs,status,error,action,refresh}
 }
-function Actions({job,active,action}:{job:Job;active:boolean;action:(j:Job,k:string)=>Promise<void>}) {
- return <Flex gap="2" wrap="wrap">{(active?[["cancel","Stop"]]:[["run","Sync now"],["analyze","Analyze"],...(job.cron||job.interval?[["toggle",job.enabled?"Pause schedule":"Enable schedule"]]:[])]).map(([k,label])=><Button key={k} size="sm" variant="outline" onClick={()=>void action(job,k)}>{label}</Button>)}</Flex>
-}
 export function Dashboard() {
  const {jobs,status,error,action}=useWorkspace()
+ const [progressView,setProgressView]=useState<{job:Job;progress?:Record<string,unknown>}|null>(null);
+ const openProgress=(job:Job)=>setProgressView({job,progress:status.progress[job.id]});
+ const [showManual,setShowManual]=useState(false)
+ const [clockConfig,setClockConfig]=useState({clock_hours:"24",clock_date:"short"})
+ useEffect(()=>{void request<{dashboard_show_manual?:boolean;clock_hours:string;clock_date:string}>("settings").then(v=>{setShowManual(!!v.dashboard_show_manual);setClockConfig(v)}).catch(()=>{})},[])
  const [period,setPeriod]=useState<"today"|"week">("today"),[data,setData]=useState<DashboardData|null>(null),[failure,setFailure]=useState("")
  useEffect(()=>{let live=true;const load=()=>request<DashboardData>("dashboard?period="+period).then(d=>{if(live){setData(d);setFailure("")}}).catch(e=>{if(live)setFailure(e.message)});void load();const t=setInterval(()=>void load(),10000);return()=>{live=false;clearInterval(t)}},[period])
- return <Stack gap="5">
+ return <div className="stack dashboard-cards">
   {(error||failure)&&<Text color="fg.error" role="alert">{error||failure}</Text>}
   <Flex justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
-  <HStack>{(["today","week"] as const).map(p=><Button key={p} size="sm" variant={period===p?"solid":"outline"} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</Button>)}</HStack></Flex>
-  <SimpleGrid columns={{base:2,lg:4}} gap="4">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n])=><Card key={label}><Text color="fg.muted">{label}</Text><Heading size="2xl">{n}</Heading></Card>)}</SimpleGrid>
+  <div className="tabs" aria-label="Dashboard period">{(["today","week"] as const).map(p=><button key={p} type="button" aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</button>)}</div></Flex>
+  <div className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{n}</strong></div></article>)}</div>
+
+  {!!status.active.length&&<article className="dashboard-active"><header><h2>In progress</h2></header>{jobs.filter(j=>status.active.includes(j.id)).sort((a,b)=>Number(status.progress[a.id]?.start||0)-Number(status.progress[b.id]?.start||0)).map((j,i)=>{
+   const p=status.progress[j.id],total=Number(p?.bytes_planned||0),done=Number(p?.bytes_done||0),percent=total?Math.min(100,100*done/total):0;
+   const elapsed=p?.start?Math.max(0,Date.now()/1000-Number(p.start)):p?.elapsed;
+   return <div className="line dashboard-active-row" key={j.id}><span className="tint" style={{color:"var(--purple)"}}><Icon path="M2 12h5l3-8 4 16 3-8h5"/></span>
+    <div className="grow"><b><span className="run-number">{i+1}</span> {j.name}</b><small>{String(p?.mode||"Sync")} · {String(p?.phase||"Starting")}</small>
+    <small>⏱ {duration(elapsed)} · ↓ {bytes(p?.speed==null?null:Number(p.speed))}/s</small>
+    <div className="dashboard-transfer"><small>{total?`${bytes(done)} / ${bytes(total)} · ${percent.toFixed(0)}%`:"Waiting for transfer plan"}</small><TransferBar value={percent} moving label="Download progress"/></div></div>
+    <button className="progress-button" onClick={()=>openProgress(j)}><Icon path={infoIcon}/>Progress</button></div>
+  })}</article>}
   <ResourceMetrics traffic={status.traffic}/>
-  <SimpleGrid columns={{base:1,lg:2}} gap="4">
+  <div className="grid">
    <DashboardCharts buckets={data?.buckets??[]} totals={data?.totals??{}} files={data?.files??0} skipped={data?.skipped??0} weekly={period==="week"}/>
-</SimpleGrid>
-  <Card><Heading size="md" mb="4">In progress</Heading>{jobs.filter(j=>status.active.includes(j.id)).map(j=><Box key={j.id} mb="3"><Text fontWeight="semibold">{j.name}</Text><Text color="fg.muted">{String(status.progress[j.id]?.phase??"Running")}</Text><Actions job={j} active action={action}/></Box>)}{!status.active.length&&<Text color="fg.muted">No active syncs.</Text>}</Card>
-  <Card><Heading size="md" mb="4">Recent activity</Heading>{data?.recent?.map(r=><Flex key={r.id} justify="space-between" py="2"><RunDetails id={r.id} label={jobs.find(j=>j.id===r.job_id)?.name??r.job_id}/><Badge>{r.status}</Badge></Flex>)}</Card>
-  <Card><Heading size="md" mb="4">Sync jobs</Heading>{jobs.map(j=><Box key={j.id} py="3"><Text fontWeight="semibold">{j.name}</Text><Actions job={j} active={status.active.includes(j.id)} action={action}/></Box>)}</Card>
- </Stack>
+</div>
+  <div className="grid">
+   <Card><header><h2>Recent activity</h2><HistoryButton/></header>
+   {data?.recent?.slice(0,5).map(r=><div className="line" key={r.id}><span className="tint" style={{color:r.status==="error"?"var(--red)":r.status==="interrupted"?"var(--blue)":r.status==="success"?"var(--mint)":r.status==="analyzed"?"var(--purple)":"var(--gold)"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow"><b>{jobs.find(j=>j.id===r.job_id)?.name??r.job_id}</b><small>{stampRun(r.start,status.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}
+   {!data?.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
+   <Card><header><h2>{showManual?"Sync Jobs":"Schedules"}</h2><a className="link" href="/ui/sync">View jobs</a></header>
+   {jobs.filter(j=>showManual||j.enabled&&Boolean(j.cron||j.interval)).slice(0,5).map(j=><div className="line dashboard-job" key={j.id}>
+    <span className="tint" style={{color:"var(--blue)"}}><Icon path={j.cron||j.interval?"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2":icons.sync}/></span>
+    <div className="grow"><b>{j.name}</b><small>{scheduleLabel(j)}</small></div>
+    <div className="dashboard-job-actions">
+    {(status.active.includes(j.id)?[["Progress","progress",infoIcon],["Stop sync","cancel","M6 6h12v12H6z"]]:[["Run sync","run","M7 4l14 8-14 8z"],["Run analysis","analyze","M4 19h16M6 15V9m6 6V4m6 11V7"]]).map(([label,kind,path])=><button key={kind} className="icon-action" data-action={kind} aria-label={label} title={label} onClick={()=>kind==="progress"?openProgress(j):void action(j,kind)}><Icon path={path}/></button>)}
+    <JobDetails job={j}/></div>
+   </div>)}
+   {!jobs.some(j=>showManual||j.enabled&&Boolean(j.cron||j.interval))&&<div className="empty"><b>No active schedules</b><p>Enabled schedules appear here.</p></div>}</Card></div>
+ {progressView&&<ProgressDetails job={progressView.job} progress={progressView.progress} autoOpen onClose={()=>setProgressView(null)}/>}
+ </div>
 }
 export function SyncPage() {
  const {jobs,status,error,action,refresh}=useWorkspace()
+ const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
+ useEffect(()=>{void Promise.all([request<Directory[]>("directories"),request<Mount[]>("mounts"),request<Connection[]>("connections")]).then(([directories,mounts,sources])=>setLocations({directories,mounts,sources})).catch(()=>{})},[jobs.length]);
  const [editor,setEditor]=useState<Job|null|undefined>(undefined)
- return <Stack gap="4">{error&&<Text role="alert" color="fg.error">{error}</Text>}
- <Button alignSelf="start" onClick={()=>setEditor(null)}>New sync job</Button>
- {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} onClose={()=>setEditor(undefined)} onSaved={()=>void refresh()}/>}
- {jobs.map(j=><Card key={j.id}><Flex justify="space-between" align="center" mb="3"><Heading size="lg">{j.name}</Heading><Badge>{status.active.includes(j.id)?"In progress":"Idle"}</Badge></Flex>
- <Text mb="3">{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"}{j.next_run?" · Next "+j.next_run:""}</Text>
- <Actions job={j} active={status.active.includes(j.id)} action={action}/>
- <Button mt="2" size="sm" variant="outline" disabled={status.active.includes(j.id)} onClick={()=>setEditor(j)}>Edit</Button>
- <Flex gap="2" mt="3" wrap="wrap">{[["duplicate","Duplicate"],["reset","Reset state"],["delete","Delete"]].map(([k,l])=><Button key={k} size="sm" variant="ghost" onClick={()=>void action(j,k)}>{l}</Button>)}</Flex></Card>)}
- {!jobs.length&&<Text color="fg.muted">No sync jobs yet.</Text>}</Stack>
+ const [detail,setDetail]=useState(()=>new URLSearchParams(location.search).get("job"))
+ function closeDetail(){setDetail(null);if(location.search){history.replaceState(null,"",location.pathname)}}
+ useEffect(()=>listenPageAction("cink-new-sync",()=>setEditor(null)),[])
+ return <div className="stack">{error&&<Text role="alert" color="fg.error">{error}</Text>}
+
+ {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} timezone={displayClock.timezone} onClose={()=>setEditor(undefined)} onSaved={()=>void refresh()}/>}
+ {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
+ <article><header><Heading size="lg">Sync jobs</Heading><HistoryButton/></header>
+ {jobs.length?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
+ {jobs.map(j=><div key={j.id} className="jobs-row"><div className="job-overview"><b>{j.name}</b><small>{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"} · {status.active.includes(j.id)?"In progress":"Idle"}</small>
+ <div className="job-schedule"><Icon path={clockIcon}/><span>{j.cron||j.interval?scheduleLabel(j):"Manual run"}</span></div>
+ {j.next_run&&<small>Next · {stampRun(j.next_run,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small>}</div>
+ <div className="job-path folder-pair"><JobFolder job={j} side="source" locations={locations}/><span className="folder-direction" role="img" aria-label={j.sync_mode==="two_way"?"Both directions":"To"}><Icon path={j.sync_mode==="two_way"?modeIcon:"M5 12h14m-6-6 6 6-6 6"}/></span><JobFolder job={j} side="dest" locations={locations}/></div>
+ <div className="job-actions grouped-actions"><JobActionGroup job={j} active={status.active.includes(j.id)} action={action} progress={status.progress[j.id]} onEdit={()=>setEditor(j)} onDetails={()=>setDetail(j.id)}/></div></div>)}</div>:<div className="empty"><b>No sync jobs yet</b><p>Choose New sync job to connect two directories.</p></div>}</article></div>
 }
 
 
@@ -96,30 +228,295 @@ function bytes(n:number|null|undefined) {
  return n.toFixed(i?1:0)+" "+units[i]
 }
 function ResourceMetrics({traffic}:{traffic:number[]}) {
- const [metrics,setMetrics]=useState<Record<string,number|null>|null>(null)
- const [error,setError]=useState("")
- useEffect(()=>{let live=true;const load=()=>request<Record<string,number|null>>("settings/resources").then(m=>{if(live){setMetrics(m);setError("")}}).catch(e=>{if(live)setError(e.message)});void load();const timer=setInterval(()=>void load(),5000);return()=>{live=false;clearInterval(timer)}},[])
  const rates=traffic.map((_,i)=>traffic.slice(Math.max(0,i-4),i+1).reduce((a,b)=>a+b,0)/Math.min(5,i+1))
  const max=Math.max(1,...rates)
- const points=rates.map((v,i)=>[100*i/Math.max(1,rates.length-1),95-85*v/max].join(",")).join(" ")
- return <Stack gap="4"><Card><Flex justify="space-between" align="center"><Box><Heading size="md">Transfer speed</Heading><Text color="fg.muted">Sync payloads · 5-second average</Text></Box><Text>{bytes(rates[rates.length-1]??0)}/s</Text></Flex>
- <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:100}}><path d="M0 10H100 M0 52H100 M0 95H100" stroke="currentColor" opacity=".15" fill="none"/><polyline points={points} stroke="#38b2ac" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none"/></svg></Card>
- <Card><Heading size="md" mb="3">Resources</Heading>{error&&<Text role="alert">{error}</Text>}
- <SimpleGrid columns={{base:2,lg:4}} gap="3">{[["CPU",metrics?.cpu_percent==null?"Unavailable":metrics.cpu_percent.toFixed(1)+"%"],["Memory",bytes(metrics?.memory_bytes)],["Receive",bytes(metrics?.network_received_per_second)+"/s"],["Send",bytes(metrics?.network_sent_per_second)+"/s"]].map(([label,value])=><Box key={label}><Text color="fg.muted">{label}</Text><Text fontWeight="semibold">{value}</Text></Box>)}</SimpleGrid></Card></Stack>
+ const path=smoothPath(rates.map((v,i)=>[100*i/Math.max(1,rates.length-1),95-85*v/max]))
+ const unit=max>=1048576?1048576:1024,unitLabel=unit===1024?"KiB/s":"MiB/s";
+ return <Stack gap="4"><Card id="network-chart"><Flex justify="space-between" align="center"><Box><Heading size="md">Transfer speed</Heading><Text color="fg.muted">All active sync payloads · 5-second average</Text></Box><Text fontWeight="bold">{((rates[rates.length-1]||0)/unit).toFixed(2)} {unitLabel}</Text></Flex>
+ <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={path+" L100 95 L0 95 Z"} fill="url(#react-network-fill)"/><path d={path} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={new Date(Date.now()-(rates.length-1-i)*1000).toLocaleTimeString()+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
+</Stack>
 }
 
 
-function RunDetails({id,label}:{id:string;label:string}) {
- const dialog=useRef<HTMLDialogElement>(null)
- const [run,setRun]=useState<Record<string,unknown>|null>(null)
- const [error,setError]=useState("")
+export function RunDetails({id,label,onOpen,onClose}:{id:string;label:string;onOpen?:()=>void;onClose?:()=>void}) {
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [run,setRun]=useState<Record<string,unknown>|null>(null);
+ const [jobName,setJobName]=useState("Run details");
+ const [error,setError]=useState("");
  async function open(){
-  setRun(null);setError("");dialog.current?.showModal()
-  try{setRun(await request<Record<string,unknown>>("runs/"+encodeURIComponent(id)))}catch(e){setError((e as Error).message)}
+  setRun(null);setError("");onOpen?.();dialog.current?.showModal();
+  try{const r=await request<Record<string,unknown>>("runs/"+encodeURIComponent(id));setRun(r);const jobs=await request<Job[]>("jobs");setJobName(jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job")}catch(e){setError((e as Error).message)}
  }
- return <><Button variant="ghost" size="sm" onClick={()=>void open()}>{label}</Button>
- <dialog ref={dialog} style={{maxWidth:"min(90vw, 650px)",padding:24,borderRadius:12}}>
- <Heading size="lg" mb="3">Run details</Heading>{error?<Text role="alert">{error}</Text>:run?<Stack gap="2">{["status","start","end","summary"].map(k=><Box key={k}><Text fontWeight="semibold">{k}</Text><Text whiteSpace="pre-wrap" overflowWrap="anywhere">{typeof run[k]==="object"?JSON.stringify(run[k],null,2):String(run[k]??"Unavailable")}</Text></Box>)}</Stack>:<Text>Loading…</Text>}
- <Button mt="4" onClick={()=>dialog.current?.close()}>Close</Button></dialog></>
+ let summary:Record<string,unknown>={};
+ try{if(run?.summary)summary=typeof run.summary==="string"?JSON.parse(run.summary):run.summary as Record<string,unknown>}catch{/* unavailable summary */}
+ const progress=summary.progress as Record<string,unknown>|undefined;
+ return <><button className="link run-status-link" data-status={label} onClick={()=>void open()}>{label}</button>
+ {createPortal(<dialog className="dashboard-dialog" ref={dialog} onClose={onClose}>
+ <header><h2>{jobName}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <div className="dashboard-dialog-body">{error?<p role="alert">{error}</p>:run?<>
+ <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)} · {displayClock.timezone}</p>
+ <RunMetrics progress={progress} summary={summary} run={run}/>
+ <h2>Run log</h2><pre>{String(run.logs||"No log entries")}</pre></>:<p>Loading…</p>}</div>
+ </dialog>,document.body)}</>
+}
+export function RunMetrics({progress,summary={},run={},live=false}:{progress?:Record<string,unknown>;summary?:Record<string,unknown>;run?:Record<string,unknown>;live?:boolean}){
+ const currents=Array.isArray(progress?.currents)&&progress.currents.length?progress.currents:progress?.current?[progress.current]:[];
+ const percent=Number(progress?.files)?100*Number(progress?.completed||0)/Number(progress?.files):0;
+ const dataPercent=Number(progress?.bytes_planned)?100*Number(progress?.bytes_done||0)/Number(progress?.bytes_planned):0;
+ const analysis=progress?.mode==="analysis";
+ if(!progress)return <><div className="box">Transferred or planned {String(summary.downloaded||0)} · Skipped {String(summary.skipped||0)} · Conflicts {String(summary.conflicts||0)} · Errors {String(summary.errors||0)}</div><p>Detailed measurements were unavailable for this run.</p></>;
+ return <>
+ <div className="box run-metrics">
+ <div className="run-timing"><div><small>Started</small><b>{stampRun(Number(progress.start||run.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</b></div>
+ <div><small>Time zone</small><b>{displayClock.timezone}</b></div><div><small>Elapsed time</small><b>{duration(progress.elapsed)}</b></div></div>
+ <div className="speed-stats"><div><small>Current speed · 5s</small><strong>{bytes(Number(progress.speed??0))}/s</strong></div>
+ <div><small>{progress.transfer_seconds==null||(progress.transfer_seconds===0&&Number(progress.bytes_done)>0)?"Overall average speed":"Average transfer speed"}</small><strong>{bytes(Number(progress.transfer_seconds===0&&Number(progress.bytes_done)>0?progress.overall_speed:progress.average_speed??0))}/s</strong></div></div>
+ {Array.isArray(progress.samples)&&<RunSpeedGraph samples={progress.samples}/>}
+ </div>
+ <div className="box run-metrics"><h3>Full sync progress</h3><div className="progress-label"><span>Files processed</span><b>{String(progress.completed??0)} / {String(progress.files??0)}</b></div><TransferBar value={percent} moving={live&&!analysis} label="Files processed"/>
+ <div className="progress-label"><span>Data transferred</span><b>{bytes(Number(progress.bytes_done??0))} / {progress.bytes_planned==null?"Calculating":bytes(Number(progress.bytes_planned))}</b></div><TransferBar value={dataPercent} moving={live&&!analysis} label="Data transferred"/>
+ <small>📂 {String(progress.folders??0)} folders discovered · {String(progress.phase??"Scanning")}{progress.queue_position?" · Queue position "+String(progress.queue_position):""}</small>
+ {!!progress.verification_total&&<><div className="progress-label"><span>Verification reads</span><b>{bytes(Number(progress.verification_bytes||0))} / {bytes(Number(progress.verification_total))}</b></div><TransferBar value={100*Number(progress.verification_bytes||0)/Number(progress.verification_total)} moving={live} label="Verification reads"/></>}
+ <small>{bytes(progress.bytes_total==null?null:Number(progress.bytes_total))} discovered in source. Planned transfer size grows during scanning.{progress.unknown_sizes?" Some file sizes are unknown.":""}</small></div>
+ {Array.isArray((progress.storage as {volumes?:unknown[]}|undefined)?.volumes)&&(progress.storage as {volumes:unknown[]}).volumes.length>0&&<div className="box"><h3>Destination space check</h3><StorageDetails storage={progress.storage}/></div>}
+ {!!currents.length&&<div className="box"><h3>Active files · {currents.length}</h3>{currents.map((c,i)=>{
+  const item=c as Record<string,unknown>,reading=item.status==="Verifying"||item.status==="Preparing",done=Number(reading?item.verify_done||0:item.done||0),total=reading?item.verify_total:item.size;
+  return <div className="active-transfer" key={i}><p className="job-path">{String(item.path||"")}</p><small>{item.status==="Verifying"?"Verifying":item.status==="Preparing"?"Preparing source":"Copying"}</small>
+  {!!total&&<TransferBar value={100*done/Number(total)} moving={live} label={reading?"File verification":"File copy"}/>}<small>{bytes(done)} / {total==null?"Unknown":bytes(Number(total))}</small></div>
+ })}</div>}
+ <div className="box"><h3>Sync summary</h3><div className="sync-summary-grid">
+ {summaryTiles(run,summary,progress).map(({label,value,kind,icon})=><div key={kind}><span className={"run-status "+kind}><Icon path={icon}/></span><span><small>{label}</small><b>{value==null?"—":String(value)}</b></span></div>)}
+ </div></div>
+ <div className="box"><h3>Scanned files and folders</h3><small>Latest 100 entries</small><ScannedItems items={progress?.items} cancelled={!live&&run.status==="cancelled"}/></div>
+ </>;
+}
+function TransferBar({value,moving,label}:{value:number;moving:boolean;label:string}){
+ const percent=Math.max(0,Math.min(100,Number.isFinite(value)?value:0));
+ return <div className={"transfer-bar"+(moving?" moving":"")} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{width:percent+"%"}}/></div>;
+}
+function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress?:Record<string,unknown>;autoOpen?:boolean;onClose?:()=>void}) {
+ const dialog=useRef<HTMLDialogElement>(null);
+ const runId=useRef<unknown>(progress?.run_id);
+ const [open,setOpen]=useState(false),[current,setCurrent]=useState(progress),[finished,setFinished]=useState<Record<string,unknown>|null>(null);
+ useEffect(()=>{if(autoOpen){dialog.current?.showModal();setOpen(true)}},[autoOpen]);
+ useEffect(()=>{
+  if(!open||finished)return;
+  let live=true,pending=false;
+  async function poll(){
+   if(pending)return;pending=true;
+   try{
+    const status=await request<Status>("status");
+    if(!live)return;
+    const p=status.progress?.[job.id];
+    if(p&&(!runId.current||p.run_id===runId.current)){
+     runId.current=p.run_id;setCurrent(p);
+    }else if(runId.current){
+     const result=await request<Record<string,unknown>>("runs/"+encodeURIComponent(String(runId.current)));
+     if(live)setFinished(result);
+    }
+   }catch{/* History may be committed after the active status disappears. Retry. */}
+   finally{pending=false}
+  }
+  void poll();const timer=setInterval(()=>void poll(),2000);
+  return()=>{live=false;clearInterval(timer)};
+ },[open,finished,job.id]);
+ let summary:Record<string,unknown>={};
+ try{if(finished?.summary)summary=typeof finished.summary==="string"?JSON.parse(finished.summary):finished.summary as Record<string,unknown>}catch{/* unavailable summary */}
+ function show(){
+  runId.current=progress?.run_id;setCurrent(progress);setFinished(null);dialog.current?.showModal();setOpen(true);
+ }
+ return <>{!autoOpen&&<Button size="sm" variant="outline" onClick={show}>Progress</Button>}
+ {createPortal(<dialog ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
+ <header><h2>{job.name}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <div className="dashboard-dialog-body progress-content">
+ {finished?<><p>{runLabel(String(finished.status))} · {stampRun(Number(finished.end||finished.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)} · {displayClock.timezone}</p>
+ <RunMetrics progress={summary.progress as Record<string,unknown>|undefined} summary={summary} run={finished}/>
+ <h2>Run log</h2><pre>{String(finished.logs||"No log entries")}</pre></>:
+ current?<RunMetrics progress={current} live/>:<p>Waiting for sync progress…</p>}
+ </div></dialog>,document.body)}</>
 }
 
+
+function HistoryButton(){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [runs,setRuns]=useState<Run[]>([]),[error,setError]=useState("");
+ const [jobs,setJobs]=useState<Job[]>([]);
+ async function open(){dialog.current?.showModal();try{const [r,j]=await Promise.all([request<Run[]>("runs"),request<Job[]>("jobs")]);setRuns(r);setJobs(j)}catch(e){setError((e as Error).message)}}
+ return <><button className="link history-link" onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/>History</button>
+ <dialog ref={dialog} className="dashboard-dialog"><header><h2>Run history · {displayClock.timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
+ {!runs.length&&<p>No recent activity</p>}</div></dialog></>
+}
+function runLabel(status:string){return ({success:"Succeeded",error:"Failed",cancelled:"Cancelled",analyzed:"Analyzed",interrupted:"Interrupted",running:"In progress"} as Record<string,string>)[status]??status}
+function JobDetails({job}:{job:Job}){
+ return <button className="icon-action" aria-label="Details" title="Details" onClick={()=>location.assign("/ui/sync?job="+encodeURIComponent(job.id))}><Icon path={infoIcon}/></button>
+}
+
+const clockIcon="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2";
+const infoIcon="M12 11v6m0-10v1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0";
+const actionIcons:Record<string,string>={
+ run:"M7 4l14 8-14 8z",analyze:"M4 19h16M6 15V9m6 6V4m6 11V7",
+ cancel:"M6 6h12v12H6z",progress:infoIcon,toggle:"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6",
+ edit:"M4 20l4-1L20 7l-3-3L5 16z",duplicate:"M8 8h12v12H8zM4 16V4h12",
+ reset:"M4 11a8 8 0 1 1 2 7M4 4v7h7",delete:"M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13",details:infoIcon
+};
+const scheduleIcon=(enabled:boolean)=>enabled?"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6":"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4";
+const folderIcon="M3 6h7l2 3h9v11H3z";
+const sourceIcon="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8H6";
+const protocolIcons:Record<string,string>={
+ sftp:"M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5",
+ ftp:"M3 7h18M3 17h18M6 4L3 7l3 3m12 4 3 3-3 3",
+ ftps:"M4 7h11m-8-3L4 7l3 3m5 5h8v6h-8zM14 15v-3a2 2 0 0 1 4 0v3",
+ webdav:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z",
+ smb:"M3 4h18v13H3zM8 21h8m-4-4v4"
+};
+const modeIcon="M4 7h13l-3-3m3 3-3 3M20 17H7l3 3m-3-3 3-3";
+const statusIcons:Record<string,[string,string]>={
+ success:["mint","M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6"],
+ error:["red","M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3v.1"],
+ interrupted:["blue","M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3v.1"],
+ cancelled:["gold",clockIcon],analyzed:["purple","M2 12h5l3-8 4 16 3-8h5"]
+};
+type Locations={directories:Directory[];mounts:Mount[];sources:Connection[]};
+function jobLocation(job:Job,side:"source"|"dest",locations:Locations){
+ const directory=locations.directories.find(d=>d.id===job[side+"_directory"]);
+ const remote=locations.sources.find(s=>s.id===job[side+"_connection"]);
+ const mount=locations.mounts.find(m=>m.id===job[side+"_mount"]);
+ const relative=String(job[side+"_path"]||"").replace(/^\/+|\/+$/g,"");
+ const root=mount?.path||String(job[side+"_mount"]||"");
+ const path=remote?remote.protocol+"://"+String((remote as Connection & {host?:string;port?:number;path?:string}).host||remote.name)+((remote as Connection & {port?:number}).port?":"+ (remote as Connection & {port?:number}).port:"")+"/"+[String((remote as Connection & {path?:string}).path||"").replace(/^\/+|\/+$/g,""),relative].filter(Boolean).join("/"):root.replace(/[\\/]+$/,"")+(relative?"/"+relative:"")||"/";
+ return {name:directory?.name||remote?.name||String(job[side+"_mount"]||"Folder"),path,relative:String(job[side+"_path"]||"/"),provider:job[side+"_connection"]?(remote?.protocol||"Remote").toUpperCase():"Local",remote:!!job[side+"_connection"],icon:remote?protocolIcons[remote.protocol]||sourceIcon:folderIcon};
+}
+type JobAction=(j:Job,k:string)=>Promise<boolean>;
+function JobFolder({job,side,locations}:{job:Job;side:"source"|"dest";locations:Locations}){
+ const source=side==="source", two=job.sync_mode==="two_way";
+ const {path,relative,name,provider,icon}=jobLocation(job,side,locations);
+ return <div className="job-folder" title={path}><span className="job-folder-icon"><Icon path={icon}/></span><div><small>{two?(source?"Left":"Right"):(source?"Source":"Destination")} · {provider}</small><b>{name}</b><span className="job-folder-path">{relative}</span></div></div>;
+}
+function JobActionGroup({job,active,action,progress,onEdit,onDetails}:{job:Job;active:boolean;action:JobAction;progress?:Record<string,unknown>;onEdit:()=>void;onDetails:()=>void}){
+ const sync=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[])];
+ const manage=active?[["Details","details"]]:[["Edit","edit"],["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"],["Details","details"]];
+ const [showProgress,setShowProgress]=useState(false);
+ return <>{[[ "Sync",sync],["Manage",manage]].map(([label,items])=><div className="action-group" key={label as string}><small>{label as string}</small><div>{(items as string[][]).map(([text,key])=><button key={key} className={"icon-action"+(key==="delete"?" bad":"")} data-action={key} aria-label={text} title={text} onClick={()=>{
+  if(key==="edit")onEdit();else if(key==="details")onDetails();else if(key==="progress")setShowProgress(true);else void action(job,key);
+ }}><Icon path={key==="toggle"?scheduleIcon(!!job.enabled):actionIcons[key]}/></button>)}</div></div>)}
+ {showProgress&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setShowProgress(false)}/>}</>
+}
+function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{job:Job;locations:Locations;active:boolean;progress?:Record<string,unknown>;action:JobAction;onClose:()=>void;onEdit:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [runs,setRuns]=useState<Run[]>([]),[failed,setFailed]=useState<Array<{path:string;reason:string}>|null>(null),[error,setError]=useState("");
+ useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close()},[]);
+ useEffect(()=>{void request<Run[]>("runs?job_id="+encodeURIComponent(job.id)).then(setRuns).catch(e=>setError(e.message))},[job.id]);
+ async function failedFiles(){try{setFailed(await request("jobs/"+job.id+"/failed-files"))}catch(e){setError((e as Error).message)}}
+ async function retry(path:string){try{await request("jobs/"+job.id+"/retry-file","POST",{path});setFailed(null);notify("File retry requested.")}catch(e){setError((e as Error).message)}}
+ const mode=job.sync_mode==="two_way"?"Two-way":job.delete_extras?"Mirror":"One-way";
+ const actions=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],["Edit","edit"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[]),["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"]];
+ const [progressOpen,setProgressOpen]=useState(false);
+ const source=jobLocation(job,"source",locations),dest=jobLocation(job,"dest",locations);
+ return createPortal(<dialog ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
+ <div className="dashboard-dialog-body"><div className="job-detail-info">
+ {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
+ ["Schedule",schedule(job),displayClock.timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],
+ [job.sync_mode==="two_way"?"Right folder":"Destination",dest.name,dest.path,"gold"],
+ [job.sync_mode==="two_way"?"Left folder":"Source",source.name,source.path,source.remote?"mint":"blue"]].map(([label,value,desc,color],i)=><div key={label} className="detail-info-card"><span className="detail-icon" style={{"--detail-color":"var(--"+color+")"} as React.CSSProperties}><Icon path={[modeIcon,clockIcon,dest.icon,source.icon][i]}/></span><div><small>{label}</small><b>{value}</b><small>{desc}</small></div></div>)}
+ </div><h2>Actions</h2><div className="detail-actions">{actions.map(([label,key])=><button key={key} data-action={key} className={key==="delete"?"bad":""} onClick={()=>{if(key==="edit")onEdit();else if(key==="progress")setProgressOpen(true);else void action(job,key).then(ok=>{if(ok)onClose()})}}><Icon color={key==="edit"?"var(--cink-accent)":undefined} path={key==="toggle"?(job.enabled?"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6": "M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4"):actionIcons[key]}/>{label}</button>)}
+ <button onClick={()=>void failedFiles()}><Icon path={statusIcons.error[1]}/>Failed files</button></div>
+ {progressOpen&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setProgressOpen(false)}/>}
+ {failed&&<Modal title="Failed files" onClose={()=>setFailed(null)}><div className="notice-list">{failed.length?failed.map(f=><article key={f.path} className="notice-entry error"><b>{f.path}</b><small>{f.reason}</small><button onClick={()=>void retry(f.path)}>Retry file</button></article>):<p>No failed files recorded.</p>}</div></Modal>}
+ {error&&<p role="alert">{error}</p>}<h2>Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
+ </div></dialog>,document.body);
+}
+
+function scheduleLabel(j:Job){
+ return schedule(j)+((j.cron||j.interval)&&!j.enabled?" · Paused":"");
+}
+
+function formatDate(value:Date,zone:string,hours:string,date:string){
+ const hourCycle=hours==="12"?"h12":"h23";
+ try{
+ if(["iso","dmy","mdy","dmy-dash","day-month","month-day"].includes(date)){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(value).map(x=>[x.type,x.value]));
+  const month=new Intl.DateTimeFormat("en",{timeZone:zone,month:"short"}).format(value);
+  const day:Record<string,string>={iso:parts.year+"-"+parts.month+"-"+parts.day,dmy:parts.day+"/"+parts.month+"/"+parts.year,mdy:parts.month+"/"+parts.day+"/"+parts.year,"dmy-dash":parts.day+"-"+parts.month+"-"+parts.year,"day-month":parts.day+" "+month+" "+parts.year,"month-day":month+" "+parts.day+", "+parts.year};
+  return day[date]+" "+new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle}).format(value);
+ }
+ return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:date==="long"?"long":"short",day:"numeric",month:date==="long"?"long":"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle}).format(value);
+ }catch{return value.toISOString()}
+}
+
+
+
+export function stampRun(value:number|string,zone:string,hours:string,date:string){
+ const n=Number(value);
+ return Number.isFinite(n)&&n>0?formatDate(new Date(n*1000),zone,hours,date):"Unavailable";
+}
+
+
+
+function duration(value:unknown){
+ if(value==null||!Number.isFinite(Number(value)))return "Unavailable";
+ const n=Math.max(0,Math.floor(Number(value)));
+ return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,"0")).join(":");
+}
+function StorageDetails({storage}:{storage:unknown}){
+ const data=storage as {volumes?:Array<Record<string,unknown>>}|null;
+ if(!Array.isArray(data?.volumes)||!data.volumes.length)return <p>Destination space measurements unavailable.</p>;
+ return <>{data.volumes.map((v,i)=><div key={i} className="react-storage-volume"><b>{String(v.path??"Destination")}</b>
+ <p>Estimated writes · {bytes(v.required_bytes==null?null:Number(v.required_bytes))}</p>
+ <p>Free · {bytes(v.available_bytes==null?null:Number(v.available_bytes))} · Reserve · {bytes(v.reserve_bytes==null?null:Number(v.reserve_bytes))}</p>
+ <small>{v.sufficient===false?"Insufficient space":v.sufficient==null?"Some sizes unknown. Checked during transfer.":"Space available at preflight."}</small></div>)}</>
+}
+function ScannedItems({items,cancelled=false}:{items:unknown;cancelled?:boolean}){
+ if(!Array.isArray(items))return <p>Detailed measurements unavailable.</p>;
+ const groups=[["Scanned files and folders",false],["Skipped files and folders",true]] as const;
+ return <>{groups.map(([label,skipped])=>{
+  const entries=groupScanEntries(finalScanEntries(items as Array<Record<string,unknown>>,cancelled),skipped);
+  return <details key={label} open={!skipped}><summary>{label} · {entries.length}</summary>
+  <div className="run-items">{entries.length?entries.map((v,i)=><div key={i} className="run-item"><span className={"run-status "+(v.directory?"entry-folder":"entry-file")}><Icon path={v.directory?"M3 6h7l2 3h9v11H3z":"M6 3h8l4 4v14H6zM14 3v5h4"}/></span>
+  <div><span className="job-path">{String(v.path??"Unknown path")}</span><small>{v.directory?"Folder":"File"} · {bytes(v.size==null?null:Number(v.size))} · <span className={entryStatus(v.status).className}>{String(v.status??"Scanned")}</span></small></div></div>):<small>No entries in this group yet.</small>}</div></details>
+ })}</>
+}
+
+
+
+function summaryTiles(run:Record<string,unknown>,summary:Record<string,unknown>,progress:Record<string,unknown>|undefined){
+ const p=progress??{},planned=p.planned_files;
+ const success="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6";
+ const arrow="M5 12h14m-6-6 6 6-6 6";
+ const skipped="M4 5l12 7-12 7zM19 5v14";
+ const error="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3v.1";
+ const pending=planned==null?null:Math.max(0,Number(planned)-(Number(p.transferred_files)||0)-(Number(p.failed_files)||0)-(Number(p.analyzed_files)||0)-(Number(p.rechecked_skips)||0));
+ const analyzing=p.mode==="analysis"||run.status==="analyzed";
+ return [
+  ...(analyzing?[{label:"Planned",value:planned??summary.downloaded,kind:"transferring",icon:arrow}]:[
+   {label:"Transferred",value:p.transferred_files??summary.downloaded,kind:"transferred",icon:success},
+   {label:"Awaiting transfer",value:pending,kind:"transferring",icon:arrow}]),
+  {label:"Skipped",value:p.skipped_files??summary.skipped,kind:"skipped",icon:skipped},
+  {label:"Errors",value:p.failed_files??summary.errors,kind:"failed",icon:error}
+ ];
+}
+
+
+function RunSpeedGraph({samples}:{samples:unknown[]}){
+ const rates=samples.map((_,i)=>samples.slice(Math.max(0,i-4),i+1).reduce<number>((sum,v)=>sum+(Number(v)||0),0)/5);
+ const max=Math.max(1,...rates);
+ const points=rates.map((v,i)=>[i*100/Math.max(1,rates.length-1),92-v/max*80]);
+ const path=smoothPath(points);
+ const [tip,setTip]=useState<{index:number;x:number;y:number}|null>(null);
+ const index=useRef(rates.length-1);
+ function show(i:number,rect:DOMRect){
+  if(!rates.length)return;
+  const n=Math.max(0,Math.min(rates.length-1,i));index.current=n;
+  setTip({index:n,x:Math.max(8,Math.min(innerWidth-235,rect.left+(n+.5)*rect.width/rates.length+14)),y:Math.max(8,Math.min(innerHeight-80,rect.top+rect.height/2+14))});
+ }
+ return <div className="run-graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{width:"100%",height:120,display:"block"}} role="img" tabIndex={0}
+ aria-label="Transfer speed over the last 60 seconds. Use arrow keys to inspect values."
+ onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();show(Math.floor((e.clientX-r.left)/r.width*rates.length),r)}}
+ onPointerLeave={()=>setTip(null)} onFocus={e=>show(rates.length-1,e.currentTarget.getBoundingClientRect())} onBlur={()=>setTip(null)}
+ onKeyDown={e=>{if(e.key==="Escape"){setTip(null);return}if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();show(index.current+(e.key==="ArrowLeft"?-1:1),e.currentTarget.getBoundingClientRect())}}}>
+ <path d="M0 12H100 M0 52H100 M0 92H100" stroke="var(--edge)" strokeWidth=".6" vectorEffect="non-scaling-stroke" fill="none"/>
+ {path&&<><path d={path+" L100 92 L0 92 Z"} fill="var(--mint)" opacity=".15"/><path d={path} stroke="var(--mint)" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none"/></>}
+ </svg>
+ {tip&&<div className="run-speed-tooltip" role="tooltip" style={{left:tip.x,top:tip.y}}>{rates.length-1-tip.index===0?"Latest":(rates.length-1-tip.index)+"s ago"}<br/>Transfer speed · {bytes(rates[tip.index])}/s</div>}
+ <div className="row run-graph-footer"><small>60 seconds ago</small><small>Peak {bytes(max===1?0:max)}/s</small><small>Now</small></div></div>
+}

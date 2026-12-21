@@ -1,6 +1,6 @@
 // Isolated Windows Edge smoke test. Requires a local frontend production build.
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
@@ -45,7 +45,7 @@ try {
     const id=++sequence;
     const result=new Promise(r=>pending.set(id,r));
     ws.send(JSON.stringify({id,method,params}));
-    const reply=await Promise.race([result,sleep(7000).then(()=>{throw Error("Browser command timed out");})]);
+    const reply=await Promise.race([result,sleep(method==="Page.captureScreenshot"?20000:7000).then(()=>{pending.delete(id);throw Error("Browser command timed out: "+method);})]);
     if(reply.error)throw Error(reply.error.message);
     return reply.result;
   }
@@ -65,7 +65,43 @@ try {
   catch(e){console.error("Browser state:",await evaluate("location.href+' '+document.body.innerText.slice(0,1000)"));throw e;}
   await fill({username:"admin",password:"admin"});
   await wait(()=>evaluate("!!document.querySelector('input[name=current_password]')"));
+  assert.equal(await evaluate("document.querySelector('[name=current_password]').value"),"admin");
+  assert.equal(await evaluate("document.querySelector('[name=password]').value"),"");
+  assert.equal(await evaluate("document.querySelector('[name=confirm]').value"),"");
+  assert.equal(await evaluate("document.querySelectorAll('button[aria-label^=Show]').length"),3);
+  assert.equal(await evaluate("!!(document.querySelector('[name=confirm]').compareDocumentPosition(document.querySelector('.password-strength')) & Node.DOCUMENT_POSITION_FOLLOWING)"),true);
   await fill({current_password:"admin",password:"isolated-test-password",confirm:"isolated-test-password"});
+  await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
+  // A stale deployment can leave a lazy page chunk unavailable.
+  await command("Network.enable");
+  await command("Network.setCacheDisabled",{cacheDisabled:true});
+  await command("Network.setBlockedURLs",{urls:["*settings-*.js"]});
+  await command("Page.navigate",{url:url+"/ui/settings"});
+  await wait(()=>evaluate("document.querySelector('[role=alert]')?.textContent.includes('This page could not be loaded')"));
+  assert.ok(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Reload page'))"));
+  assert.ok(await evaluate("!!document.querySelector('a[href*=legacy]')"));
+  await command("Network.setBlockedURLs",{urls:[]});
+  await command("Page.navigate",{url:url+"/ui/settings"});
+  await wait(()=>evaluate("document.body.innerText.includes('Settings') && !document.querySelector('[role=alert]')"));
+  await command("Network.setBlockedURLs",{urls:["*/ui-config.json"]});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('[role=alert]') && !!document.querySelector('a[href*=legacy]')"));
+  await command("Network.setBlockedURLs",{urls:[]});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
+  await command("Network.setBlockedURLs",{urls:["*/ui-assets/assets/index-*.js"]});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("document.querySelector('[role=status]')?.textContent.includes('Cink is loading') && !!document.querySelector('#root a')"));
+  await command("Network.setBlockedURLs",{urls:[]});
+  await command("Page.reload",{ignoreCache:true});
+  await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
+  await command("Page.navigate",{url:url+"/ui/settings#general"});
+  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Save general settings')"));
+  await command("Network.setBlockedURLs",{urls:["*/api/settings/general"]});
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Save general settings').click()");
+  await wait(()=>evaluate("!!document.querySelector('[role=alert]') && document.body.innerText.includes('Save general settings')"));
+  await command("Network.setBlockedURLs",{urls:[]});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   for(const width of [1440,900,390]) {
     await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
@@ -85,14 +121,43 @@ try {
   await wait(()=>evaluate("!!document.querySelector('main') && document.body.innerText.includes('New sync job')"));
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='New sync job').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Sync job name\"]')"));
-  await wait(()=>evaluate("Array.from(document.querySelector('[aria-label=\"Source directory\"]')?.options||[]).some(o=>o.value==="+JSON.stringify("dir:"+fixture[0])+")"));
+  await wait(()=>evaluate("Array.from(document.querySelector('[aria-label=\"From · Source directory\"]')?.options||[]).some(o=>o.value==="+JSON.stringify("dir:"+fixture[0])+")"));
   await evaluate("(()=>{const input=document.querySelector('[aria-label=\"Sync job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Smoke job');input.dispatchEvent(new Event('input',{bubbles:true}));"+
-    "for(const [label,id] of "+JSON.stringify([["Source directory","dir:"+fixture[0]],["Destination directory","dir:"+fixture[1]]])+"){const s=document.querySelector('[aria-label=\"'+label+'\"]');s.value=id;s.dispatchEvent(new Event('change',{bubbles:true}));}})()");
+    "for(const [label,id] of "+JSON.stringify([["From · Source directory","dir:"+fixture[0]],["To · Destination directory","dir:"+fixture[1]]])+"){const s=document.querySelector('[aria-label=\"'+label+'\"]');s.value=id;s.dispatchEvent(new Event('change',{bubbles:true}));}})()");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Save sync job').click()");
   try {await wait(async()=>{const jobs=await evaluate("fetch('/api/jobs').then(r=>r.json())");return jobs.some(j=>j.name==="Smoke job");});}
   catch(e){console.error("Sync form state:",await evaluate("document.body.innerText.slice(-2500)"));throw e;}
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('#network-chart [data-chart-tip]')"));
+  assert.ok(await evaluate("!!document.querySelector('#network-chart svg path[stroke]')"));
+  await evaluate("document.querySelector('#network-chart [data-chart-tip]').dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:400,clientY:300}))");
+  await wait(()=>evaluate("document.querySelector('[role=tooltip]')?.textContent.includes('/s')"));
+  await evaluate("document.activeElement.blur()");
+  await command("Page.navigate",{url:url+"/ui/settings#backups"});
+  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now')"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open]')"));
+  await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
+  await wait(()=>evaluate("!document.querySelector('dialog.settings-recovery-dialog[open]')"));
+  // Exercise a disposable analysis to obtain a real run-detail chart.
+  const jobId=await evaluate("fetch('/api/jobs').then(r=>r.json()).then(j=>j.find(x=>x.name==='Smoke job').id)");
+  await evaluate("(async()=>{const r=await fetch("+JSON.stringify("/api/jobs/"+jobId+"/run?analyze=true")+",{method:'POST',headers:{'X-Cink-Request':'1'}});if(!r.ok)throw Error('Analysis failed')})()");
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("[...document.querySelectorAll('button.run-status-link')].some(b=>b.textContent==='Analyzed')"));
+  await evaluate("[...document.querySelectorAll('button.run-status-link')].find(b=>b.textContent==='Analyzed').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .run-graph svg')"));
+  await evaluate("document.querySelector('dialog[open] .run-graph svg').dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:400,clientY:300}))");
+  await wait(()=>evaluate("document.querySelector('dialog[open] .run-speed-tooltip')?.textContent.includes('Transfer speed')"));
+  await evaluate("document.querySelector('dialog[open] button[aria-label=Close]').click()");
+  await command("Page.navigate",{url:url+"/ui/files"});
+  await wait(()=>evaluate("!!document.querySelector('#file-manager input[type=file]') && !!document.querySelector('#file-manager select')?.value && [...document.querySelectorAll('#file-manager button')].some(b=>b.textContent.trim()==='Upload'&&!b.disabled)"));
+  // Hold the upload transport open and simulate browser progress events.
+  await evaluate("(()=>{const original=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(body){if(!this.responseURL){setTimeout(()=>this.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:50,total:100})),50);return;}return original.call(this,body)};const input=document.querySelector('#file-manager input[type=file]');const dt=new DataTransfer();dt.items.add(new File(['fixture'],'smoke-upload.txt'));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await wait(()=>evaluate("!!document.querySelector('dialog.fm-upload-dialog[open]') && document.querySelector('.fm-upload-dialog [role=status]')?.textContent.includes('50%')"));
+  assert.ok(await evaluate("!!document.querySelector('.fm-upload-dialog svg[aria-label*=\"Upload speed\"]')"));
   await command("Page.navigate",{url:url+"/?ui=legacy#dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.dashboard-cards')"));
+  await wait(()=>evaluate("document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
   await wait(()=>evaluate("!!changelogData && (!!document.querySelector('.whats-new-dialog[open]') || !changelogData.unread)"));
   await evaluate("document.querySelector('[data-dismiss-release]')?.click()");
   for(const width of [1440,900,390]) {
@@ -100,6 +165,51 @@ try {
     await sleep(500);
     const shot=await command("Page.captureScreenshot",{format:"png"});
     await writeFile(join(root,"legacy-dashboard-"+width+".png"),Buffer.from(shot.data,"base64"));
+  }
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('#network-chart') && document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
+  for(const width of [1440,900,390]) {
+    await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+    await sleep(500);
+    const shot=await command("Page.captureScreenshot",{format:"png"});
+    await writeFile(join(root,"paired-react-dashboard-"+width+".png"),Buffer.from(shot.data,"base64"));
+  }
+  if(process.env.CINK_AUDIT_CAPTURE_DIR){
+    const dest=process.env.CINK_AUDIT_CAPTURE_DIR;
+    await mkdir(dest,{recursive:true});
+    const stamp=Date.now().toString();
+    const routes={
+      dashboard:["dashboard","document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"],
+      sync:["sync","document.querySelector('.jobs-table')?.textContent.includes('Smoke job')"],
+      directories:["directories","document.body.innerText.includes('Saved directories') && document.body.innerText.includes('destination')"],
+      sources:["sources","document.body.innerText.includes('Remote sources') && document.body.innerText.includes('Local source')"],
+      files:["files","!!document.querySelector('#file-manager select')?.value && document.querySelector('.fm-table')?.textContent.includes('destination')"],
+      settings:["settings/all","!!document.querySelector('#settings-panel .settings-group') && document.body.innerText.includes('Save general settings')"]
+    };
+    const captureWidths=process.env.CINK_AUDIT_WIDTHS?process.env.CINK_AUDIT_WIDTHS.split(",").map(Number):[1440,900,390];
+    for(const width of captureWidths){
+      await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+      for(const [route,[legacyRoute,ready]] of Object.entries(routes)){
+        for(const ui of ["legacy","react"]){
+          const address=ui==="legacy"?url+"/?ui=legacy#"+legacyRoute:url+"/ui/"+route+(route==="settings"?"#all":"");
+          await command("Page.navigate",{url:address});
+          try{
+            await wait(()=>evaluate((ui==="legacy"?"typeof ready!=='undefined' && ready && page==="+["dashboard","sync","directories","sources","settings","files"].indexOf(route)+" && ":"")+"("+ready+")"));
+          }catch(e){console.error("Capture readiness failed:",ui,route,await evaluate("location.href+' '+document.body.innerText.slice(0,1200)"));throw e}
+          if(ui==="legacy"){
+            await evaluate("document.querySelector('[data-dismiss-release]')?.click()");
+            await wait(()=>evaluate("!document.querySelector('.whats-new-dialog[open]')"));
+          }
+          await sleep(500);
+          let shot;
+          for(let attempt=0;attempt<3;attempt++){
+            try{shot=await command("Page.captureScreenshot",{format:"png"});break}
+            catch(e){if(attempt===2)throw e;await sleep(1000)}
+          }
+          await writeFile(join(dest,stamp+"-"+ui+"-"+route+"-"+width+".png"),Buffer.from(shot.data,"base64"));
+        }
+      }
+    }
   }
   const post=async(path,body)=>evaluate("(async()=>{const r=await fetch("+JSON.stringify("/api/"+path)+",{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:"+JSON.stringify(JSON.stringify(body))+"});if(!r.ok)throw Error('Request failed '+r.status);return r.json()})()");
   const setup=await post("auth/mfa/setup",{password:"isolated-test-password"});
@@ -114,6 +224,14 @@ try {
   await post("auth/logout",{});
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='7 days').click()");
   await wait(()=>evaluate("!!document.querySelector('input[name=username]')"));
+  if(process.env.CINK_AUDIT_CAPTURE_DIR){
+    const dest=process.env.CINK_AUDIT_CAPTURE_DIR;
+    await mkdir(dest,{recursive:true});
+    const stamp=Date.now().toString();
+    for(const width of [1440,900,390])for(const kind of ["legacy-dashboard","paired-react-dashboard"]){
+      await copyFile(join(root,kind+"-"+width+".png"),join(dest,stamp+"-"+kind+"-"+width+".png"));
+    }
+  }
   console.log("React and legacy smoke checks passed. Screenshots:",root);
 } finally {
   ws?.close();edge?.kill();server.kill();

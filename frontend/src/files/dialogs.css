@@ -1,0 +1,84 @@
+.react-modal {
+ position: fixed;
+ inset: 0;
+ margin: auto;
+ width: min(600px, calc(100vw - 32px));
+ max-width: calc(100vw - 32px);
+ max-height: calc(100dvh - 32px);
+ overflow: auto;
+ padding: 20px;
+ border: 1px solid var(--edge, #45536a);
+ border-radius: 12px;
+ background: var(--card, #202d43);
+ color: var(--ink, #edf2fa);
+ box-shadow: 0 20px 60px #0006;
+}
+.react-modal::backdrop { background: #0008; }
+.react-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.react-modal form label { display: block; min-width: 0; }
+.react-modal form input:not([type=checkbox]), .react-modal form select { width: 100%; min-width: 0; min-height: 38px; margin-top: 4px; }
+.react-modal .pair { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 12px; }
+.react-modal form footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.react-modal select { appearance: auto; line-height: normal; }
+@media (max-width: 500px) {
+ .react-modal .pair { grid-template-columns: minmax(0,1fr); }
+}
+
+.react-modal[open] { display: block; overflow: auto; max-height: calc(100dvh - 32px); }
+.react-modal form { overflow: visible; }
+
+.fm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fm-toolbar label { display: inline-flex; align-items: center; gap: 6px; width: auto; }
+.fm-toolbar input[type=file] { width: auto; max-width: 220px; font-size: 12px; }
+.fm-table-head { background: var(--card2, var(--card, #202d43)) !important; color: var(--ink, inherit); }
+.react-modal select[data-part=field] { appearance: none; }
+.react-modal form select:not([data-part=field]) { appearance: auto; }
+.react-modal select { background-image: none; }
+.fm-upload { position: relative; display: inline-flex !important; align-items: center; cursor: pointer; padding: 7px 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: var(--ink); font-weight: 600; }
+.fm-upload input[type=file] { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; overflow: hidden; }
+.fm-upload:focus-within { outline: 2px solid var(--blue); }
+.fm-panel { background: var(--card); border-color: var(--edge); }
+.fm-row { color: var(--ink); }
+.fm-row:has(input:checked) { background: var(--bg) !important; box-shadow: inset 3px 0 var(--blue); color: var(--ink); }
+[data-scope=native-select] { min-width: 0; }
+select[data-part=field] { min-width: 0; width: 100%; text-overflow: ellipsis; padding-right: 2.5rem; }
+[data-scope="native-select"] { height: auto !important; min-height: 42px; }
+select[data-part="field"][data-scope="native-select"], [data-scope="native-select"] select {
+ display: block !important;
+ box-sizing: border-box !important;
+ height: 42px !important;
+ min-height: 42px !important;
+ max-height: none !important;
+ line-height: 24px !important;
+ padding: 8px 36px 8px 12px !important;
+ margin: 0 !important;
+}
+select.cink-file-select, .react-modal select.cink-file-select {
+ height: 44px !important;
+ min-height: 44px !important;
+ max-height: none !important;
+ box-sizing: border-box !important;
+ padding: 0 32px 0 12px !important;
+ line-height: 24px !important;
+ margin: 0 !important;
+}
+
+/* Dialog close controls retain a square hit target for every modal title. */
+.react-modal > header > button {
+ display: inline-grid !important;
+ place-items: center !important;
+ width: 33px !important;
+ height: 33px !important;
+ min-width: 33px !important;
+ min-height: 33px !important;
+ flex: 0 0 33px !important;
+ padding: 0 !important;
+ margin: 0 !important;
+ line-height: 1 !important;
+ border-radius: 6px;
+}
+
+/* Match the legacy scrolling form and keep the dialog heading visible. */
+.react-modal[open]:has(> form) { display: flex; flex-direction: column; overflow: hidden; }
+.react-modal[open] > header { flex: none; }
+.react-modal[open] > form { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

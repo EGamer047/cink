@@ -4,10 +4,16 @@ import unittest
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from app.releases import verify_release, version_tuple
+from app.releases import verify_release, version_tuple, latest_tag_version
 
 
 class ReleaseVerification(unittest.TestCase):
+    def test_latest_numeric_tag(self):
+        self.assertEqual(latest_tag_version([{"name": "v1.0.9"}, {"name": "v1.0.10"},
+                                             {"name": "v2.0.0-beta"}, {"name": "main"}]), "1.0.10")
+        with self.assertRaises(ValueError):
+            latest_tag_version([{"name": "main"}])
+
     def setUp(self):
         self.key = Ed25519PrivateKey.generate()
         self.public = self.key.public_key().public_bytes(

@@ -1,0 +1,33 @@
+.theme-controls .palette-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:10px;margin:12px 0}
+.theme-controls .palette-card{display:flex;flex-direction:column;width:100%;align-items:stretch;gap:8px;padding:10px 6px;font-size:12px;text-transform:capitalize;border-radius:12px}
+.theme-controls .palette-card i{display:block;width:100%;height:34px;border-radius:8px;background:linear-gradient(130deg,var(--swatch),color-mix(in srgb,var(--swatch),var(--card) 45%))}
+.theme-controls .palette-card[aria-pressed=true]{border-color:var(--mint);box-shadow:0 0 0 1px var(--mint)}
+.theme-controls .custom-color{display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg);border:1px solid var(--edge);border-radius:12px;margin-top:14px}
+.theme-controls .custom-color input{width:66px;height:36px;border-radius:8px;cursor:pointer;padding:2px;margin:0}
+.theme-controls .platform-controls button[aria-pressed=true]{border-color:var(--mint)}
+
+/* Windows 95 uses a grey application surface with a teal desktop. */
+html[data-theme="windows95"] .cink-react :is(main,aside,.theme-controls .box,.theme-controls .custom-color){
+ background:#c0c0c0!important;color:#000;
+}
+html[data-theme="windows95"] .cink-react main>.workspace-header{
+ background:linear-gradient(90deg,#000080,#1084d0)!important;
+ color:#fff!important;border:2px outset #fff;padding:7px 10px;
+}
+html[data-theme="windows95"] .cink-react main>.workspace-header :is(h1,time){color:#fff!important}
+html[data-theme="windows95"] .cink-react nav a[aria-current]{
+ background:#000080!important;color:#fff!important;border:2px solid #000080;border-radius:0;
+}
+html[data-theme="windows95"] .cink-react nav a[aria-current] svg{color:#fff}
+.theme-controls .platform-controls button{display:inline-flex;width:auto!important;flex:none}
+html[data-theme="windows95"] .theme-controls .palette-card i{border:1px inset #808080;border-radius:0}
+html[data-theme="windows95"] .theme-controls .platform-controls button[aria-pressed="true"]{
+ border-color:#404040 #fff #fff #404040;background:#b8b8b8;color:#000;
+}
+
+/* Match the legacy navigation highlight and selected accent. */
+html[data-cink-theme="dark"] .cink-react nav a[aria-current],
+html[data-cink-theme="light"] .cink-react nav a[aria-current]{
+ color:var(--mint);background:color-mix(in srgb,var(--mint) 12%,var(--card));
+ border:1px solid var(--edge);border-left:3px solid var(--mint);
+}

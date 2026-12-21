@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { installFormValidation } from "./formValidation";
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ChakraProvider, Box, Button, Text } from "@chakra-ui/react";
-import { Provider, useDispatch, useSelector } from "react-redux";
+import { Provider, useDispatch } from "react-redux";
 import { createRoot } from "react-dom/client";
-import { system, applyThemePreferences, setThemePreference, type ThemePreference } from "./theme";
-import { store, setTheme as setStoredTheme, type RootState } from "./store";
-import { useGetStatusQuery } from "./api";
+import { system, applyThemePreferences, type ThemePreference } from "./theme";
+import { store, setTheme as setStoredTheme } from "./store";
 import { pages, type Page } from "./routes";
 import { WorkspaceShell, Dashboard, SyncPage } from "./workspace";
 const DirectoriesPage=lazy(()=>import("./files").then(m=>({default:m.DirectoriesPage})));
@@ -14,21 +14,33 @@ const SettingsPage=lazy(()=>import("./settings").then(m=>({default:m.SettingsPag
 import { AuthGate } from "./auth";
 import "./style.css";
 
+// A deployment can replace a lazy chunk while an older tab is still open.
+// Keep failures visible and let the user reload the current route safely.
+class WorkspaceErrorBoundary extends Component<{children:ReactNode},{error:Error|null}> {
+  state:{error:Error|null}={error:null};
+  static getDerivedStateFromError(error:Error){return {error};}
+  componentDidCatch(error:Error){console.error("Workspace rendering failed",error);}
+  render(){
+    if(!this.state.error)return this.props.children;
+    return <Box p="6"><Text role="alert">This page could not be loaded. Reload to try again.</Text>
+      <Button mt="3" onClick={()=>location.reload()}>Reload page</Button>
+      <Button mt="3" ml="2" asChild><a href={"/?ui=legacy#"+(location.pathname.split("/")[2]||"dashboard")}>Open legacy page</a></Button>
+    </Box>;
+  }
+}
 const views: Record<string, React.ComponentType> = {
   dashboard: Dashboard, sync: SyncPage, directories: DirectoriesPage, sources: SourcesPage, files: FilesPage, settings: SettingsPage
 };
-function ConnectionStatus() {
-  const { isLoading, isError } = useGetStatusQuery(undefined, { pollingInterval: 30000 });
-  return <Text fontSize="xs" color="fg.muted" role="status">{isLoading ? "Connecting…" : isError ? "Connection unavailable" : "Connected"}</Text>;
-}
+installFormValidation();
 function App() {
   const [enabled, setEnabled] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const dispatch = useDispatch();
-  const theme = useSelector((state: RootState) => state.ui.theme);
+
   useEffect(() => {
     const syncTheme = () => {
-      const value = localStorage.getItem("theme");
+      let value: string | null = null;
+      try { value = localStorage.getItem("theme"); } catch { /* Storage may be unavailable. */ }
       const selected: ThemePreference = value === "light" || value === "windows95" ? value : "dark";
       dispatch(setStoredTheme(selected));
       applyThemePreferences(selected);
@@ -65,13 +77,7 @@ function App() {
     return null;
   }
   return <AuthGate><WorkspaceShell enabledPages={enabled}>
-    <Box display="flex" justifyContent="space-between" alignItems="center" mb="4"><ConnectionStatus /><Box display="flex" gap="2"><Button size="sm" variant="outline" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}>{theme==="dark"?"Light theme":"Dark theme"}</Button><Button size="sm" variant="outline" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}>Sign out</Button></Box></Box>
     <Suspense fallback={<Box p="4">Loading page…</Box>}><View /></Suspense>
   </WorkspaceShell></AuthGate>;
 }
-createRoot(document.getElementById("root")!).render(<Provider store={store}><ChakraProvider value={system}><App /></ChakraProvider></Provider>);
-
-
-
-
-
+createRoot(document.getElementById("root")!).render(<Provider store={store}><ChakraProvider value={system}><WorkspaceErrorBoundary><App /></WorkspaceErrorBoundary></ChakraProvider></Provider>);

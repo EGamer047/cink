@@ -1,22 +1,27 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Legacy API payloads contain heterogeneous fields. */
-import { useEffect, useState, type FormEvent } from "react";
-import { Box, Button, Input, Stack, Text, Heading, NativeSelect } from "@chakra-ui/react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { Box, Button, Input, Stack, Text, Heading } from "@chakra-ui/react";
 import { apiRequest } from "../api";
-import { InlineSource } from "../files/InlineSource";
+import { DirectoryModal, type Mount, type Connection, type Directory } from "../files/Directories";
+import { schedule } from "./schedule";
+import { CloseIcon } from "../CloseIcon";
 
 type Row = Record<string, any>;
 const days = ["mon","tue","wed","thu","fri","sat","sun"];
 const ruleKeys = ["min_size_mib","max_size_mib","min_age_minutes","max_age_minutes"];
 function Select({label,value,options,onChange}:{label:string;value:string;options:[string,string][];onChange:(v:string)=>void}) {
-  return <Box><Text mb="1">{label}</Text><NativeSelect.Root><NativeSelect.Field aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</NativeSelect.Field><NativeSelect.Indicator /></NativeSelect.Root></Box>;
+  return <Box><Text mb="1">{label}</Text><select aria-label={label} required={["From · Source directory","To · Destination directory","Left folder","Right folder"].includes(label)} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Box>;
 }
-export function SyncEditor({job,onClose,onSaved}:{job:Row|null;onClose:()=>void;onSaved:()=>void}) {
-  const [dirs,setDirs]=useState<Row[]>([]),[mounts,setMounts]=useState<Row[]>([]),[sources,setSources]=useState<Row[]>([]);
+export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;onClose:()=>void;onSaved:()=>void;timezone?:string}) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close()},[]);
+  const [dirs,setDirs]=useState<Directory[]>([]),[mounts,setMounts]=useState<Mount[]>([]),[sources,setSources]=useState<Connection[]>([]);
   const [form,setForm]=useState<Row>(()=>({
-    name:"",sync_mode:"one_way",automatic:false,priority:1,parallel_transfers:1,
+    name:"",sync_mode:"one_way",automatic:true,priority:1,parallel_transfers:1,
     verify_transfers:true,verify_contents:false,watch_enabled:false,watch_delay:60,retry_attempts:3,retry_delay:1,
     reserve_mib:0,trash_retention_days:0,delete_extras:false,include_patterns:"",exclude_patterns:"",
-    ...job, enabled:!!(job?.cron||job?.interval), scheduleMode:job?.schedule_ui?.mode|| (job?.cron?"cron":"daily"),
+    ...job, enabled:!!(job&&(job.cron||job.interval)), scheduleMode:job?.schedule_ui?.mode|| (job?.cron?"cron":job?.interval?"minutes":"monthly"),
     every:job?.schedule_ui?.every||1,time:job?.schedule_ui?.time||"02:00",
     monthday:job?.schedule_ui?.monthday||1,cronInput:job?.schedule_ui?.cron||job?.cron||"",
     days:job?.schedule_ui?.days||days.map(()=>true),file_rules:job?.file_rules||{},bandwidth:job?.bandwidth||{}
@@ -24,25 +29,18 @@ export function SyncEditor({job,onClose,onSaved}:{job:Row|null;onClose:()=>void;
   const [from,setFrom]=useState(job?.source_directory?"dir:"+job.source_directory:job?"existing:source":"");
   const [to,setTo]=useState(job?.dest_directory?"dir:"+job.dest_directory:job?"existing:dest":"");
   const [newDir,setNewDir]=useState<"source"|"dest"|null>(null);
-  const [dirForm,setDirForm]=useState({name:"",source:"",path:"/"});
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
-  useEffect(()=>{Promise.all([apiRequest<Row[]>("directories"),apiRequest<Row[]>("mounts"),apiRequest<Row[]>("connections")])
+  const [confirmation,setConfirmation]=useState<{title:string;message:string;resolve:(v:boolean)=>void}|null>(null);
+  function confirmChange(title:string,message:string){return new Promise<boolean>(resolve=>setConfirmation({title,message,resolve}))}
+  function finishConfirmation(value:boolean){confirmation?.resolve(value);setConfirmation(null)}
+  useEffect(()=>{Promise.all([apiRequest<Directory[]>("directories"),apiRequest<Mount[]>("mounts"),apiRequest<Connection[]>("connections")])
     .then(([d,m,s])=>{setDirs(d);setMounts(m);setSources(s)}).catch(e=>setError(e.message))},[]);
   const update=(key:string,value:unknown)=>setForm((f:Row)=>({...f,[key]:value}));
-  const field=(label:string,key:string,type="text",min?:number,max?:number)=><Box><Text mb="1">{label}</Text><Input aria-label={label} type={type} min={min} max={max} required={type==="number"} value={form[key]??""} onChange={e=>update(key,type==="number"?Number(e.target.value):e.target.value)}/></Box>;
-  const check=(label:string,key:string)=><label><input type="checkbox" checked={!!form[key]} onChange={e=>update(key,e.target.checked)}/> {label}</label>;
-  const options:[string,string][]=[["","Choose a directory"],...dirs.map(d=>["dir:"+d.id,d.name] as [string,string]),...mounts.filter(m=>m.available).map(m=>["local:"+m.id,"Local · "+m.id] as [string,string]),...sources.map(s=>["remote:"+s.id,s.protocol+" · "+s.name] as [string,string])];
+  const field=(label:string,key:string,type="text",min?:number,max?:number)=><Box><Text mb="1">{label}</Text><Input aria-label={label} type={type} min={min} max={max} required={type==="number"||key==="name"} value={form[key]??""} onChange={e=>update(key,type==="number"?Number(e.target.value):e.target.value)}/></Box>;
+  const check=(label:string,key:string)=><label className="switch"><input type="checkbox" checked={!!form[key]} onChange={e=>update(key,e.target.checked)}/><span className="switch-track" aria-hidden="true"/>{label}</label>;
+  const available=dirs.filter(d=>d.connection_id?sources.some(s=>s.id===d.connection_id):mounts.some(m=>m.id===d.mount&&m.available));
+  const options:[string,string][]=[["","Choose directory"],...available.map(d=>["dir:"+d.id,d.name+" · "+(d.mount||sources.find(s=>s.id===d.connection_id)?.name||"")+"/"+d.path.replace(/^\/+/,"")] as [string,string]),...mounts.filter(m=>m.available&&!available.some(d=>d.mount===m.id&&!d.path.split("/").filter(Boolean).length)).map(m=>["local:"+m.id,"Local · "+m.id] as [string,string])];
   if(job){options.push(["existing:source","Current source · "+(job.source_path||"/")],["existing:dest","Current destination · "+(job.dest_path||"/")]);}
-  async function createDirectory(){
-    try{
-      const [kind,id]=dirForm.source.split(":");
-      if(!id||!dirForm.name.trim())throw Error("Choose a source and enter a directory name.");
-      const data={name:dirForm.name.trim(),path:dirForm.path,mount:kind==="local"?id:null,connection_id:kind==="remote"?id:null};
-      const result=await apiRequest<{id:string}>("directories","POST",data);
-      setDirs(d=>[...d,{...data,id:result.id}]);(newDir==="source"?setFrom:setTo)("dir:"+result.id);
-      setNewDir(null);setDirForm({name:"",source:"",path:"/"});setError("");
-    }catch(e){setError((e as Error).message)}
-  }
   function location(value:string):Row {
     const [kind,id]=value.split(":");
     if(kind==="existing"&&job)return id==="source"?{mount:job.source_mount,remote:job.source_connection,path:job.source_path}:{mount:job.dest_mount,remote:job.dest_connection,path:job.dest_path};
@@ -68,8 +66,8 @@ export function SyncEditor({job,onClose,onSaved}:{job:Row|null;onClose:()=>void;
       if(form.enabled&&!["monthly","cron"].includes(mode)&&!selected.length)throw Error("Select at least one weekday.");
       const cron=mode==="cron"?form.cronInput:mode==="minutes"?`*/${form.every} * * * ${dow}`:mode==="hours"?`${m} */${form.every} * * ${dow}`:mode==="monthly"?`${m} ${h} ${form.monthday} * *`:`${m} ${h} * * ${dow}`;
       if(form.enabled&&String(cron).trim().split(/\s+/).length!==5)throw Error("Enter all five cron fields.");
-      if(form.delete_extras&&!two&&!window.confirm("Mirror moves destination-only files to Cink Trash. An empty source can remove all matching files. Save this job?"))return;
-      if(form.trash_retention_days>0&&form.trash_retention_days!==(job?.trash_retention_days||0)&&!window.confirm("Expired Trash folders will be permanently deleted. Enable cleanup?"))return;
+      if(form.delete_extras&&!two&&!await confirmChange("Save mirror job?","Manual and scheduled runs will remove destination-only files, including files Cink never copied. Recover them from .cink-trash. An empty source can remove all matching files."))return;
+      if(form.trash_retention_days>0&&form.trash_retention_days!==(job?.trash_retention_days||0)&&!await confirmChange("Enable automatic Trash cleanup?","Expired Cink Trash run folders will be permanently deleted, including anything added inside them."))return;
       setBusy(true);
       const payload={...form,name:form.name.trim(),source_type:a.remote?"connection":"local",source_connection:a.remote||null,source_mount:a.mount||null,
         source_directory:a.id||null,source_path:ap,dest_directory:b.id||null,dest_mount:b.mount||"",dest_connection:b.remote||null,dest_path:bp,
@@ -80,51 +78,77 @@ export function SyncEditor({job,onClose,onSaved}:{job:Row|null;onClose:()=>void;
       onSaved();onClose();
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
-  return <Box borderWidth="1px" rounded="xl" p="5" bg="bg.panel"><Stack as="form" gap="3" onSubmit={save}>
-    <Heading size="lg">{job?"Edit sync job":"New sync job"}</Heading>
+  return createPortal(<dialog ref={dialog} className="dashboard-dialog sync-editor-dialog" onCancel={onClose}>
+    <header><Heading size="lg">{job?"Edit sync job":"New sync job"}</Heading><button type="button" aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
+    <Stack as="form" className="job-editor" gap="3" onSubmit={save}>
     {error&&<Text role="alert" color="fg.error">{error}</Text>}
-    {field("Sync job name","name")}
-    <Select label="Sync direction" value={form.sync_mode} options={[["one_way","One-way sync"],["two_way","Two-way sync"]]} onChange={v=>update("sync_mode",v)}/>
-    <Select label={form.sync_mode==="two_way"?"Left folder":"Source directory"} value={from} options={options} onChange={setFrom}/>
-    <Button type="button" size="sm" variant="outline" onClick={()=>setNewDir("source")}>Add source directory</Button>
-    <Select label={form.sync_mode==="two_way"?"Right folder":"Destination directory"} value={to} options={options} onChange={setTo}/>
-    <Button type="button" size="sm" variant="outline" onClick={()=>setNewDir("dest")}>Add destination directory</Button>
-    {newDir&&<Stack borderWidth="1px" rounded="lg" p="3" gap="2">
-      <Heading size="sm">New directory</Heading>
-      <Input aria-label="Directory name" placeholder="Directory name" value={dirForm.name} onChange={e=>setDirForm({...dirForm,name:e.target.value})}/>
-      <Select label="Storage source" value={dirForm.source} options={options.filter(([v])=>v.startsWith("local:")||v.startsWith("remote:")||!v)} onChange={source=>setDirForm({...dirForm,source})}/>
-      <Input aria-label="Folder path" value={dirForm.path} onChange={e=>setDirForm({...dirForm,path:e.target.value})}/>
-      <InlineSource onCreated={id=>{setSources(s=>[...s,{id,name:"New source",protocol:"remote"}]);setDirForm({...dirForm,source:"remote:"+id})}}/>
-      <Button type="button" onClick={()=>void createDirectory()}>Save directory</Button><Button type="button" variant="outline" onClick={()=>setNewDir(null)}>Cancel</Button>
-    </Stack>}
-    {form.sync_mode==="two_way"?<Text>Two-way sync preserves conflicts and never propagates deletions.</Text>:<>
-      {check("Mirror · move destination-only files to Trash","delete_extras")}
-      {check("Compare local file contents","verify_contents")}
-      {check("Monitor local source folder","watch_enabled")}
-      {field("Quiet period (seconds)","watch_delay","number",10,86400)}
-      {field("Parallel transfers","parallel_transfers","number",1,4)}
-      {field("Maximum attempts","retry_attempts","number",1,8)}
-      {field("Retry delay (seconds)","retry_delay","number",1,60)}
-      {field("Trash retention (days)","trash_retention_days","number",0,3650)}
-    </>}
-    {check("Verify transferred files","verify_transfers")}
-    {field("Minimum free space (MiB)","reserve_mib","number",0,1048576)}
+    <section className="sync-mode-options"><h3>Sync direction</h3>{[["one_way","One-way sync","Copy changes from source to destination.","M5 12h14m-6-6 6 6-6 6"],["two_way","Two-way sync","Share changes between both folders.","M4 7h13l-3-3m3 3-3 3M20 17H7l3 3m-3-3 3-3"]].map(([value,title,description,path])=><label className="sync-mode-card" key={value}><input type="radio" name="sync_mode" checked={form.sync_mode===value} onChange={()=>update("sync_mode",value)}/><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d={path}/></svg><span><b>{title}</b><small>{description}</small></span></label>)}</section>
+    <Box><Text mb="1">Sync job name</Text><Input aria-label="Sync job name" required placeholder="Weekly media backup" value={form.name} onChange={e=>update("name",e.target.value)}/></Box>
+    {form.sync_mode==="two_way"&&<small>Two-way sync restores missing files from the other folder. When both sides change, the left folder wins and the right folder’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
+    <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Left folder":"From · Source directory"} value={from} options={options} onChange={setFrom}/>
+    <button type="button" className="link" onClick={()=>setNewDir("source")}>＋ Add directory</button></div>
+    <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Right folder":"To · Destination directory"} value={to} options={options.filter(([v])=>{const d=available.find(d=>"dir:"+d.id===v);return !d?.connection_id||sources.some(s=>s.id===d.connection_id&&["sftp","smb","webdav"].includes(s.protocol))})} onChange={setTo}/>
+    <button type="button" className="link" onClick={()=>setNewDir("dest")}>＋ Add directory</button></div>
+    <small>{form.sync_mode==="two_way"?"Both folders can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
+    <section className="box sync-settings-box"><h3>Sync settings</h3>
     <Select label="Queue priority" value={String(form.priority)} options={[["0","Low"],["1","Normal"],["2","High"]]} onChange={v=>update("priority",Number(v))}/>
-    {check("Run automatically","enabled")}
+    <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
+    {form.sync_mode==="two_way"?null:<>
+      <fieldset className="connection-count"><legend>Simultaneous file transfers</legend><div>{[1,2,3,4].map(n=><label key={n}><input type="radio" name="parallel_transfers" checked={form.parallel_transfers===n} onChange={()=>update("parallel_transfers",n)}/><span>{n}</span></label>)}</div></fieldset>
+      <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
+      {check("Compare local file contents","verify_contents")}
+      <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
+      {check("Monitor local source folder","watch_enabled")}
+      {field("Quiet period in seconds","watch_delay","number",10,86400)}
+      <small>Local folders are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
+    </>}
+    <h3>Transfer safety</h3>
+    {check("Verify transferred files","verify_transfers")}
+    <small>Read back each staged file and compare its checksum before publishing. This adds disk or network reads. Two-way conflict detection still compares existing files.</small>
+    {form.sync_mode!=="two_way"&&<>{field("Maximum attempts","retry_attempts","number",1,8)}
+    {field("Retry delay in seconds","retry_delay","number",1,60)}</>}
+    {field("Minimum free space (MiB)","reserve_mib","number",0,1048576)}
+    <small>Transfers stop when the destination cannot accommodate the file and reserved space.</small>
+    {form.sync_mode!=="two_way"&&<>{field("Cink Trash retention in days","trash_retention_days","number",0,3650)}
+    <small>Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
+    </>}
+    {form.sync_mode!=="two_way"&&check("Mirror · Remove destination-only files","delete_extras")}
+    {form.sync_mode!=="two_way"&&<small>Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small>}
+    </section>
+    <section className="box sync-settings-box"><h3>Schedule</h3><small>Runs use the server time zone {timezone}.</small>
+    {check("Run sync automatically","enabled")}
     {form.enabled&&<>
-      <Select label="Repeat" value={form.scheduleMode} options={["daily","weekly","monthly","minutes","hours","cron"].map(v=>[v,v])} onChange={v=>update("scheduleMode",v)}/>
-      {["minutes","hours"].includes(form.scheduleMode)&&field("Every","every","number",1,59)}
+      <Select label="Repeat" value={form.scheduleMode} options={[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["minutes","Every few minutes"],["hours","Every few hours"],["cron","Advanced cron"]]} onChange={v=>update("scheduleMode",v)}/>
+      {["minutes","hours"].includes(form.scheduleMode)&&<div className="pair">{field("Every","every","number",1,59)}<small>{form.scheduleMode==="minutes"?"Minutes":"Hours"}</small></div>}
       {["daily","weekly","monthly","hours"].includes(form.scheduleMode)&&field("Time","time","time")}
       {form.scheduleMode==="monthly"&&field("Day of month","monthday","number",1,28)}
-      {!["monthly","cron"].includes(form.scheduleMode)&&<Box>{days.map((d,i)=><label key={d}><input type="checkbox" checked={!!form.days[i]} onChange={e=>update("days",form.days.map((v:boolean,k:number)=>k===i?e.target.checked:v))}/> {d} </label>)}</Box>}
-      {form.scheduleMode==="cron"&&field("Cron expression","cronInput")}
+      {!["monthly","cron"].includes(form.scheduleMode)&&<Box className="days"><small>Allowed weekdays</small>{days.map((d,i)=><label key={d}><input type="checkbox" checked={!!form.days[i]} onChange={e=>update("days",form.days.map((v:boolean,k:number)=>k===i?e.target.checked:v))}/> {d[0].toUpperCase()+d.slice(1)} </label>)}</Box>}
+      {form.scheduleMode==="cron"&&<Box><Text>Cron expression</Text><Input placeholder="0 2 * * mon-fri" value={form.cronInput} onChange={e=>update("cronInput",e.target.value)}/></Box>}
+      <div className="box"><b>Schedule summary</b><small>{schedule({cron:expression(form)})} · {timezone}</small></div>
     </>}
-    <details><summary>File filters and bandwidth</summary><Stack gap="3">
-      {field("Include patterns","include_patterns")}{field("Exclude patterns","exclude_patterns")}
-      {["extensions",...ruleKeys].map(k=><Box key={k}><Text>{k.replaceAll("_"," ")}</Text><Input type={k==="extensions"?"text":"number"} min="0" step="any" value={form.file_rules[k]??""} onChange={e=>update("file_rules",{...form.file_rules,[k]:k==="extensions"?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
-      {["rate_kib","scheduled_kib","start","end"].map(k=><Box key={k}><Text>{k.replaceAll("_"," ")}</Text><Input type={k==="start"||k==="end"?"time":"number"} min="0" value={form.bandwidth[k]??""} onChange={e=>update("bandwidth",{...form.bandwidth,[k]:k==="start"||k==="end"?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
+    </section>
+    <details open={!!(job?.bandwidth?.rate_kib||job?.bandwidth?.scheduled_kib!=null)||undefined}><summary>Bandwidth limits</summary><Stack gap="2">
+      {["rate_kib","scheduled_kib","start","end"].map((k,i)=><Box key={k}><Text>{["Normal limit (KiB/s)","Scheduled limit (KiB/s)","From","Until"][i]}</Text><Input aria-label={["Normal limit (KiB/s)","Scheduled limit (KiB/s)","From","Until"][i]} type={i>1?"time":"number"} min="0" max={i<2?10485760:undefined} value={form.bandwidth[k]??(i===0?0:"")} onChange={e=>update("bandwidth",{...form.bandwidth,[k]:i>1?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
+      <small>Zero means unlimited. Leave the scheduled limit and times blank to disable the daily schedule. Times use {timezone}. Parallel transfers share the job limit.</small>
     </Stack></details>
-    <Button type="submit" disabled={busy}>Save sync job</Button><Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-  </Stack></Box>;
+    <details open={!!(job?.include_patterns||job?.exclude_patterns||Object.values(job?.file_rules||{}).some(v=>v!=null&&v!==''))||undefined}><summary>File filters</summary><Stack gap="2">
+      <small>One name or directory pattern per line</small>
+      {["include","exclude"].map(k=><Box key={k}><Text>{k==="include"?"Include":"Exclude"}</Text><textarea aria-label={k==="include"?"Include":"Exclude"} value={form[k+"_patterns"]??""} onChange={e=>update(k+"_patterns",e.target.value)}/></Box>)}
+      {["extensions",...ruleKeys].map((k,i)=><Box key={k}><Text>{["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]}</Text><Input aria-label={["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]} placeholder={i===0?"mp4, mkv":undefined} type={i===0?"text":"number"} min="0" step="any" value={form.file_rules[k]??""} onChange={e=>update("file_rules",{...form.file_rules,[k]:i===0?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
+      <small>Leave limits blank to include all sizes or ages. Files with unknown required metadata are skipped. Mirror applies these rules to destination-only files too.</small>
+    </Stack></details>
+    <footer className="sync-editor-footer"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button className="primary" type="submit" disabled={busy}>Save sync job</Button></footer>
+  </Stack>{newDir&&<DirectoryModal existing={null} initialSource={mounts.find(m=>m.available)?"local:"+mounts.find(m=>m.available)!.id:sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))?"remote:"+sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))!.id:""} mounts={mounts} connections={sources.filter(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))} onClose={()=>setNewDir(null)} onReload={()=>{void apiRequest<Connection[]>("connections").then(setSources)}} onSaved={id=>{if(id)(newDir==="source"?setFrom:setTo)("dir:"+id);void apiRequest<Directory[]>("directories").then(setDirs)}}/>}{confirmation&&<ConfirmChange title={confirmation.title} message={confirmation.message} onResult={finishConfirmation}/>}</dialog>,document.body);
+}
+
+function expression(form:Row){
+ const [h,m]=String(form.time||"02:00").split(":").map(Number);
+ const selected=days.filter((_,i)=>form.days[i]),dow=selected.length===7?"*":selected.join(",");
+ return form.scheduleMode==="cron"?form.cronInput:form.scheduleMode==="minutes"?`*/${form.every} * * * ${dow}`:form.scheduleMode==="hours"?`${m} */${form.every} * * ${dow}`:form.scheduleMode==="monthly"?`${m} ${h} ${form.monthday} * *`:`${m} ${h} * * ${dow}`;
+}
+function ConfirmChange({title,message,onResult}:{title:string;message:string;onResult:(value:boolean)=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const d=ref.current;d?.showModal();return()=>d?.close()},[]);
+ return <dialog ref={ref} className="dashboard-dialog" onCancel={()=>onResult(false)}><header><h2>{title}</h2><button aria-label="Close" onClick={()=>onResult(false)}><CloseIcon/></button></header><p>{message}</p><footer className="sync-editor-footer"><button onClick={()=>onResult(false)}>Cancel</button><button className="primary" onClick={()=>onResult(true)}>Confirm</button></footer></dialog>;
 }
 

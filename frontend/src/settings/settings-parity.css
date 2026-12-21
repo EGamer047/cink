@@ -1,0 +1,432 @@
+.react-settings-layout { min-width: 0; }
+.react-settings-layout > input { max-width: 360px; }
+.react-settings-tabs { border-bottom: 1px solid var(--cink-edge); padding-bottom: 8px; gap: 5px; }
+.react-settings-tabs button { padding: 9px 13px; white-space: nowrap; }
+.react-settings-layout > div > details { border: 1px solid var(--cink-edge); border-radius: 7px; padding: 12px; margin: 12px 0; }
+.react-settings-layout > div > details > summary { color: var(--cink-accent); cursor: pointer; }
+.react-settings-layout select, .react-settings-layout dialog input:not([type=checkbox]) { background: var(--cink-bg); color: var(--cink-ink); border: 1px solid var(--cink-edge); border-radius: 6px; padding: 8px; }
+.react-settings-layout dialog::backdrop { background: #0008; }
+.react-settings-layout dialog { max-width: min(480px, 95vw); }
+
+.react-settings-layout input[type="radio"],
+.react-settings-layout input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  min-width: 0;
+  display: inline-block;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+}
+.react-settings-layout fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--cink-edge);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.react-settings-layout fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+}
+.react-settings-layout input[type="color"] { width: 66px; height: 36px; }
+.react-settings-layout input[type="time"],
+.react-settings-layout input[type="number"],
+.react-settings-layout select { width: 100%; }
+
+.react-settings-layout .react-settings-tabs button {
+  width: auto;
+  color: var(--cink-ink);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.react-settings-layout .react-settings-tabs button[aria-current="page"] {
+  color: var(--cink-accent);
+  background: var(--cink-card);
+  border-color: var(--cink-edge);
+}
+html[data-cink-theme="windows95"] .react-settings-layout .react-settings-tabs button[aria-current="page"] {
+  color: white;
+  background: #000080;
+  border-color: #000080;
+}
+
+.settings-log-list .settings-log-badge {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #75b2ff;
+  background: color-mix(in srgb, #75b2ff 12%, transparent);
+  padding: 4px 8px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.settings-log-list .settings-log-badge.error { color: #ff8497; }
+.settings-log-list .settings-log-badge.success { color: #54dcba; }
+.settings-metric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.settings-metric-icon svg { width: 20px; height: 20px; }
+.react-settings-layout select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%2392a1ba' stroke-width='2' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+}
+.react-settings-layout .settings-restore-warning {
+  border: 1px solid #f7bd67;
+  background: color-mix(in srgb, #f7bd67 10%, var(--cink-card));
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.react-settings-layout .settings-resource-card {
+  border-color: color-mix(in srgb, var(--metric-color) 25%, var(--cink-edge));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--metric-color) 9%, var(--cink-card)), var(--cink-card));
+  padding: 14px;
+}
+.react-settings-layout .settings-restore-warning {
+  border: 1px solid color-mix(in srgb, #f7bd67 40%, var(--cink-edge));
+  border-left: 3px solid #f7bd67;
+  background: color-mix(in srgb, #f7bd67 10%, var(--cink-card));
+  padding: 12px 14px;
+  border-radius: 8px;
+}
+.settings-restore-warning p { margin-top: 5px; line-height: 1.55; }
+.settings-log-list .settings-log-badge.success {
+  background: color-mix(in srgb, #54dcba 12%, transparent);
+}
+.settings-log-list .settings-log-badge.error {
+  background: color-mix(in srgb, #ff8497 12%, transparent);
+}
+.settings-log-list .settings-log-details button {
+  color: var(--cink-accent);
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.settings-log-list .settings-log-details button::before {
+  content: "i";
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  margin-right: 5px;
+}
+.settings-log-list label:has(select) select {
+  width: auto;
+  min-width: 65px;
+}
+
+.react-settings-layout .settings-search-field { max-width: 360px; }
+.react-settings-layout .settings-search-field input { margin-top: 5px; width: 100%; }
+.settings-log-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.settings-log-filters input, .settings-log-filters select { width: 100%; }
+.react-settings-layout .settings-backup-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.settings-backup-fields label { display: block; min-width: 0; }
+.settings-backup-fields input, .settings-backup-fields select { width: 100%; }
+.react-settings-layout .settings-resource-card > .css-0 { min-width: 0; }
+@media (max-width: 650px) {
+  .settings-log-filters, .react-settings-layout .settings-backup-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.react-settings-layout .settings-backup-fields label,
+.react-settings-layout .settings-log-filters label {
+  display: grid;
+  gap: 6px;
+}
+.react-settings-layout .settings-backup-fields select,
+.react-settings-layout .settings-log-filters select {
+  min-height: 40px;
+}
+.react-settings-layout form > .chakra-stack {
+  gap: 14px;
+}
+.react-settings-layout .settings-resource-card { min-width: 0; }
+
+.react-settings-layout dialog.settings-recovery-dialog {
+  width: min(740px, calc(100vw - 32px));
+  max-width: min(740px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  background: var(--cink-card);
+  color: var(--cink-ink);
+  border: 1px solid var(--cink-edge);
+  border-radius: 12px;
+  overflow: auto;
+}
+.settings-recovery-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--cink-edge);
+}
+.settings-recovery-dialog-header button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.settings-recovery-dialog-body { padding: 20px; }
+.settings-recovery-dialog-body label { display: grid; gap: 6px; }
+.settings-recovery-dialog-body input:not([type="checkbox"]) {
+  width: 100%;
+  background: var(--cink-bg);
+  color: var(--cink-ink);
+  border: 1px solid var(--cink-edge);
+  border-radius: 7px;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+.settings-recovery-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 16px;
+  margin-top: 4px;
+  border-top: 1px solid var(--cink-edge);
+}
+html[data-cink-theme] .settings-recovery-dialog-footer .settings-recovery-primary {
+  background: var(--cink-accent);
+  color: var(--cink-bg);
+}
+@media (max-width: 650px) {
+  .settings-recovery-dialog-header, .settings-recovery-dialog-body { padding: 14px; }
+}
+
+.settings-recovery-dialog .settings-recovery-dialog-body { gap: 12px; }
+html[data-cink-theme] .settings-backup-primary {
+ background: var(--cink-accent) !important;
+ color: var(--cink-bg) !important;
+}
+.react-settings-mobile { display: none; }
+.react-settings-layout .settings-group[hidden] { display: none !important; }
+::highlight(settings-match) { background: var(--mint); color: var(--bg); }
+.react-settings-layout .setting-match-field { outline: 1px solid color-mix(in srgb,var(--mint) 65%,var(--edge)); outline-offset: 4px; border-radius: 4px; }
+@media (max-width: 650px) {
+  .react-settings-layout .react-settings-mobile { display: block; }
+  .react-settings-layout .react-settings-tabs { display: none; }
+}
+
+.react-settings-layout .settings-section-select { display: none !important; }
+.react-settings-layout .react-settings-tabs { display: flex !important; }
+.react-settings-layout select,
+.react-settings-layout input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]) {
+  min-height: 42px;
+}
+.react-settings-layout select {
+  background-color: var(--cink-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%2392a1ba' stroke-width='2' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+  padding-right: 32px;
+}
+.react-settings-layout button[data-variant="solid"],
+html[data-cink-theme] .react-settings-layout .settings-recovery-primary {
+  background: var(--cink-accent);
+  color: var(--cink-bg);
+}
+@media (max-width: 650px) {
+  .react-settings-layout .settings-section-select { display: block !important; }
+  .react-settings-layout .react-settings-tabs { display: none !important; }
+}
+
+/* General cards follow the legacy panel's 18px vertical rhythm. */
+.settings-panel .general-controls {
+  display: flex !important;
+  flex-direction: column;
+  gap: 0 !important;
+}
+.settings-panel .general-controls > .settings-form,
+.settings-panel .general-controls > form {
+  margin: 14px 0 18px;
+}
+.settings-panel .general-controls > .box.controls-box {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px !important;
+  padding: 16px;
+  width: 100%;
+}
+.settings-panel .general-controls > .box.controls-box:last-of-type {
+  margin-bottom: 0 !important;
+}
+.settings-panel .general-controls .usage-grid { margin-top: 2px; }
+.settings-panel .general-controls .settings-form select {
+  min-height: 42px;
+  padding-right: 32px;
+}
+.settings-panel .settings-form .primary,
+.settings-panel .notice-types-form .primary,
+.settings-panel .backup-primary {
+  background: var(--mint) !important;
+  color: var(--bg) !important;
+  border-color: transparent !important;
+}
+
+html body .react-settings-layout .general-controls {
+  gap: 14px !important;
+}
+html body .react-settings-layout .general-controls > .box.controls-box,
+html body .react-settings-layout .general-controls > .settings-form {
+  margin: 0 !important;
+}
+html body .react-settings-layout .notification-controls {
+  gap: 14px !important;
+}
+html body .react-settings-layout .notification-controls > .box.notice-form {
+  margin: 0 !important;
+}
+/* Match the actual border-box heights of native and Chakra controls. */
+html body .react-settings-layout :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select) {
+  box-sizing: border-box !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  max-height: 42px !important;
+}
+html body .react-settings-layout .chakra-native-select__root {
+  height: 42px !important;
+}
+html body .react-settings-layout .chakra-native-select__field {
+  background-image: none !important;
+}
+/* Center the single Chakra indicator against the control's border box. */
+html body .react-settings-layout .settings-backup-fields .chakra-native-select__root {
+  position: relative;
+}
+html body .react-settings-layout .settings-backup-fields .chakra-native-select__field {
+  display: block !important;
+  margin: 0 !important;
+}
+html body .react-settings-layout .settings-backup-fields .chakra-native-select__indicator {
+  position: absolute !important;
+  top: 50% !important;
+  right: 10px !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  display: grid !important;
+  place-items: center;
+  height: 16px;
+  width: 16px;
+  pointer-events: none;
+}
+
+.settings-new-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cink-accent);
+  background: color-mix(in srgb, var(--cink-accent) 15%, var(--cink-card));
+}
+
+/* Match the compact legacy Settings heading and search rhythm at every nesting level. */
+.react-settings-layout .settings-panel h2,
+.react-settings-layout .settings-panel .chakra-heading {
+  font-size: 17px !important;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -.3px;
+}
+.react-settings-layout .settings-panel h2 + p {
+  margin: 5px 0 18px;
+  line-height: 1.6;
+}
+.react-settings-layout .settings-search-field {
+  width: min(360px, 100%);
+  max-width: 360px;
+  align-self: flex-start;
+}
+.react-settings-layout .settings-search-field input {
+  height: 40px;
+  min-height: 40px;
+  line-height: 22px;
+  padding: 8px 12px;
+  margin: 5px 0 0;
+}
+.react-settings-layout > .settings-panel {
+  padding: clamp(16px, 2.5vw, 30px);
+}
+.react-settings-layout .settings-panel.nested-settings-panel { padding: 0; }
+
+/* Match the legacy navigation-to-panel spacing and nested surfaces. */
+.react-settings-layout .react-settings-tabs {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  gap: 5px;
+}
+.react-settings-layout .react-settings-tabs button {
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--cink-soft);
+}
+.react-settings-layout .react-settings-tabs button[aria-current="page"] {
+  color: var(--cink-accent);
+}
+.react-settings-layout .settings-search-field input {
+  background: var(--cink-bg);
+  border: 1px solid var(--cink-edge);
+  height: 44px;
+  min-height: 44px;
+}
+.react-settings-layout .settings-group {
+  background: var(--cink-card);
+  border: 1px solid var(--cink-edge);
+  padding: 0 12px;
+}
+.react-settings-layout .settings-group > summary {
+  padding: 12px 0 !important;
+  font-size: 14px;
+  font-weight: 700 !important;
+}
+.react-settings-layout .settings-group > .settings-subsection {
+  padding: 0 0 12px;
+}
+
+html[data-cink-theme] .react-settings-layout .settings-search-field input,
+html[data-cink-theme] .react-settings-layout .settings-panel select,
+html[data-cink-theme] .react-settings-layout .settings-panel input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]) {
+  background-color: var(--cink-bg);
+}
+html[data-cink-theme] .react-settings-layout .settings-panel.nested-settings-panel {
+  background: transparent;
+}
+html[data-cink-theme] .react-settings-layout .settings-group {
+  background: var(--cink-card);
+}
+html[data-cink-theme] .react-settings-layout .react-settings-tabs button {
+  font-weight: 500;
+}

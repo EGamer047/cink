@@ -1,0 +1,32 @@
+.directory-page { display: grid; gap: 16px; }
+.directory-page article > header h2, .react-modal:has(.directory-form) > header h2 { font-weight: 700 !important; }
+.directory-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--edge); padding: 14px 0; flex-wrap: wrap; }
+.directory-row > div { flex: 1; min-width: 130px; }
+.directory-row small { display: block; color: var(--soft); }
+.directory-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 6px; color: var(--gold); background: color-mix(in srgb,var(--gold) 11%,transparent); }
+.directory-icon.remote { color: var(--blue); background: color-mix(in srgb,var(--blue) 11%,transparent); }
+.directory-icon svg { width: 23px; height: 23px; }
+.react-modal:has(.directory-form), .react-modal:has(.directory-picker) { width: min(740px,96vw); max-width: 96vw; }
+.directory-form { display: grid; gap: 12px; }
+.directory-form label { display: grid; gap: 5px; }
+.directory-form input, .directory-form select { margin: 0 !important; width: 100%; }
+.directory-form footer, .directory-picker footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--edge); padding-top: 16px; }
+.directory-form > button { justify-self: start; }
+.directory-path, .directory-picker { border: 1px solid var(--edge); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.directory-path button, .directory-crumbs, .directory-folder-list button { display: flex; align-items: center; gap: 8px; }
+.directory-path button { justify-self: start; }
+.directory-path .directory-icon, .directory-folder-list .directory-icon { width: 24px; height: 24px; flex: 0 0 24px; background: transparent; }
+.directory-crumbs { flex-wrap: wrap; }
+.directory-crumbs span { display: inline-flex; white-space: nowrap; align-items: center; }
+.directory-picker-heading { display: flex; justify-content: space-between; }
+.directory-folder-list { display: grid; gap: 5px; min-height: 60px; }
+.directory-folder-list button span:not(.directory-icon) { flex: 1; text-align: left; }
+.directory-form .bad, .directory-page .bad { color: var(--red) !important; }
+.react-modal .directory-form footer .bad { background: var(--red) !important; color: var(--bg) !important; }
+.react-modal .directory-form .primary, .react-modal .directory-picker .primary { background: var(--mint) !important; color: var(--bg) !important; }
+
+.directory-icon { width: 48px; height: 48px; flex-basis: 48px; }
+.directory-folder-list { max-height: min(360px,45vh); overflow: auto; }
+.directory-mount-label { display: grid; gap: 5px; }
+.directory-mount-label select { margin: 0 !important; width: 100%; }
+.directory-path .directory-icon, .directory-folder-list .directory-icon { width: 24px; height: 24px; flex-basis: 24px; }

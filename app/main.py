@@ -215,6 +215,15 @@ class RunProgress:
             self.data["phase"] = old_phase
             self.data["current"] = next(iter(self.currents.values()), None)
 
+    def cancel_active_files(self):
+        # Called after transfer workers have stopped.
+        with PROGRESS_LOCK:
+            for item in self.data["items"]:
+                if item["status"] in ("Transferring", "Preparing", "Verifying"):
+                    item["status"] = "Cancelled"
+            self.currents.clear()
+            self.data["current"] = None
+
     def snapshot(self):
         with PROGRESS_LOCK:
             return progress_snapshot(self.data)
@@ -568,7 +577,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.7.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.01", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
@@ -712,7 +721,7 @@ def ssh_hostname(host, port):
 
 class PinnedHostKey(paramiko.MissingHostKeyPolicy):
     def missing_host_key(self, client, hostname, key):
-        if preference("ssh-host-key:" + hostname) != ssh_fingerprint(key):
+        if preference("ssh-host-key:" + hostname.lower()) != ssh_fingerprint(key):
             raise paramiko.SSHException("SSH host key requires approval")
 
 
@@ -1066,6 +1075,7 @@ def run_job(jid,analyze=False,retry_path=None):
     counts.update(removed=0, planned_removals=0, planned_folders=0, created_folders=0)
     seen = set()
     acquired = False
+    status = "error"
     try:
         progress.update(phase="Queued")
         acquired = SYNC_QUEUE.acquire(jid, job_row["priority"], cancel,
@@ -1383,7 +1393,9 @@ def run_job(jid,analyze=False,retry_path=None):
         if acquired:
             SYNC_QUEUE.release()
         if remote: remote.close()
-        progress.update(phase="Finished")
+        if status == "cancelled":
+            progress.cancel_active_files()
+        progress.update(phase="Cancelled" if status == "cancelled" else "Finished")
         counts["progress"] = progress.snapshot()
     try:
         summary=json.dumps(counts)
@@ -2484,20 +2496,25 @@ async def restore_backup(request: Request):
 @app.post('/api/settings/check-updates')
 def check_updates():
     url=os.getenv('CINK_RELEASE_URL','')
-    if not valid_service_url(url, https_only=True): raise HTTPException(503,'No HTTPS release feed is configured.')
+    if url and not valid_service_url(url, https_only=True):
+        raise HTTPException(503,'The configured release feed must use HTTPS.')
     try:
-        with requests.get(url,timeout=10,allow_redirects=False,stream=True) as response:
-            if response.status_code != 200:
-                raise ValueError("Unexpected response")
-            body = bytearray()
-            for block in response.iter_content(4096):
-                body.extend(block)
-                if len(body) > 65536:
-                    raise ValueError("Feed too large")
-        latest=str(json.loads(body)['version']).removeprefix('v')
-        from .releases import version_tuple
+        from .releases import github_latest_version, version_tuple
+        if url:
+            with requests.get(url,timeout=10,allow_redirects=False,stream=True) as response:
+                if response.status_code != 200:
+                    raise ValueError("Unexpected response")
+                body = bytearray()
+                for block in response.iter_content(4096):
+                    body.extend(block)
+                    if len(body) > 65536:
+                        raise ValueError("Feed too large")
+            latest=str(json.loads(body)['version']).removeprefix('v')
+        else:
+            latest=github_latest_version(os.getenv('CINK_GITHUB_REPOSITORY','EGamer047/cink'),
+                                         os.getenv('CINK_GITHUB_TOKEN') or None)
         newer=version_tuple(latest)>version_tuple(app.version)
-    except Exception: raise HTTPException(502,'Could not read the release feed.')
+    except Exception: raise HTTPException(502,'Could not check for updates. Check network access and release repository permissions.')
     event('info','Update check completed')
     return {'installed':app.version,'latest':latest,'update_available':newer,'install_available':False}
 

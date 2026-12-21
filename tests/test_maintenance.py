@@ -126,6 +126,11 @@ class Maintenance(unittest.TestCase):
 
     def test_update_feed_validation_and_failures(self):
         with foundation.server() as request:
+            with patch.dict(os.environ, {"CINK_RELEASE_URL": ""}), \
+                 patch("app.releases.github_latest_version", return_value=main.app.version):
+                result = request("POST", "/api/settings/check-updates")
+                self.assertEqual(result.status_code, 200)
+                self.assertFalse(result.json()["update_available"])
             with patch.dict(os.environ, {"CINK_RELEASE_URL": "http://example.com"}):
                 self.assertEqual(request("POST", "/api/settings/check-updates").status_code, 503)
             response = MagicMock()

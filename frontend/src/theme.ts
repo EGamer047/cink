@@ -1,3 +1,4 @@
+import "./settings/theme-controls.css";
 import { createSystem, defaultConfig, defineConfig } from "@chakra-ui/react";
 const tokens = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }]));
 export const system = createSystem(defaultConfig, defineConfig({
@@ -16,15 +17,26 @@ export const palettes: Record<string,string> = {
   mint:"#54dcba", ocean:"#75b2ff", violet:"#b299ff", amber:"#f7bd67",
   rose:"#fa83b3", teal:"#42c9d1", indigo:"#939dff", lime:"#a6d66f"
 };
+const lightPalettes:Record<string,string> = {
+ mint:"#087961", ocean:"#2563be", violet:"#7347c7", amber:"#985904",
+ rose:"#ad245e", teal:"#08767d", indigo:"#454fc2", lime:"#50751b"
+};
 export function applyThemePreferences(theme: keyof typeof themeStyles) {
   const root = document.documentElement;
   root.dataset.cinkTheme = theme;
+  root.dataset.theme = theme;
   for (const [key,value] of Object.entries(themeStyles[theme])) root.style.setProperty("--cink-"+key,value);
   const mode = theme === "light" ? "light" : "dark";
   const palette = localStorage.getItem("palette-"+mode) || "mint";
   const custom = localStorage.getItem("custom-"+mode);
-  const accent = palette === "custom" && custom && /^#[0-9a-f]{6}$/i.test(custom) ? custom : palettes[palette] || palettes.mint;
-  root.style.setProperty("--cink-accent", accessibleAccent(accent, mode));
+  const validCustom = custom && /^#[0-9a-f]{6}$/i.test(custom);
+  const selected = palette === "custom" && validCustom
+    ? accessibleAccent(custom, mode)
+    : (mode === "light" ? lightPalettes[palette] || lightPalettes.mint : palettes[palette] || palettes.mint);
+  root.style.setProperty("--cink-accent", selected);
+  for (const key of ["bg","card","edge","ink","soft"] as const) root.style.setProperty("--"+key,themeStyles[theme][key]);
+  root.style.setProperty("--mint",selected);
+  root.style.setProperty("--hover",theme==="light"?"#edf2fa":theme==="windows95"?"#d0d0d0":"#20293b");
 }
 export type ThemePreference = keyof typeof themeStyles;
 export function setThemePreference(theme: ThemePreference) {

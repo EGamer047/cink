@@ -1,0 +1,78 @@
+.source-card > header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.source-card .source-empty { display: block; text-align: center; padding: 30px 8px; border: 0; color: var(--soft); }
+.source-card .source-empty .source-icon { display: grid; margin: 0 auto; color: var(--mint); background: color-mix(in srgb,var(--mint) 11%,transparent); }
+.source-card .source-empty b { display: block; color: var(--ink); margin: 9px 0 3px; }
+.source-card > header > .primary { margin-left: auto; }
+.source-card .source-row, .source-card .source-empty { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--edge); flex-wrap: wrap; }
+.source-card .source-row:last-child { padding-bottom: 0; }
+.source-icon { width: 38px; height: 38px; display: grid; place-items: center; flex: 0 0 38px; border-radius: 9px; color: var(--soft); background: var(--hover); }
+.source-icon svg { width: 21px; height: 21px; }
+.source-icon-sftp { color: var(--mint); background: color-mix(in srgb,var(--mint) 15%,transparent); }
+.source-icon-ftp { color: var(--gold); background: color-mix(in srgb,var(--gold) 15%,transparent); }
+.source-icon-ftps, .source-icon-smb { color: var(--blue); background: color-mix(in srgb,var(--blue) 15%,transparent); }
+.source-icon-webdav { color: var(--purple); background: color-mix(in srgb,var(--purple) 15%,transparent); }
+.source-grow, .source-empty > div { flex: 1; min-width: 140px; }
+.source-grow small, .source-empty small { display: block; color: var(--soft); }
+.source-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.source-badge { color: var(--soft); border: 1px solid var(--edge); padding: 3px 8px; border-radius: 20px; font-size: 12px; }
+.react-modal:has(.source-editor), .react-modal:has(.source-browser), .react-modal:has(.source-confirm), .react-modal:has(.source-review-footer) { width: min(740px,96vw); max-width: 96vw; }
+.source-editor { display: grid; gap: 12px; }
+.source-editor .pair { gap: 12px; }
+.source-editor label { display: grid; gap: 5px; }
+.source-editor :is(input,select) { margin: 0 !important; }
+.source-editor .source-password { position: relative; }
+.source-password input { padding-right: 64px !important; }
+.source-password > button { position: absolute; right: 4px; bottom: 4px; padding: 5px 8px; border: 0; background: transparent; }
+.source-editor .source-path { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 10px; }
+.source-editor .source-hint, .source-editor .bad { margin: 0; font-size: 13px; }
+.source-editor > button { justify-self: start; }
+.source-editor > footer, .source-confirm > footer, .source-review-footer, .source-browser > footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 8px; }
+.source-browser .source-breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.source-browser-heading { display: flex; justify-content: space-between; margin: 14px 0 8px; }
+.source-folder-list { display: grid; gap: 6px; min-height: 60px; }
+.source-folder-list .remote-folder { display: flex; align-items: center; gap: 10px; text-align: left; }
+.source-folder-list .remote-folder svg { width: 20px; height: 20px; color: var(--gold); }
+.source-folder-list .remote-folder span { flex: 1; }
+@media(max-width:520px) {
+ .source-editor .source-path { grid-template-columns: minmax(0,1fr); }
+ .source-actions { width: 100%; }
+}
+.source-password > button svg { width: 20px; height: 20px; display: block; }
+.source-card > header small { margin-left: auto; color: var(--soft); }
+.source-card .source-actions .bad { color: var(--red) !important; }
+.react-modal:has(.source-editor) > header h2,
+.react-modal:has(.source-browser) > header h2,
+.react-modal:has(.source-confirm) > header h2 { font-weight: 700; }
+.source-editor .pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.source-editor .source-path { grid-template-columns: minmax(0,1fr); align-items: start; }
+.source-editor .source-path > button { justify-self: start; display: inline-flex; align-items: center; gap: 7px; }
+.source-editor .source-path > button svg { width: 18px; height: 18px; }
+.source-editor .source-hint { color: var(--red); }
+.react-modal .source-editor .primary, .react-modal .source-browser .primary {
+ background: var(--mint) !important; color: var(--bg) !important; border-color: transparent !important;
+}
+.source-browser .source-breadcrumbs { align-items: center; gap: 5px; }
+.source-browser .source-breadcrumbs span { display: inline-flex; align-items: center; white-space: nowrap; }
+.source-browser .source-breadcrumbs .link { display: inline-flex; padding: 3px 5px; line-height: 1.4; }
+.source-browser .source-folder-list { gap: 3px; }
+.source-browser .remote-folder { padding: 8px 10px; min-height: 36px; }
+@media(max-width:520px) { .source-editor .pair { grid-template-columns: minmax(0,1fr); } }
+.react-modal .source-editor .pair { grid-template-columns: repeat(2,minmax(0,1fr)); } @media(max-width:520px) { .react-modal .source-editor .pair { grid-template-columns: minmax(0,1fr); } }
+.source-confirm .bad { background: var(--red) !important; color: var(--bg) !important; border-color: transparent !important; }
+.cink-react .source-card > header > h2 { font-weight: 700 !important; font-size: 20px; }
+.source-card .source-icon { width: 48px; height: 48px; flex: 0 0 48px; } .source-card .source-icon svg { width: 23px; height: 23px; } .source-icon-sftp { color: var(--mint); background: color-mix(in srgb,var(--mint) 11%,transparent); }
+
+dialog.wait-dialog[open] {
+ position: fixed !important;
+ inset: 0 !important;
+ margin: auto !important;
+ width: min(380px,90vw) !important;
+ height: fit-content !important;
+ max-height: calc(100dvh - 24px);
+ display: block !important;
+ padding: 20px;
+}
+dialog.wait-dialog .wait-content { display: flex; align-items: center; gap: 14px; }
+.source-card .source-badge.paused { background: color-mix(in srgb,var(--gold) 16%,var(--card)); color: var(--gold); padding: 3px 9px; border: 0; border-radius: 20px; font-weight: 600; font-size: inherit; }
+[data-theme=windows95] .source-card .source-badge.paused { background: #d4d0c8; color: #000080; border-radius: 0; }
+.source-editor .source-password > button { top: 26px; bottom: auto; }

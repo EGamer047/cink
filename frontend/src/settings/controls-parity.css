@@ -1,0 +1,78 @@
+.settings-panel{background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:clamp(16px,2.5vw,30px);min-width:0;color:var(--ink)}
+.settings-panel.nested-settings-panel{background:transparent;border:0;border-radius:0;padding:0}
+.settings-panel .box{padding:16px;margin:16px 0;border:1px solid var(--edge);border-radius:6px;background:var(--card);width:100%}
+.settings-panel .box h3{margin:0 0 8px}
+.settings-panel .box p{margin:6px 0 12px;line-height:1.6}
+.settings-panel .settings-form{width:100%;max-width:none;display:grid;gap:14px}
+.settings-panel .settings-form button,.settings-panel .box button{width:auto;justify-self:start}
+html[data-cink-theme] .settings-panel button.primary{background:var(--mint);color:var(--bg);border-color:transparent}
+.settings-panel .controls-box{display:grid;gap:10px}
+.settings-panel .controls-box .switch{justify-self:start}
+.settings-panel .switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer}
+.settings-panel .switch input,.settings-panel .segmented-setting input{position:absolute;width:1px!important;height:1px!important;opacity:0}
+.settings-panel .switch-track{width:38px;height:22px;border-radius:20px;background:var(--edge);border:1px solid var(--soft);position:relative;flex:none}
+.settings-panel .switch-track:after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--ink)}
+.settings-panel .switch input:checked+.switch-track{background:var(--mint);border-color:var(--mint)}
+.settings-panel .switch input:checked+.switch-track:after{transform:translateX(16px);background:#10201c}
+.settings-panel .segmented-setting{border:0;padding:0;display:flex;gap:6px}
+.settings-panel .segmented-setting label{position:relative;width:auto}
+.settings-panel .segmented-setting span{display:block;border:1px solid var(--edge);border-radius:6px;padding:9px 16px}
+.settings-panel .segmented-setting input:checked+span{border-color:var(--mint);color:var(--mint);background:var(--hover)}
+.settings-panel .password-wrap,.password-wrap{position:relative;display:block;margin:5px 0 12px}
+.settings-panel .password-wrap input,.password-wrap input{width:100%;margin:0!important;padding-right:46px!important}
+.settings-panel .password-preview,.password-preview{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:34px!important;height:34px;border:0;background:transparent;color:var(--soft);padding:6px;display:grid;place-items:center}
+.password-preview svg{width:19px;height:19px}
+.settings-panel .usage-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:10px;margin-top:12px}
+.settings-panel .metric-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px;border:1px solid color-mix(in srgb,var(--metric-color) 25%,var(--edge));border-radius:8px;background:linear-gradient(135deg,color-mix(in srgb,var(--metric-color) 9%,var(--card)),var(--card))}
+.settings-panel .metric-title{font-size:13px;color:var(--soft)}
+.settings-panel .metric-value{display:flex;align-items:center;gap:10px}
+.settings-panel .metric-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:7px;color:var(--metric-color);background:color-mix(in srgb,var(--metric-color) 15%,var(--card))}
+.settings-panel .metric-icon svg{width:19px;height:19px}
+.settings-panel .metric-value strong{font-size:20px;line-height:1.3}
+.settings-panel .avatar-settings{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.settings-panel .upload-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--edge);border-radius:8px;padding:9px 12px;cursor:pointer}
+.settings-panel .upload-avatar input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.settings-panel .upload-avatar:focus-within{outline:2px solid var(--blue)}
+.settings-panel .account-security hr{border:0;border-top:1px solid var(--edge);margin:16px 0}
+.settings-panel .notice-form{margin:16px 0}
+.settings-panel .notice-form button{width:auto}
+.settings-panel .settings-group{border:1px solid var(--edge);border-radius:8px;margin:12px 0;padding:0 14px;background:var(--bg)}
+.settings-panel .settings-group>summary{cursor:pointer;color:var(--mint);font-weight:700;padding:12px 0}
+.settings-panel .settings-group>div{padding:0 0 14px}
+.cink-toast{position:fixed;bottom:20px;right:20px;z-index:1000;display:flex;align-items:center;gap:12px;max-width:min(420px,92vw);background:var(--card);border:1px solid var(--mint);border-radius:10px;padding:12px 16px;color:var(--ink);box-shadow:0 6px 22px #0004}
+.cink-toast.error{border-color:var(--red)}
+
+.settings-panel .avatar-preview,.settings-panel .profile-avatar{width:64px;height:64px;flex:none;display:block}
+.settings-panel .profile-avatar{object-fit:cover}
+.settings-panel .avatar-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.settings-panel .settings-form{gap:14px}
+.settings-panel h2{font-size:24px;font-weight:700;line-height:1.3}
+.settings-panel .box>p{margin:6px 0 12px;line-height:1.6}
+.settings-search-field{max-width:360px}
+.settings-search-field input{margin-top:5px;width:100%}
+.settings-panel .account-security{margin-top:24px}
+.settings-panel .account-security hr{margin:22px 0 16px}
+
+.settings-panel.nested-settings-panel h2{font-size:17px!important;line-height:1.4;letter-spacing:-.3px;font-weight:700}
+.settings-panel .account-security button svg{width:19px;height:19px;flex:none}
+
+.settings-panel .account-security h3{font-size:17px;font-weight:700;color:var(--ink);margin:0 0 8px}
+.settings-panel .account-security hr{margin:8px 0!important}
+.settings-panel .account-security p{margin:6px 0 12px}
+
+.settings-panel .account-security>.chakra-stack{gap:0!important}
+.settings-panel .account-security .chakra-stack>div:has(button){margin:12px 0}
+.settings-panel .account-security hr{margin:16px 0!important}
+
+/* Legacy notification types keep each event and the save action distinct. */
+.settings-panel .notice-types-form{display:grid;gap:10px}
+.settings-panel .notice-types-form>label{display:flex;align-items:center;gap:8px;margin:0;min-height:26px}
+.settings-panel .notice-types-form>label input{margin:0!important;flex:none}
+.settings-panel .notice-types-form>button{justify-self:start;margin-top:6px}
+
+/* The stack supplies the spacing between these two General settings cards. */
+.settings-panel .general-controls > .controls-box { margin: 0; }
+
+/* Stack gaps already provide the legacy spacing between Settings cards. */
+.settings-panel .chakra-stack > .box { margin: 0; }
+.settings-panel > .settings-groups > .settings-group { margin: 0; }

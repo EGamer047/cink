@@ -21,6 +21,47 @@ def version_tuple(value):
     return parts + (0,) * (4 - len(parts))
 
 
+def latest_tag_version(tags):
+    versions = []
+    for tag in tags:
+        name = tag.get("name", "")
+        if not isinstance(name, str):
+            continue
+        name = name.removeprefix("v")
+        try:
+            versions.append((version_tuple(name), name))
+        except ValueError:
+            continue
+    if not versions:
+        raise ValueError("No version tags found")
+    return max(versions)[1]
+
+
+def github_latest_version(repository, token=None):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise ValueError("Invalid GitHub repository")
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Cink",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    tags = []
+    opener = build_opener(NoRedirect)
+    for page in range(1, 11):
+        url = f"https://api.github.com/repos/{repository}/tags?per_page=100&page={page}"
+        with opener.open(Request(url, headers=headers), timeout=10) as response:
+            body = response.read(262145)
+            has_next = 'rel="next"' in response.headers.get("Link", "")
+        if len(body) > 262144:
+            raise ValueError("GitHub tags response is too large")
+        entries = json.loads(body)
+        if not isinstance(entries, list):
+            raise ValueError("Invalid GitHub tags response")
+        tags.extend(entries)
+        if not has_next:
+            return latest_tag_version(tags)
+    raise ValueError("GitHub tag history exceeds the check limit")
+
+
 def verify_release(envelope, public_key, repository):
     payload = base64.b64decode(envelope["payload"], validate=True)
     signature = base64.b64decode(envelope["signature"], validate=True)

@@ -154,6 +154,12 @@ class Security(unittest.TestCase):
                 main.run_job(jid)
                 self.assertNotIn(data["password"], request("GET", "/api/runs").text)
 
+    def test_pinned_host_key_normalizes_hostname(self):
+        with patch.object(main, "preference", return_value="fingerprint") as preference, \
+             patch.object(main, "ssh_fingerprint", return_value="fingerprint"):
+            main.PinnedHostKey().missing_host_key(None, "[HOST.Example]:2222", object())
+            preference.assert_called_once_with("ssh-host-key:" + main.ssh_hostname("HOST.Example", 2222))
+
     def test_provider_identity(self):
         data = dict(host="example.invalid", username="test", password="secret",
                     protocol="webdav", port=8443, path="/", verify_tls=True)

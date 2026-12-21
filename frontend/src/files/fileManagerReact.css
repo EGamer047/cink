@@ -1,0 +1,42 @@
+#file-manager { display: grid; gap: 16px; }
+#file-manager svg { width: 20px; height: 20px; flex: none; }
+#file-manager .fm-navigation button { display: inline-flex; align-items: center; gap: 6px; }
+#file-manager .fm-name .link { text-align: left; border: 0; background: transparent; padding: 5px; flex: 1; overflow-wrap: anywhere; }
+#file-manager .fm-menu-trigger { width: 34px; height: 32px; padding: 4px; display: grid; place-items: center; }
+#file-manager .fm-menu-items { top: 100%; }
+#file-manager .fm-selection { flex-wrap: wrap; }
+.fm-text-editor { width: 100%; min-height: 55vh; font: 14px/1.55 Consolas, monospace; }
+.react-modal:has(.fm-text-editor) { width: min(1100px, 96vw); max-width: 96vw; }
+#file-manager .fm-menu-items :is(button,a) { display: flex; align-items: center; justify-content: flex-start; gap: 9px; } #file-manager .fm-menu-items svg { width: 17px; height: 17px; }
+#file-manager .fm-toolbar { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+#file-manager .fm-toolbar label { display: grid !important; flex: 1 1 220px; width: auto; gap: 6px; align-items: stretch; }
+#file-manager .fm-toolbar :is(input,select) { width: 100%; }
+#file-manager .fm-menu-items.fm-menu-up { top: auto; bottom: 100%; }
+#file-manager .fm-menu-items .bad, #file-manager .fm-selection .bad { color: var(--red); }
+#file-manager .fm-selection button { display: inline-flex; align-items: center; gap: 6px; }
+.react-modal:has(.fm-dialog-form) { width: min(740px, 96vw); max-width: 96vw; }
+.react-modal:has(.fm-dialog-form) > header { border-bottom: 1px solid var(--edge); padding-bottom: 16px; }
+.react-modal .fm-dialog-form > footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 16px; }
+.react-modal .fm-dialog-form .primary { background: var(--cink-accent, var(--mint)); color: var(--bg); }
+.react-modal .fm-dialog-form .bad { color: var(--red); }
+html[data-cink-theme] #file-manager .fm-row:hover {
+ background: color-mix(in srgb, var(--cink-accent) 12%, var(--cink-card)) !important;
+}
+html[data-cink-theme] #file-manager .fm-name .link {
+ color:var(--mint);
+}
+html[data-cink-theme] #file-manager .fm-name .link:hover {
+ text-decoration:underline;
+}
+
+.fm-upload-dialog {width:min(720px,94vw)!important}
+.fm-upload-dialog > header {justify-content:flex-start;gap:12px}
+.fm-upload-dialog .fm-upload-body {display:grid;gap:10px}
+.fm-upload-dialog .fm-activity-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:10px}
+.fm-upload-dialog .fm-activity-metrics span {font-size:12px;color:var(--soft)}
+.fm-upload-dialog .fm-activity-metrics b {display:block;font-size:14px;color:var(--ink)}
+.fm-upload-dialog .fm-chart-label {display:flex;justify-content:space-between}
+.fm-upload-dialog footer {display:flex;justify-content:flex-end}
+
+#file-manager > header h2 { font-size:17px; font-weight:700; letter-spacing:-.3px; }
+html[data-cink-theme] #file-manager .fm-crumbs button { color:var(--cink-accent); }

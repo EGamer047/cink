@@ -1,0 +1,17 @@
+.release-notes .release-card {background:var(--cink-card); overflow:hidden}
+.release-heading {cursor:pointer; padding:16px 20px; line-height:1.5}
+.release-heading::marker {color:var(--cink-accent)}
+.release-title {font-size:1.08rem; font-weight:700}
+.release-current {display:inline-block; margin-left:8px; padding:2px 8px; border-radius:5px; font-size:.75rem; font-weight:600; background:color-mix(in srgb,var(--mint, #54dcba) 15%,transparent); color:var(--mint, #54dcba)}
+.release-heading time {display:inline-block; margin-left:12px; font-size:.85rem; color:var(--cink-soft)}
+.release-body {border-top:1px solid var(--cink-edge); padding:16px 20px 20px}
+.release-description {line-height:1.6}
+.release-section {margin-top:18px}
+.release-section ul, .react-modal .whats-new-content ul {list-style:disc outside; padding-left:24px; margin:8px 0 0; line-height:1.6}
+.release-section li + li, .react-modal .whats-new-content li + li {margin-top:6px}
+.release-section li::marker, .react-modal .whats-new-content li::marker {color:var(--cink-accent)}
+@media(max-width:480px) {
+ .release-heading {padding:12px}
+ .release-body {padding:12px}
+ .release-heading time {display:block; margin-left:0}
+}
