@@ -41,10 +41,10 @@ from fastapi.responses import JSONResponse
 from starlette.background import BackgroundTask
 from .config import load_config, credential_key
 from . import storage
-from . import dashboard, metrics, update_client
+from . import dashboard, metrics, log_retention, avatars
 from . import backups
 from . import file_manager as fm
-from . import checkpoints, space, file_rules, bandwidth, job_queue, folder_monitor, trash_cleanup, remote_sync, remote_write
+from . import checkpoints, space, file_rules, bandwidth, job_queue, folder_monitor, trash_cleanup, remote_sync, remote_write, two_way
 from .maintenance import copy_database, stamp_backup, prepare_recovery, activate_recovery
 from . import auth
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
@@ -186,6 +186,34 @@ class RunProgress:
             if current:
                 current["done"] += size
 
+    def verification_started(self, name, size, phase, status="Verifying"):
+        with PROGRESS_LOCK:
+            ident = threading.get_ident()
+            previous = self.currents.get(ident)
+            previous = dict(previous) if previous else None
+            current = self.currents.setdefault(ident, dict(path=name, size=size, done=0))
+            current.update(status=status, work_phase=phase, verify_done=0, verify_total=size)
+            old_phase = self.data["phase"]
+            self.data["phase"] = phase
+            return previous, old_phase
+
+    def verification_read(self, size):
+        with PROGRESS_LOCK:
+            current = self.currents.get(threading.get_ident())
+            if current:
+                current["verify_done"] = current.get("verify_done", 0) + size
+
+    def verification_ended(self, state):
+        previous, old_phase = state
+        with PROGRESS_LOCK:
+            ident = threading.get_ident()
+            if previous is None:
+                self.currents.pop(ident, None)
+            else:
+                self.currents[ident] = previous
+            self.data["phase"] = old_phase
+            self.data["current"] = next(iter(self.currents.values()), None)
+
     def snapshot(self):
         with PROGRESS_LOCK:
             return progress_snapshot(self.data)
@@ -300,13 +328,15 @@ def transfer_failure_reason(exc):
     return "Transfer failed. Check source, destination and connection settings."
 
 
-def file_digest(path, cancel=None):
+def file_digest(path, cancel=None, on_bytes=None):
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             if cancel and cancel.is_set():
                 raise InterruptedError("Verification cancelled")
             digest.update(block)
+            if on_bytes:
+                on_bytes(len(block))
     return digest.digest()
 
 
@@ -507,6 +537,8 @@ async def lifespan(app):
     global DB, MOUNTS, CIPHER, sched
     DB, MOUNTS, CIPHER = load_config()
     initialize(DB, CIPHER)
+    with db() as c:
+        log_retention.prune(c)
     if not preference("backup_notice_types_initialized", False):
         types = preference("notification_types", DEFAULT_NOTICE_TYPES)
         save_preference("notification_types", list(dict.fromkeys([*types, "backup_success", "backup_error"])))
@@ -521,6 +553,8 @@ async def lifespan(app):
                       max_instances=1, coalesce=True, next_run_time=datetime.now(timezone.utc))
         sched.add_job(clean_expired_trash, "interval", hours=1, id="trash-retention-cleanup",
                       max_instances=1, coalesce=True)
+        sched.add_job(prune_history, "interval", hours=1, id="history-retention",
+                      max_instances=1, coalesce=True)
         refresh_schedule()
         refresh_backup_schedule()
         event("info", "Application started")
@@ -533,7 +567,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.5", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.6", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 
@@ -556,6 +590,10 @@ def event(level,message):
     with db() as c:
         c.execute('insert into app_events(ts,level,message) values(?,?,?)',(time.time(),level,message))
         c.execute('delete from app_events where id not in (select id from app_events order by id desc limit 2000)')
+
+def prune_history():
+    with db() as c:
+        log_retention.prune(c)
 
 def app_timezone():
     return preference('timezone',os.getenv('TZ','UTC'))
@@ -1041,7 +1079,9 @@ def run_job(jid,analyze=False,retry_path=None):
         j["file_rules"] = json.loads(j["file_rules"])
         j["bandwidth"] = json.loads(j["bandwidth"])
         validate_job(Job(**{k:v for k,v in j.items() if k != "schedule_ui"}))
-        if j.get("dest_connection"):
+        if j["sync_mode"] == "two_way":
+            two_way.sync(__import__(__name__, fromlist=[""]), j, analyze, retry_path, cancel, progress, counts, logs)
+        elif j.get("dest_connection"):
             remote_sync.sync(__import__(__name__, fromlist=[""]), j, analyze, retry_path, cancel, progress, counts, logs)
         else:
             root=safe_path(j["dest_mount"],j["dest_path"])
@@ -1226,8 +1266,11 @@ def run_job(jid,analyze=False,retry_path=None):
                                 return
                             if size is not None and temp.stat().st_size != size:
                                 raise ValueError("Transfer length mismatch")
-                            if file_digest(temp, cancel) != writer.digest.digest():
-                                raise ValueError("Staged file checksum mismatch")
+                            if j["verify_transfers"]:
+                                from .verification import track
+                                with track(progress, relative, temp.stat().st_size, "Verifying staged file") as report:
+                                    if file_digest(temp, cancel, report) != writer.digest.digest():
+                                        raise ValueError("Staged file checksum mismatch")
                             if source:
                                 after = source.stat()
                                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
@@ -1332,6 +1375,8 @@ def run_job(jid,analyze=False,retry_path=None):
         status='cancelled' if cancel.is_set() else ('error' if counts['errors'] else 'analyzed' if analyze else 'success')
     except InterruptedError:
         status='cancelled'
+    except remote_write.RemoteSyncError as e:
+        status='error'; counts['errors']+=1; logs.append(str(e))
     except Exception as e: status='error'; counts['errors']+=1; logs.append('Operation failed. Check paths, permissions and connection settings.')
     finally:
         if acquired:
@@ -1512,14 +1557,22 @@ def update_connection(cid: str, x: ConnectionUpdate):
     port = x.port or DEFAULT_PORTS[x.protocol]
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT protocol,host,port,username FROM connections WHERE id=?", (cid,)).fetchone()
+        row = c.execute("SELECT protocol,host,port,username,path FROM connections WHERE id=?", (cid,)).fetchone()
         if row is None:
             raise HTTPException(404, "Connection not found")
         encrypted = None
         if x.password is not None:
             encrypted = CIPHER.encrypt(x.password.encode()).decode()
-        elif tuple(row) != (x.protocol, x.host, port, x.username):
+        elif tuple(row)[:4] != (x.protocol, x.host, port, x.username):
             raise HTTPException(400, "Enter a password for the changed server or account")
+        if tuple(row) != (x.protocol, x.host, port, x.username, x.path):
+            c.execute("""DELETE FROM two_way_state WHERE job_id IN
+                         (SELECT id FROM jobs WHERE source_connection=? OR dest_connection=?)""", (cid, cid))
+            c.execute("""DELETE FROM remote_sync_state WHERE job_id IN
+                         (SELECT id FROM jobs WHERE source_connection=? OR dest_connection=?)""", (cid, cid))
+            for job in c.execute("SELECT id FROM jobs WHERE source_connection=? OR dest_connection=?", (cid, cid)).fetchall():
+                c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)",
+                          ("remote-history-disabled:" + job["id"], "true"))
         c.execute("""UPDATE connections SET name=?,protocol=?,host=?,port=?,username=?,
                      path=?,verify_tls=?,password=coalesce(?,password) WHERE id=?""",
                   (x.name, x.protocol, x.host, port, x.username, x.path, x.verify_tls, encrypted, cid))
@@ -1783,6 +1836,14 @@ def normalize_schedule(job):
         return job.model_copy(update={"cron": "0 0 1 * *"})
     return job
 def validate_job(job):
+    if job.sync_mode == "two_way":
+        if job.delete_extras or job.trash_retention_days or job.watch_enabled:
+            raise HTTPException(400, "Two-way sync does not support mirror, Trash cleanup or folder monitoring.")
+        if job.source_type == "connection":
+            with db() as c:
+                source = c.execute("SELECT protocol FROM connections WHERE id=?", (job.source_connection,)).fetchone()
+            if not source or source["protocol"] not in remote_write.SUPPORTED:
+                raise HTTPException(400, "Two-way sync requires a local, SFTP, SMB or WebDAV source.")
     if job.watch_enabled and job.source_type != "local":
         raise HTTPException(400, "Folder monitoring requires a local source")
     dest = None
@@ -1857,7 +1918,9 @@ def save_job(x:Job):
         c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (int(x.watch_enabled), x.watch_delay, jid))
         c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (x.trash_retention_days, jid))
         c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (int(x.verify_contents), jid))
+        c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (int(x.verify_transfers), jid))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
+        c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (x.sync_mode, jid))
         save_directory_refs(c, jid, x)
     refresh_schedule();event('info',f'“{x.name}” was created.');return {'id':jid}
 @app.put('/api/jobs/{jid}')
@@ -1866,7 +1929,13 @@ def update_job(jid,x:Job):
     validate_job_settings(x)
     validate_job(x)
     with editable_job(jid) as c:
-        previous = c.execute("SELECT interval,cron FROM jobs WHERE id=?", (jid,)).fetchone()
+        previous = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        identity = ("source_type", "source_mount", "source_connection", "source_path", "dest_mount", "dest_connection", "dest_path", "sync_mode")
+        if any(previous[k] != getattr(x, k) for k in identity):
+            c.execute("DELETE FROM two_way_state WHERE job_id=?", (jid,))
+            c.execute("DELETE FROM remote_sync_state WHERE job_id=?", (jid,))
+            c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)",
+                      ("remote-history-disabled:" + jid, "true"))
         if (previous["interval"], previous["cron"]) != (x.interval, x.cron):
             c.execute("UPDATE jobs SET schedule_anchor=? WHERE id=?", (time.time(), jid))
             if not x.schedule_ui:
@@ -1883,7 +1952,9 @@ def update_job(jid,x:Job):
         c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (int(x.watch_enabled), x.watch_delay, jid))
         c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (x.trash_retention_days, jid))
         c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (int(x.verify_contents), jid))
+        c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (int(x.verify_transfers), jid))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
+        c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (x.sync_mode, jid))
         save_directory_refs(c, jid, x)
     refresh_schedule();event('info',f'“{x.name}” was updated.');return {'status':'saved'}
 @app.get('/api/jobs/{jid}/failed-files')
@@ -1946,7 +2017,9 @@ def duplicate_job(jid):
         c.execute("UPDATE jobs SET watch_enabled=?,watch_delay=? WHERE id=?", (d["watch_enabled"], d["watch_delay"], d["id"]))
         c.execute("UPDATE jobs SET trash_retention_days=? WHERE id=?", (d["trash_retention_days"], d["id"]))
         c.execute("UPDATE jobs SET verify_contents=? WHERE id=?", (d["verify_contents"], d["id"]))
+        c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (d["verify_transfers"], d["id"]))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (d["dest_connection"], d["id"]))
+        c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (d["sync_mode"], d["id"]))
     return {'id':d['id']}
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid):
@@ -1954,11 +2027,18 @@ def delete_job(jid):
         c.execute('delete from jobs where id=?',(jid,))
         c.execute('delete from state where job_id=?',(jid,))
         c.execute('delete from failed_files where job_id=?',(jid,))
+        c.execute('delete from two_way_state where job_id=?',(jid,))
+        c.execute('delete from remote_sync_state where job_id=?',(jid,))
+        c.execute('delete from preferences where key=?',("remote-history-disabled:" + jid,))
     refresh_schedule();return {'status':'deleted'}
 @app.post('/api/jobs/{jid}/reset')
 def reset_job(jid):
     with editable_job(jid) as c:
         c.execute('delete from state where job_id=?',(jid,))
+        c.execute('delete from two_way_state where job_id=?',(jid,))
+        c.execute('delete from remote_sync_state where job_id=?',(jid,))
+        c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)",
+                  ("remote-history-disabled:" + jid, "true"))
     return {'status':'state reset'}
 @app.get('/api/runs')
 def runs(job_id:str|None=None):
@@ -2000,7 +2080,8 @@ def settings():
         idle = auth.idle_minutes(c)
     return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
             'critical_verification':preference('critical_verification',True),
-            'clock_hours':preference('clock_hours','auto'),'clock_date':preference('clock_date','short'),
+            'clock_hours':preference('clock_hours','24'),'clock_date':preference('clock_date','short'),
+            'avatar':preference('avatar',None),
             'profile':preference('profile',{'display_name':'Owner','email':''}),
             'notification_types':preference('notification_types',DEFAULT_NOTICE_TYPES),
             'notifications':{k:{'enabled':v.get('enabled',False),'configured':bool(v.get('token')),
@@ -2056,7 +2137,27 @@ def sync_usage():
             coalesce(sum(CASE WHEN json_valid(summary) THEN
                 coalesce(json_extract(summary,'$.downloaded'),0) ELSE 0 END),0) AS files
             FROM runs WHERE status IN ('success','error','cancelled','interrupted')""").fetchone()
-    return dict(row)
+    archived = preference("archived_usage", {"runs": 0, "bytes": 0, "files": 0})
+    return {k: row[k] + archived.get(k, 0) for k in ("runs", "bytes", "files")}
+
+class AvatarChange(BaseModel):
+    action: Literal["generate", "upload", "reset"]
+    image: str = Field(default="", max_length=350000)
+
+@app.put("/api/settings/avatar")
+def change_avatar(data: AvatarChange):
+    if data.action == "generate":
+        value = {"seed": uuid.uuid4().hex}
+    elif data.action == "upload":
+        try:
+            value = {"png": avatars.normalize(data.image)}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+    else:
+        value = None
+    save_preference("avatar", value)
+    event("info", "Profile image updated")
+    return {"avatar": value}
 
 @app.put('/api/settings/profile')
 def profile_settings(data:ProfileSettings):
@@ -2099,7 +2200,13 @@ def test_notice(provider:str):
 @app.get('/api/logs')
 def application_logs():
     with db() as c:
-        return [dict(r) for r in c.execute('select ts,level,message from app_events order by ts desc limit 500')]
+        return [dict(r) for r in c.execute('select ts,level,message from app_events order by ts desc limit 2000')]
+
+@app.get('/api/logs/runs')
+def application_run_logs():
+    with db() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT id,job_id,start,status FROM runs WHERE status != 'running' ORDER BY start DESC LIMIT 2000")]
 
 @app.get('/api/settings/details')
 def application_details():
@@ -2109,7 +2216,7 @@ def application_details():
         counts = {table: c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                   for table in ("jobs", "runs", "connections", "directories")}
     return {'name':'Cink','version':app.version,'update_check_available':bool(os.getenv('CINK_RELEASE_URL')),
-            'update_install_available':Path("/run/cink-updater/control.sock").exists(),
+            'update_install_available':False,
             'schema_version':schema,'records':counts,'disk':{'total':usage.total,'used':usage.used,'free':usage.free}}
 
 @app.get('/api/settings/resources')
@@ -2375,15 +2482,6 @@ async def restore_backup(request: Request):
 
 @app.post('/api/settings/check-updates')
 def check_updates():
-    if Path("/run/cink-updater/control.sock").exists():
-        try:
-            item = update_client.request("/check")
-            from .releases import version_tuple
-            return {"installed": app.version, "latest": item["version"],
-                    "update_available": version_tuple(item["version"]) > version_tuple(app.version),
-                    "install_available": True}
-        except (OSError, ValueError, KeyError):
-            raise HTTPException(502, "Could not verify the signed release feed.") from None
     url=os.getenv('CINK_RELEASE_URL','')
     if not valid_service_url(url, https_only=True): raise HTTPException(503,'No HTTPS release feed is configured.')
     try:
@@ -2396,56 +2494,12 @@ def check_updates():
                 if len(body) > 65536:
                     raise ValueError("Feed too large")
         latest=str(json.loads(body)['version']).removeprefix('v')
-        def version_parts(v): return tuple(int(p) for p in v.split('.'))
-        newer=version_parts(latest)>version_parts(app.version)
+        from .releases import version_tuple
+        newer=version_tuple(latest)>version_tuple(app.version)
     except Exception: raise HTTPException(502,'Could not read the release feed.')
     event('info','Update check completed')
-    return {'installed':app.version,'latest':latest,'update_available':newer}
+    return {'installed':app.version,'latest':latest,'update_available':newer,'install_available':False}
 
-
-@app.post("/api/settings/install-update")
-def install_update():
-    global UPDATING
-    if not Path("/run/cink-updater/control.sock").exists():
-        raise HTTPException(503, "The optional Docker updater is not configured.")
-    with GUARD:
-        if UPDATING or LOCKS or BACKUP_LOCK.locked() or not FILESYSTEM.acquire(blocking=False):
-            raise HTTPException(409, "Finish active syncs and file operations before updating.")
-        UPDATING = True
-    try:
-        backup = DB.parent / ("pre-update-" + uuid.uuid4().hex + ".sqlite3")
-        copy_database(DB, backup)
-        backup.chmod(0o600)
-        result = update_client.request("/install", {"installed": app.version})
-    except Exception:
-        with GUARD:
-            UPDATING = False
-            FILESYSTEM.release()
-        raise HTTPException(502, "Could not start the Docker updater.") from None
-
-    def monitor():
-        global UPDATING
-        while True:
-            time.sleep(3)
-            try:
-                state = update_client.request("/status")
-            except (OSError, ValueError):
-                continue
-            if state["status"] in ("failed", "completed"):
-                with GUARD:
-                    UPDATING = False
-                    FILESYSTEM.release()
-                return
-    threading.Thread(target=monitor, daemon=True).start()
-    return result
-
-
-@app.get("/api/settings/update-status")
-def update_status():
-    try:
-        return update_client.request("/status")
-    except (OSError, ValueError):
-        raise HTTPException(503, "Docker updater unavailable.") from None
 
 @app.get('/api/files')
 def list_files(mount:str,path:str=''):

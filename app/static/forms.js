@@ -30,6 +30,9 @@ function directoryLabel(d){
  const name=d.name||dirs.find(x=>x.id===d.id)?.name
  return (name?name+' · ':'')+locationPath(d)
 }
+function storageSymbol(d){
+ return d.remote?(sources.find(s=>s.id===d.remote)?.protocol||'folder'):'folder'
+}
 const locationName=d=>(d.remote?sourceName(d.remote):d.mount)+'/'+(d.path||'').replace(/^\/+/,'')
 const available=d=>d.remote?sources.some(s=>s.id===d.remote):mounts.some(m=>m.available&&m.id===d.mount)
 const option=(v,label)=>`<option value="${esc(v)}">${esc(label)}</option>`
@@ -127,7 +130,7 @@ function sourceForm(done, source){
 }
 function directoryPage(){
  return `<article><header><h2>Saved directories</h2></header>
- ${dirs.map((d,i)=>`<div class="line">${tile(pages[2],'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${btn('Edit','edit-directory '+i)}${btn('Remove','forget '+i,'bad')}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
+   ${dirs.map((d,i)=>`<div class="line">${tile(storageSymbol(d),d.remote?'blue':'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${btn('Edit','edit-directory '+i)}${btn('Remove','forget '+i,'bad')}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
  <article><h2>Mounted storage</h2>${mounts.map(m=>`<div class="line">${tile(pages[2],'blue')}<div class="grow">${esc(m.id)}<small>${esc(m.path)} · ${m.available?'Available':'Unavailable'}</small></div></div>`).join('')||'<p>No mounts configured.</p>'}</article>`
 }
 function directoryForm(done,destination=false,existing){
@@ -173,33 +176,40 @@ function directoryForm(done,destination=false,existing){
 }
 function jobForm(j){
  const f=modal(j?'Edit sync job':'New sync job',`
+ <section class="sync-mode-options" aria-label="Sync direction">
+ <h3>Sync direction</h3>
+ ${[['one_way','One-way sync','Copy changes from source to destination.','arrow'],['two_way','Two-way sync','Share changes between both folders.','mode']].map(([v,title,desc,symbol])=>`<label class="sync-mode-card"><input type="radio" name="sync_mode" value="${v}" ${(j?.sync_mode||'one_way')===v?'checked':''}>${icon(symbol)}<span><b>${title}</b><small>${desc}</small></span></label>`).join('')}
+ <small class="two-way-help" hidden>Two-way sync restores missing files from the other folder. When both sides change, the left folder wins and the right folder’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>
+ </section>
  ${field('Sync job name','name',j?.name,'required placeholder="Weekly media backup"')}
- ${['From · Source directory','To · Destination directory'].map((label,i)=>`<div class="box"><label>${label}<select required name="dir${i}"></select></label><button type="button" class="link">${icon('plus')}Add directory</button></div>`).join('')}
- <small>Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination.</small>
- <div class="box"><h3>One-way sync</h3>
- <label>Queue priority <select name="priority">${[[0,'Low'],[1,'Normal'],[2,'High']].map(([v,l])=>`<option value="${v}" ${v===(j?.priority??1)?'selected':''}>${l}</option>`).join('')}</select></label>
- <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
- <fieldset class="connection-count"><legend>Simultaneous file connects</legend><div>${[1,2,3,4].map(n=>`<label><input type="radio" name="parallel_transfers" value="${n}" ${n===(j?.parallel_transfers||1)?'checked':''}><span>${n}</span></label>`).join('')}</div></fieldset>
- <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
- <label class="switch"><input type="checkbox" name="verify_contents" ${j?.verify_contents?'checked':''}><span class="switch-track" aria-hidden="true"></span>Compare local file contents</label>
- <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
- <label class="switch"><input type="checkbox" name="watch_enabled" ${j?.watch_enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Monitor local source folder</label>
+ ${['From · Source directory','To · Destination directory'].map((label,i)=>`<div class="box"><label><span class="directory-role">${label}</span><select required name="dir${i}"></select></label><button type="button" class="link">${icon('plus')}Add directory</button></div>`).join('')}
+ <small class="directory-help"></small>
+ <div class="box"><h3>Sync settings</h3>
+ <div class="setting-group"><label>Queue priority <select name="priority">${[[0,'Low'],[1,'Normal'],[2,'High']].map(([v,l])=>`<option value="${v}" ${v===(j?.priority??1)?'selected':''}>${l}</option>`).join('')}</select></label>
+ <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small></div>
+ <div class="one-way-only"><div class="setting-group"><fieldset class="connection-count"><legend>Simultaneous file transfers</legend><div>${[1,2,3,4].map(n=>`<label><input type="radio" name="parallel_transfers" value="${n}" ${n===(j?.parallel_transfers||1)?'checked':''}><span>${n}</span></label>`).join('')}</div></fieldset>
+ <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small></div>
+ <div class="setting-group"><label class="switch"><input type="checkbox" name="verify_contents" ${j?.verify_contents?'checked':''}><span class="switch-track" aria-hidden="true"></span>Compare local file contents</label>
+ <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small></div></div>
+ <div class="one-way-only"><label class="switch"><input type="checkbox" name="watch_enabled" ${j?.watch_enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Monitor local source folder</label>
  <label>Quiet period in seconds <input type="number" min="10" max="86400" name="watch_delay" value="${j?.watch_delay??60}"></label>
- <small>Local folders are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
+ <small>Local folders are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small></div>
  <h3>Transfer safety</h3>
- <label>Maximum attempts <input type="number" name="retry_attempts" min="1" max="8" required value="${j?.retry_attempts??3}"></label>
- <label>Retry delay in seconds <input type="number" name="retry_delay" min="1" max="60" required value="${j?.retry_delay??1}"></label>
+ <div class="setting-group"><label class="switch"><input type="checkbox" name="verify_transfers" ${j?.verify_transfers===false||j?.verify_transfers===0?'':'checked'}><span class="switch-track" aria-hidden="true"></span>Verify transferred files</label>
+ <small>Read back each staged file and compare its checksum before publishing. This adds disk or network reads. Two-way conflict detection still compares existing files.</small></div>
+ <div class="one-way-only"><label>Maximum attempts <input type="number" name="retry_attempts" min="1" max="8" required value="${j?.retry_attempts??3}"></label>
+ <label>Retry delay in seconds <input type="number" name="retry_delay" min="1" max="60" required value="${j?.retry_delay??1}"></label></div>
  <label>Minimum free space in MiB <input type="number" name="reserve_mib" min="0" max="1048576" required value="${j?.reserve_mib??0}"></label>
  <small>Transfers stop when the destination cannot accommodate the file and reserved space.</small>
- <label>Cink Trash retention in days <input type="number" min="0" max="3650" name="trash_retention_days" value="${j?.trash_retention_days??0}"></label>
- <small>Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
+ <div class="one-way-only"><label>Cink Trash retention in days <input type="number" min="0" max="3650" name="trash_retention_days" value="${j?.trash_retention_days??0}"></label>
+ <small>Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small></div>
  <details ${j?.bandwidth?.rate_kib||j?.bandwidth?.scheduled_kib!=null?'open':''}><summary>Bandwidth limits</summary>
  <label>Normal limit (KiB/s) <input type="number" min="0" max="10485760" name="rate_kib" value="${j?.bandwidth?.rate_kib??0}"></label>
  <label>Scheduled limit (KiB/s) <input type="number" min="0" max="10485760" name="scheduled_kib" value="${j?.bandwidth?.scheduled_kib??''}"></label>
  <div class="pair"><label>From <input type="time" name="bandwidth_start" value="${esc(j?.bandwidth?.start||'')}"></label><label>Until <input type="time" name="bandwidth_end" value="${esc(j?.bandwidth?.end||'')}"></label></div>
  <small>Zero means unlimited. Leave the scheduled limit and times blank to disable the daily schedule. Times use ${esc(zone)}. Parallel transfers share the job limit.</small></details>
- <label class="switch"><input type="checkbox" name="delete_extras" ${j?.delete_extras?'checked':''}><span class="switch-track" aria-hidden="true"></span>Mirror · Remove destination-only files</label>
- <small>Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small></div>
+ <div class="one-way-only"><label class="switch"><input type="checkbox" name="delete_extras" ${j?.delete_extras?'checked':''}><span class="switch-track" aria-hidden="true"></span>Mirror · Remove destination-only files</label>
+ <small>Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small></div></div>
 
  <div class="box schedule-editor"><h3>Schedule</h3><small>Runs use the server time zone ${esc(zone)}.</small>
  <label class="switch"><input type="checkbox" name="enabled" ${j&&!j.enabled?'':'checked'}><span class="switch-track" aria-hidden="true"></span>Run sync automatically</label>
@@ -234,12 +244,12 @@ function jobForm(j){
  if(Number(data.trash_retention_days)>0&&Number(data.trash_retention_days)!==(j?.trash_retention_days||0)&&!await confirmApp('Enable automatic Trash cleanup?','Expired Cink Trash run folders will be permanently deleted, including anything added inside them.'))throw Error('Cleanup setting was not saved.')
  await api(j?'jobs/'+j.id:'jobs',j?'PUT':'POST',{
  name:data.name.trim(),source_type:a.remote?'connection':'local',source_connection:a.remote||null,source_mount:a.remote?null:a.mount,source_path:src,dest_mount:b.mount||'',dest_connection:b.remote||null,dest_path:dst,source_directory:a.id||null,dest_directory:b.id||null,
- delete_extras:!!data.delete_extras,parallel_transfers:Number(data.parallel_transfers)||1,interval:0,cron:data.enabled?(data.cron?.trim()||'0 0 1 * *'):'',automatic:!!data.enabled,
+ sync_mode:data.sync_mode||'one_way',delete_extras:!!data.delete_extras,parallel_transfers:Number(data.parallel_transfers)||1,interval:0,cron:data.enabled?(data.cron?.trim()||'0 0 1 * *'):'',automatic:!!data.enabled,
  priority:Number(data.priority??1),
- verify_contents:!!data.verify_contents,
+ verify_contents:!!data.verify_contents,verify_transfers:!!data.verify_transfers,
  watch_enabled:!!data.watch_enabled,watch_delay:Number(data.watch_delay)||60,
  trash_retention_days:Number(data.trash_retention_days)||0,
- retry_attempts:Number(data.retry_attempts),retry_delay:Number(data.retry_delay),reserve_mib:Number(data.reserve_mib),
+ retry_attempts:Number(data.retry_attempts)||j?.retry_attempts||3,retry_delay:Number(data.retry_delay)||j?.retry_delay||1,reserve_mib:Number(data.reserve_mib),
  file_rules:{extensions:data.rule_extensions||'',...Object.fromEntries(['min_size_mib','max_size_mib','min_age_minutes','max_age_minutes'].map(k=>[k,data['rule_'+k]===''||data['rule_'+k]==null?null:Number(data['rule_'+k])]))},
  bandwidth:{rate_kib:Number(data.rate_kib)||0,scheduled_kib:data.scheduled_kib===''?null:Number(data.scheduled_kib),start:data.bandwidth_start||'',end:data.bandwidth_end||''},
  schedule_ui:readSchedule(),
@@ -274,6 +284,22 @@ function jobForm(j){
  })
 
  const {mode,enabled}=f.elements
+ f.classList.add('job-editor')
+ function updateDirection(){
+  const two=f.elements.sync_mode.value==='two_way'
+  const labels=two?['Left folder','Right folder']:['From · Source directory','To · Destination directory']
+  f.querySelectorAll('.directory-role').forEach((el,i)=>el.textContent=labels[i])
+  f.querySelector('.directory-help').textContent=two
+   ?'Both folders can use local storage, SFTP, SMB or WebDAV.'
+   :'Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination.'
+  f.querySelector('.two-way-help').hidden=!two
+  f.querySelectorAll('.one-way-only').forEach(el=>{
+   el.hidden=two
+   el.querySelectorAll('input').forEach(input=>input.disabled=two)
+  })
+ }
+ f.querySelectorAll('[name="sync_mode"]').forEach(el=>el.addEventListener('change',updateDirection))
+ updateDirection()
  f.elements.parallel_transfers.value=j?.parallel_transfers||1
  const q=x=>f.querySelector(x)
  const days=['mon','tue','wed','thu','fri','sat','sun']

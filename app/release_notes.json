@@ -1,34 +1,272 @@
 [
   {
+    "version": "1.0.6",
+    "date": null,
+    "summary": "Synchronization reliability and interface improvements.",
+    "changes": {
+      "Synchronization": [
+        "Add two-way synchronization with persistent conflict tracking.",
+        "Improve remote destination transfers, repeat sync detection and optional verification."
+      ],
+      "Interface": [
+        "Improve dashboard controls, settings, notifications and profile icons.",
+        "Preserve the current page on refresh and show transfer and verification progress separately."
+      ],
+      "Administration": [
+        "Add bounded log retention and database recovery guidance.",
+        "Support container-managed updates and mobile installation."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.21",
+    "date": null,
+    "summary": "Dashboard controls, navigation and transfer metrics.",
+    "changes": {
+      "Fixes": [
+        "Add a stop control to active dashboard jobs.",
+        "Restore the selected page and settings section after refresh.",
+        "Measure remote transfer duration for average speed."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.20",
+    "date": null,
+    "summary": "Recovery compatibility for remote sync metadata.",
+    "changes": {
+      "Fixes": [
+        "Allow the remote sync metadata table in database recovery archives."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.19",
+    "date": null,
+    "summary": "Remote rerun matching and header avatar sizing.",
+    "changes": {
+      "Fixes": [
+        "Recognize unchanged previously published remote files before staging, including completed files from cancelled runs.",
+        "Constrain the header profile image to the size of the other controls."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.18",
+    "date": null,
+    "summary": "Transfer verification controls and progress.",
+    "changes": {
+      "Improvements": [
+        "Show separate copying, preparation and checksum verification progress.",
+        "Allow optional post-transfer checksum verification per sync job. Existing jobs keep verification enabled."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.17",
+    "date": null,
+    "summary": "Settings, accessibility and responsive layout refinements.",
+    "changes": {
+      "Improvements": [
+        "Add profile icons, notification dismissal and clearer recovery guidance.",
+        "Improve sync form spacing, folder direction indicators and settings navigation.",
+        "Add clock and date preferences, documentation links and bounded log retention.",
+        "Check for container updates without an in-app updater."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.16",
+    "date": null,
+    "summary": "Two-way WebDAV sync handles incomplete folder listings.",
+    "changes": {
+      "Fixes": [
+        "Check direct WebDAV file metadata when a known counterpart is missing from the folder listing, avoiding false missing-file moves."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.15",
+    "date": null,
+    "summary": "WebDAV upload verification and dashboard layout refinements.",
+    "changes": {
+      "Fixes": [
+        "Verify uploaded WebDAV content when a server returns HTTP 404 after storing the file."
+      ],
+      "Improvements": [
+        "Restore the previous dashboard chart styles and combine job names with their schedules."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.14",
+    "date": null,
+    "summary": "Dashboard refinements and WebDAV write diagnostics.",
+    "changes": {
+      "Improvements": [
+        "Use compact dashboard action buttons, coordinated charts and clearer folder summaries."
+      ],
+      "Fixes": [
+        "Check WebDAV write access before two-way transfers and report unsupported uploads clearly."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.13",
+    "date": null,
+    "summary": "Clearer account guidance during database recovery.",
+    "changes": {
+      "Improvements": [
+        "Warn that restoring replaces the current account and show a sign-in reminder after restoration."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.12",
+    "date": null,
+    "summary": "Clearer folder labels for two-way sync.",
+    "changes": {
+      "Improvements": [
+        "Show Left folder and Right folder in two-way jobs, with Source and Destination labels for one-way jobs."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.11",
+    "date": null,
+    "summary": "Two-way synchronization and a clearer sync editor.",
+    "changes": {
+      "Features": [
+        "Choose one-way or two-way sync for local, SFTP, SMB and WebDAV folders.",
+        "Track synchronized content and preserve conflicting versions. Missing files are restored from the other folder."
+      ],
+      "Improvements": [
+        "Improve spacing and direction selection in the sync job editor."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.10",
+    "date": null,
+    "summary": "Faster same-server WebDAV transfers.",
+    "changes": {
+      "Improvements": [
+        "Use server-side WebDAV COPY for compatible same-account transfers without bandwidth limits, with verification and fallback.",
+        "Show staging, upload and verification phases in sync progress."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.9",
+    "date": null,
+    "summary": "One-way remote destinations.",
+    "changes": {
+      "Features": [
+        "Copy to SFTP, SMB and WebDAV destinations with staged verification and preserved previous files."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.8",
+    "date": null,
+    "summary": "Mobile web app installation and HTTPS proxy support.",
+    "changes": {
+      "Features": [
+        "Add a standalone web app manifest, mobile icons and installation controls.",
+        "Support trusted reverse proxy configuration through Compose."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.7",
+    "date": null,
+    "summary": "WebDAV resume redirect fix.",
+    "changes": {
+      "Fixes": [
+        "Follow approved HTTPS delivery redirects before validating the resumed byte range."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.6",
+    "date": null,
+    "summary": "Change detection improvements.",
+    "changes": {
+      "Features": [
+        "Optionally compare local file contents when sizes and timestamps match."
+      ],
+      "Improvements": [
+        "Treat missing source metadata conservatively during change detection."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.5",
+    "date": null,
+    "summary": "Optional Cink Trash retention.",
+    "changes": {
+      "Features": [
+        "Configure per-job retention for mirror recovery folders. Expired folders are permanently removed by the hourly cleanup."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.4",
+    "date": null,
+    "summary": "Local folder monitoring.",
+    "changes": {
+      "Features": [
+        "Monitor local sources and start sync after a configurable quiet period."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.3",
+    "date": null,
+    "summary": "Sync job priorities.",
+    "changes": {
+      "Features": [
+        "Choose low, normal or high priority for waiting sync jobs."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.2",
+    "date": null,
+    "summary": "Scheduled transfer bandwidth limits.",
+    "changes": {
+      "Features": [
+        "Set a shared per-job bandwidth limit for parallel file transfers, with an optional daily schedule."
+      ]
+    }
+  },
+  {
+    "version": "1.0.5.1",
+    "date": null,
+    "summary": "Whole-job destination space checks.",
+    "changes": {
+      "Improvements": [
+        "Estimate destination space before sync writes, including potential conflict copies and the configured reserve.",
+        "Show per-volume space estimates in analysis and run details."
+      ],
+      "Features": [
+        "Configure size, age and extension filters alongside name and directory patterns."
+      ]
+    }
+  },
+  {
     "version": "1.0.5",
     "date": null,
-    "summary": "Transfer reliability, automation, remote destinations and mobile installation.",
+    "summary": "Transfer reliability and notification history.",
     "changes": {
       "Features": [
         "Review toast messages from the notification button.",
         "Resume interrupted sync transfers across local, SFTP, FTP/FTPS, SMB and WebDAV sources when metadata and server capabilities permit.",
         "Configure retry limits, delays and minimum free space per sync job.",
-        "Review and retry individual failed files from job details.",
-        "Configure size, age and extension filters alongside name and directory patterns.",
-        "Set a shared per-job bandwidth limit for parallel file transfers, with an optional daily schedule.",
-        "Choose low, normal or high priority for waiting sync jobs.",
-        "Monitor local sources and start sync after a configurable quiet period.",
-        "Configure per-job retention for mirror recovery folders. Expired folders are permanently removed by the hourly cleanup.",
-        "Optionally compare local file contents when sizes and timestamps match.",
-        "Add a standalone web app manifest, mobile icons and installation controls.",
-        "Support trusted reverse proxy configuration through Compose.",
-        "Copy to SFTP, SMB and WebDAV destinations with staged verification and preserved previous files."
+        "Review and retry individual failed files from job details."
       ],
       "Improvements": [
-        "Check destination space during transfers and report actionable failures.",
-        "Estimate destination space before sync writes, including potential conflict copies and the configured reserve.",
-        "Show per-volume space estimates in analysis and run details.",
-        "Treat missing source metadata conservatively during change detection.",
-        "Use server-side WebDAV COPY for compatible same-account transfers without bandwidth limits, with verification and fallback.",
-        "Show staging, upload and verification phases in sync progress."
-      ],
-      "Fixes": [
-        "Follow approved HTTPS delivery redirects before validating the resumed byte range."
+        "Check destination space during transfers and report actionable failures."
       ]
     }
   },

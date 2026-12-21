@@ -1,4 +1,4 @@
-let settingsTab=6,settingsData=null,settingsLogs=[],settingsLoading=false,settingsSearch=''
+let settingsTab=readRoute().section<0?6:readRoute().section,settingsData=null,settingsLogs=[],settingsRuns=[],settingsLoading=false,settingsSearch=''
 let appDetails=null,resourceData=null,usageData=null,backupData=null,backupLoading=false,logFilter='',logType='all'
 let changelogData=null,changelogLoading=false,changelogPopupShown=false,changelogAcknowledging=false
 let logPage=1,logPageSize=20
@@ -179,7 +179,7 @@ async function acknowledgeChangelog(){
  finally{changelogAcknowledging=false}
 }
 async function openChangelog(){
- page=4;settingsTab=8;settingsSearch='';drawer(false);render()
+ setRoute(4,8);settingsSearch='';drawer(false);render()
  if(!changelogData||changelogData.error)await loadChangelog()
  await acknowledgeChangelog()
  window.scrollTo(0,0)
@@ -213,8 +213,8 @@ function settingsContent(tab=settingsTab){
  <small>Scheduled jobs and activity use this time zone.</small>
  <label>Automatic sign out<select name="idle_minutes">${[...new Set([0,1,5,10,15,30,60,d.idle_minutes])].filter(v=>v!=null).sort((a,b)=>a-b).map(v=>`<option value="${v}" ${v===d.idle_minutes?'selected':''}>${v?v+' minutes':'Never'}</option>`).join('')}</select></label>
  <small>Background syncs continue after sign out.</small>
- <label>Clock time format<select name="clock_hours">${[['auto','System default'],['12','12-hour'],['24','24-hour']].map(([v,l])=>`<option value="${v}" ${(d.clock_hours||'auto')===v?'selected':''}>${l}</option>`).join('')}</select></label>
- <label>Clock date format<select name="clock_date">${[['short','Short date'],['long','Long date'],['iso','YYYY-MM-DD']].map(([v,l])=>`<option value="${v}" ${(d.clock_date||'short')===v?'selected':''}>${l}</option>`).join('')}</select></label>
+ <fieldset class="segmented-setting"><legend>Clock time format</legend>${[['12','12-hour'],['24','24-hour']].map(([v,l])=>`<label><input type="radio" name="clock_hours" value="${v}" ${(d.clock_hours==='12'?'12':'24')===v?'checked':''}><span>${l}</span></label>`).join('')}</fieldset>
+ <label>Clock date format<select name="clock_date">${[['short','Localized short'],['long','Localized long'],['iso','YYYY-MM-DD · 2026-12-20'],['dmy','DD/MM/YYYY · 20/12/2026'],['mdy','MM/DD/YYYY · 12/20/2026'],['dmy-dash','DD-MM-YYYY · 20-12-2026'],['day-month','20 Dec 2026'],['month-day','Dec 20, 2026']].map(([v,l])=>`<option value="${v}" ${(d.clock_date||'short')===v?'selected':''}>${l}</option>`).join('')}</select></label>
  <label class="switch"><input type="checkbox" name="dashboard_show_manual" ${d.dashboard_show_manual?'checked':''}><span class="switch-track" aria-hidden="true"></span>Show manual sync jobs on the dashboard</label>
  <small>When enabled, the Schedules card becomes Sync Jobs and includes manual jobs.</small>
  <button class="primary">Save general settings</button></form>
@@ -223,6 +223,8 @@ function settingsContent(tab=settingsTab){
  <small>When enabled, backup and recovery actions require your password and an MFA code when MFA is configured. Changing this setting always requires verification.</small></div>
  <div class="box"><h3>Lifetime sync usage</h3><small>Across all sync jobs. Transfer size includes partial transfers.</small><div id="sync-usage" class="usage-grid">${usageContent()}</div></div>`
  case 1:return `<h2>User Profile</h2><p>Manage your Cink account and sign-in security.</p>
+ <div class="box avatar-settings"><div id="avatar-preview">${avatarMarkup(d.avatar,authState?.username)}</div><div><h3>Profile image</h3><p>Use a generated icon or upload your own image.</p>
+ <div class="row"><button type="button" data-avatar-action="generate">Generate icon</button><label class="upload-avatar">Upload image<input id="avatar-upload" type="file" accept="image/*"></label><button type="button" data-avatar-action="reset">Reset</button></div></div></div>
  <form id="username-form" class="settings-form">${field('Username','username',authState?.username,'required minlength="3" maxlength="64" autocomplete="username"')}
  <label>Confirm password<input type="password" name="password" autocomplete="current-password" required></label>
  <button class="primary">Save username</button></form>
@@ -237,7 +239,7 @@ function settingsContent(tab=settingsTab){
  <p>Save each integration before sending a test message.</p>
  ${['telegram','gotify'].map(p=>{const n=d.notifications[p]||{};return `<form class="box notice-form" data-provider="${p}"><header><h3>${p==='telegram'?'Telegram':'Gotify'}</h3><small>${n.configured?'Token saved':'Not configured'}</small></header>
  <label><input name="enabled" type="checkbox" ${n.enabled?'checked':''}>Enable integration</label>
- ${p==='telegram'?'<p>Create a bot with BotFather, start a chat with it, and enter the bot token and destination chat ID.</p>':field('Server URL','url',n.url,'type="url" placeholder="https://gotify.example.com"')}
+ ${p==='telegram'?'<p>Create a bot with BotFather, start a chat with it, and enter the bot token and destination chat ID. <a href="https://core.telegram.org/bots/tutorial" target="_blank" rel="noopener noreferrer">Telegram setup guide ↗</a></p>':'<p>Create an application in Gotify and copy its application token. <a href="https://gotify.net/docs/pushmsg" target="_blank" rel="noopener noreferrer">Gotify setup guide ↗</a></p>'+field('Server URL','url',n.url,'type="url" placeholder="https://gotify.example.com"')}
  ${p==='telegram'?field('Chat ID','target',n.target,'placeholder="e.g. 123456789"'):''}
  ${field(n.configured?'Token · leave blank to keep':p==='telegram'?'Bot token':'Application token','token','','type="password" autocomplete="new-password"')}
  <div class="row"><button class="primary">Save integration</button><button type="button" data-test-notice="${p}" ${n.configured?'':'disabled'}>Send test</button></div></form>`}).join('')}</section>
@@ -249,6 +251,7 @@ function settingsContent(tab=settingsTab){
  <p>Recent application events and completed sync logs.</p>
  <div class="log-filters"><label>Search<input id="log-search" placeholder="Search events or runs" value="${esc(logFilter)}"></label>
  <label>Type<select id="log-type">${[['all','All activity'],['events','Application'],['runs','Sync runs'],['errors','Errors']].map(([v,l])=>`<option value="${v}" ${logType===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
+ <small>History is retained for 30 days, up to 2,000 application events and 2,000 completed runs. Lifetime usage totals are preserved.</small>
  <div class="log-list" id="log-entries">${logEntries()}</div>`
  case 4:return `<h2>Theme</h2><p>Choose an accent palette for each appearance.</p>
  ${['dark','light'].map(t=>`<div class="box"><h3>${t==='dark'?'Dark':'Light'} theme</h3><div class="palette-grid">${Object.entries(palettes).map(([c,color])=>`<button class="palette-card" style="--swatch:${color}" data-palette="${t}:${c}" aria-pressed="${(localStorage.getItem('palette-'+t)||'mint')===c}"><i></i>${c}</button>`).join('')}
@@ -259,10 +262,11 @@ function settingsContent(tab=settingsTab){
  <small>${appDetails?Object.entries(appDetails.records).map(([k,v])=>v+' '+k).join(' · '):'Loading application details…'}</small></div>
  <div class="box"><h3>Install Cink</h3><p>Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</p><button data-install-pwa hidden>Install app</button></div>
  <div class="box"><h3>System resources</h3><div id="resource-panel">${resourceContent()}</div></div>
- <div class="box"><h3>Updates</h3><p>Check the installed version and update availability.</p><div class="row"><button data-check-updates>Check for updates</button><button data-open-changelog>View changelog</button><button data-install-update hidden>Install update</button></div><p id="update-result" role="status"></p></div>
+ <div class="box"><h3>Updates</h3><p>Check whether a newer version is available. Update the container through your Docker manager or deployment process.</p><div class="row"><button data-check-updates>Check for updates</button><button data-open-changelog>View changelog</button></div><p id="update-result" role="status"></p></div>
  <div class="box"><h3>Database recovery</h3><p>Export the database and its credential key together. The archive contains the key in plain text. Store it securely and separately from the server.</p>
  <div class="row"><button data-recovery-export>Download recovery archive</button><button data-backup>Download database only</button></div>
- <hr><h3>Restore a fresh installation</h3><p>Extract the archive, select its SQLite backup and enter the key from credential-key.txt. Restoring replaces this installation's account and settings. Sign in afterward with the account from the backup.</p>
+ <hr><h3>Restore a fresh installation</h3><p>Extract the archive, select its SQLite backup and enter the key from credential-key.txt.</p>
+ <div class="restore-account-warning" role="note"><b>Use your old login after restoring</b><p>The backup contains your original username, password and MFA settings. Restoring signs you out and replaces the new installation’s login. Next time, enter the username and password from the backup, and use its authenticator or recovery code if asked.</p></div>
  <button data-recovery-restore>Restore backup</button><p id="backup-result" role="status"></p></div>`
  case 6:return `<h2>All Settings</h2><p>Browse settings by section.</p>${[0,1,2,3,4,5,7].map(i=>`<details class="settings-group" open><summary>${settingTabs[i]}</summary><div>${settingsContent(i)}</div></details>`).join('')}<p id="settings-no-results" hidden>No matching settings found.</p>`
  case 7:return backupContent()
@@ -271,13 +275,13 @@ function settingsContent(tab=settingsTab){
 }
 function updateProfile(){
  const b=document.querySelector('#profile-button')
- if(b)b.title=authState?.username||'User profile'
+ if(b){b.title=authState?.username||'User profile';b.innerHTML=avatarMarkup(settingsData?.avatar,authState?.username)}
 }
 async function loadLogs(){
  if(!signedIn)return
- const [events,history]=await Promise.all([api('logs'),api('runs')])
+ const [events,history]=await Promise.all([api('logs'),api('logs/runs')])
  settingsLogs=events
- runs=history
+ settingsRuns=history
  const list=$('#log-entries')
  if(!interactionHeld()&&page===4&&[3,6].includes(settingsTab)&&list&&!list.contains(document.activeElement)){
   const html=logEntries()
@@ -295,7 +299,7 @@ function friendlyEvent(message){
 function logEntries(){
  const entries=[
   ...settingsLogs.map(l=>({time:l.ts,type:'events',level:l.level,text:friendlyEvent(l.message)})),
-  ...runs.map(r=>({time:r.start,type:'runs',level:r.status,text:jobName(r),id:r.id}))
+  ...settingsRuns.map(r=>({time:r.start,type:'runs',level:r.status,text:jobName(r),id:r.id}))
  ].filter(l=>(logType==='all'||logType===l.type||logType==='errors'&&['error','interrupted'].includes(l.level))
   &&(l.text+' '+l.level).toLowerCase().includes(logFilter.toLowerCase())).sort((a,b)=>b.time-a.time)
  let day=''
@@ -394,14 +398,15 @@ function recoveryExport(){
  },'Download archive')
 }
 function recoveryRestore(){
- modal('Restore database backup',`<p>Only use this on a fresh installation. The backup's account, MFA and settings will become active after restoration.</p>
+ modal('Restore database backup',`<p>Only use this on a fresh installation.</p>
+ <div class="restore-account-warning" role="note"><b>Keep the backup account credentials ready</b><p>The username, password and MFA settings from the backup will replace your current account. You will be signed out and must use the backup account to sign in again.</p></div>
  <label>SQLite backup<input name="backup" type="file" accept=".sqlite3,.sqlite,.db" required></label>
  <label>Credential key<input name="key" type="password" autocomplete="off" required></label>
  ${criticalCredentials()}`,async(data,form)=>{
   const file=form.elements.backup.files[0]
   if(!file||file.size>64*1024*1024)throw Error('Select a SQLite backup up to 64 MiB.')
   if(!data.key||(settingsData?.critical_verification!==false&&!data.password))throw Error('Enter the credential key and any required verification.')
-  if(!await confirmApp('Restore this backup?','Your current account and settings will be replaced. You will need to sign in with the backup account.'))throw Error('Restore cancelled.')
+  if(!await confirmApp('Restore this backup?','Your current account will be replaced and you will be signed out. Make sure you know the backup account’s username, password and MFA method.'))throw Error('Restore cancelled.')
   const backup=await new Promise((resolve,reject)=>{
    const reader=new FileReader()
    reader.onload=()=>resolve(String(reader.result).split(',')[1])
@@ -409,6 +414,7 @@ function recoveryRestore(){
    reader.readAsDataURL(file)
   })
   await api('settings/restore','POST',{backup,key:data.key,password:data.password,code:data.code||''})
+  try{sessionStorage.setItem('cink-restore-signin','yes')}catch{}
   location.reload()
  },'Restore backup')
 }
@@ -454,15 +460,15 @@ document.addEventListener('click',async e=>{
   $('#log-entries').innerHTML=logEntries()
   return
  }
- const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-install-update],[data-backup],[data-recovery-export],[data-recovery-restore],[data-backup-refresh],[data-backup-run],[data-stored-backup],[data-open-changelog],[data-retry-changelog],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
+ const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-backup],[data-recovery-export],[data-recovery-restore],[data-backup-refresh],[data-backup-run],[data-stored-backup],[data-open-changelog],[data-retry-changelog],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
  if(!b)return
  e.stopPropagation()
  try{
- if(b.id==='profile-button'){page=4;settingsTab=1;drawer(false);render();if(!settingsData)await loadSettings();return}
+ if(b.id==='profile-button'){setRoute(4,1);drawer(false);render();if(!settingsData)await loadSettings();return}
  if(b.hasAttribute('data-open-changelog')){await openChangelog();return}
  if(b.hasAttribute('data-retry-changelog')){await loadChangelog();return}
  if(b.hasAttribute('data-setting')){
- settingsSearch='';settingsTab=+b.dataset.setting;render()
+ settingsSearch='';setRoute(4,+b.dataset.setting);render()
  if([3,6].includes(settingsTab))await loadLogs()
  if([5,6].includes(settingsTab))await loadResources()
  if([6,7].includes(settingsTab)&&!backupData)await loadBackupSettings()
@@ -490,26 +496,7 @@ document.addEventListener('click',async e=>{
  if(b.hasAttribute('data-check-updates')){
  const info=await api('settings/check-updates','POST').catch(err=>({error:err.message}))
  document.querySelector('#update-result').textContent=info.error||('Installed '+info.installed+' · Latest '+info.latest+(info.update_available?' · Update available':' · Up to date'))
- document.querySelector('[data-install-update]').hidden=!(info.update_available&&info.install_available)
- }
- if(b.hasAttribute('data-install-update')&&await confirmApp('Install update?','Cink will restart. Finish active syncs and back up the app data and credential key before updating.')){
- const result=document.querySelector('#update-result')
- b.disabled=true
- try{
-  await api('settings/install-update','POST')
-  result.textContent='Updating Cink. This page will reconnect after the restart.'
-  const poll=async()=>{
-   try{
-    const response=await fetch('/api/settings/update-status',{headers:{'X-Cink-Request':'1'}})
-    if(!response.ok)throw Error()
-    const state=await response.json()
-    if(state.status==='completed'){location.reload();return}
-    if(state.status==='failed'){result.textContent=state.message||'Update failed.';b.disabled=false;return}
-   }catch{}
-   setTimeout(poll,3000)
-  }
-  setTimeout(poll,3000)
- }catch(err){result.textContent=err.message;b.disabled=false}
+ if(info.update_available)document.querySelector('#update-result').textContent+=' · Update the container with your Docker manager.'
  }
  if(b.hasAttribute('data-backup'))backupAction('database')
  }catch(err){message(err.message,'error')}
@@ -518,7 +505,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='settings-search'){
   settingsSearch=e.target.value
   if(settingsSearch.trim()&&settingsTab!==6&&settingsData){
-   settingsTab=6
+   setRoute(4,6)
    panel().innerHTML=settingsContent()
    document.querySelectorAll('[data-setting]').forEach(b=>b.setAttribute('aria-selected',String(+b.dataset.setting===6)))
    loadLogs();loadResources()
@@ -543,7 +530,7 @@ document.addEventListener('change',async e=>{
   changeCriticalVerification(enabled)
  }
  if(e.target.id==='settings-section'){
-  settingsTab=Number(e.target.value);settingsSearch='';render()
+  setRoute(4,Number(e.target.value));settingsSearch='';render()
   if([3,6].includes(settingsTab))loadLogs()
   if([5,6].includes(settingsTab))loadResources()
   if([7,6].includes(settingsTab))loadBackupSettings()
@@ -601,7 +588,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 })
 document.addEventListener('click',e=>{
  if(e.target.closest('[data-local-directories]')){
- page=2
+ setRoute(2)
  render()
  directoryForm()
  }

@@ -15,9 +15,12 @@ function lockSession(){
 function showAuth(mode){
  const panel=$('#auth-panel')
  const change=mode==='change',mfa=mode==='mfa'
+ let restored=false
+ try{restored=sessionStorage.getItem('cink-restore-signin')==='yes'}catch{}
  panel.innerHTML=`<div class="auth-brand"><img src="/static/cink.svg" width="42" alt=""> Cink</div>
  <h1>${change?'Change your password':mfa?'Verify your sign in':'Sign in'}</h1>
  <p>${change?'Choose a new password to continue.':mfa?'Enter an authenticator or recovery code.':'Sign in to manage your Cink workspace.'}</p>
+ ${restored&&!change&&!mfa?'<div class="restore-account-warning" role="status"><b>Backup restored</b><p>Sign in with the username and password from the backup. Use its MFA method if prompted. The account created during fresh setup has been replaced.</p></div>':''}
  <form id="auth-form">
  ${mfa?'<label>Verification code<input name="code" autocomplete="one-time-code" required autofocus></label><label class="remember-device"><input type="checkbox" name="remember_device">Remember this device for 14 days</label><small>Use only on a private device.</small>':
  change?`<label>Username<input name="username" value="${esc(authState?.username||'admin')}" autocomplete="username" required></label>
@@ -48,6 +51,7 @@ function enterSession(state){
  if(!state.authenticated){showAuth('login');return}
  if(state.must_change){showAuth('change');return}
  signedIn=true
+ try{sessionStorage.removeItem('cink-restore-signin')}catch{}
  markActivity()
  document.body.classList.remove('auth-locked')
  $('#auth-panel').replaceChildren()

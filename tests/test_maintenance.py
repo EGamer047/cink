@@ -39,6 +39,8 @@ class Maintenance(unittest.TestCase):
         fresh_key.write_bytes(Fernet.generate_key())
         with patch.dict(os.environ, {"APP_DATA_DIR": str(fresh), "CREDENTIAL_KEY_FILE": str(fresh_key)}):
             with foundation.server() as request:
+                with main.db() as c:
+                    c.execute("UPDATE owner SET username='fresh-admin' WHERE id=1")
                 payload = {"password": password, "key": Fernet.generate_key().decode(),
                            "backup": base64.b64encode(backup).decode()}
                 self.assertEqual(request("POST", "/api/settings/restore", json=payload).status_code, 400)
@@ -47,6 +49,10 @@ class Maintenance(unittest.TestCase):
                 response = request("POST", "/api/settings/restore", json=payload)
                 response.raise_for_status()
                 self.assertEqual(request("GET", "/api/jobs").status_code, 401)
+                self.assertEqual(request("POST", "/api/auth/login",
+                    json={"username": "fresh-admin", "password": password}).status_code, 401)
+                request("POST", "/api/auth/login",
+                    json={"username": "admin", "password": password}).raise_for_status()
                 self.assertEqual(credential_key(), key)
                 with main.db() as c:
                     token = c.execute("SELECT password FROM connections").fetchone()[0]

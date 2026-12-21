@@ -3,7 +3,7 @@ import json
 import os
 import threading
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from app import main
 import test_foundation as foundation
@@ -77,6 +77,52 @@ class SyncVerification(unittest.TestCase):
             self.assertEqual(main.run_job(jid)["counts"]["downloaded"], 1)
             self.assertEqual(copied.read_bytes(), b"other")
             self.assertEqual(main.run_job(jid)["counts"]["downloaded"], 0)
+
+    def test_optional_post_transfer_verification(self):
+        source, target = self.mount / "source", self.mount / "target"
+        source.mkdir()
+        target.mkdir()
+        (source / "first").write_bytes(b"first")
+        (source / "second").write_bytes(b"second")
+        with foundation.server() as request:
+            job = dict(name="optional", source_type="local", source_mount="media",
+                       source_path="source", dest_mount="media", dest_path="target",
+                       verify_transfers=False)
+            jid = request("POST", "/api/jobs", json=job).json()["id"]
+            with patch.object(main, "file_digest", wraps=main.file_digest) as checksum:
+                self.assertEqual(main.run_job(jid)["status"], "success")
+                checksum.assert_not_called()
+            self.assertEqual((target / "first").read_bytes(), b"first")
+            (source / "third").write_bytes(b"third")
+            job["verify_transfers"] = True
+            request("PUT", f"/api/jobs/{jid}", json=job).raise_for_status()
+            with patch.object(main, "file_digest", wraps=main.file_digest) as checksum:
+                self.assertEqual(main.run_job(jid)["status"], "success")
+                self.assertTrue(checksum.called)
+
+    def test_verification_progress_is_separate_from_copy(self):
+        from app.verification import track
+        progress = main.RunProgress("verify-fixture", "run", False)
+        self.addCleanup(lambda: main.PROGRESS.pop("verify-fixture", None))
+        progress.item("file", "Transferring", 100)
+        progress.transferred(100)
+        with track(progress, "file", 100, "Verifying remote upload") as report:
+            report(40)
+            current = progress.snapshot()["currents"][0]
+            self.assertEqual((current["status"], current["verify_done"]), ("Verifying", 40))
+            self.assertEqual(progress.snapshot()["bytes_done"], 100)
+        self.assertEqual(progress.snapshot()["currents"][0]["status"], "Transferring")
+
+    def test_remote_transfer_window_records_average_speed(self):
+        from app.verification import transfer_window
+        progress = main.RunProgress("remote-speed", "run", False)
+        self.addCleanup(lambda: main.PROGRESS.pop("remote-speed", None))
+        with transfer_window(progress):
+            progress.transferred(4096)
+            self.assertGreater(progress.snapshot()["average_speed"], 0)
+        snapshot = progress.snapshot()
+        self.assertGreater(snapshot["transfer_seconds"], 0)
+        self.assertGreater(snapshot["average_speed"], 0)
 
     def test_retry_rewinds_partial_payload(self):
         progress = main.RunProgress("fixture", "run", False)

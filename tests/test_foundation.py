@@ -143,6 +143,6 @@ class Foundation(unittest.TestCase):
         with server() as request:
             self.assertEqual(request("GET", "/api/jobs").json()[0]["id"], jid)
             self.assertEqual({job.id for job in main.sched.get_jobs()},
-                             {jid, "local-folder-monitor", "trash-retention-cleanup"})
+                             {jid, "local-folder-monitor", "trash-retention-cleanup", "history-retention"})
             self.assertNotIn(data["password"], request("GET", "/api/connections").text)
             self.assertEqual(main.connrow(cid)["password"], data["password"])

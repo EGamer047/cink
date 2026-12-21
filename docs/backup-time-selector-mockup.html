@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cink time picker concepts</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101721;color:#e7eef9;font:16px system-ui;padding:16px}main{max-width:660px;margin:5vh auto;background:#182231;padding:24px;border:1px solid #344359;border-radius:18px}p,small{color:#aabbd0;line-height:1.5}button,input{font:inherit;color:inherit;background:#101721;border:1px solid #465972;border-radius:10px;padding:10px;cursor:pointer}button[aria-pressed=true],.primary{background:#294238;border-color:#a9df72;color:#b7ec89}button:focus-visible,input:focus-visible{outline:2px solid #91c8ff;outline-offset:2px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}h1{font-size:23px}.preview{display:flex;align-items:center;justify-content:space-between;border:1px solid #465972;border-radius:12px;padding:12px;margin:16px 0}dialog{background:#182231;color:inherit;border:1px solid #465972;border-radius:20px;width:min(340px,94vw);padding:20px}dialog::backdrop{background:#0009}.time{display:flex;align-items:center;justify-content:center;gap:5px}.time button{font-size:30px;font-weight:650;min-width:66px}.dial{position:relative;width:240px;height:240px;border-radius:50%;background:#101721;margin:18px auto}.dial button{position:absolute;width:34px;height:34px;border:0;border-radius:50%;padding:0;transform:translate(-50%,-50%);font-size:13px}.dial .inner{width:30px;height:30px;font-size:11px}.dial button[aria-pressed=true]{background:#a9df72;color:#101721}.actions{display:flex;justify-content:space-between;gap:8px;align-items:center}.manual{display:flex;justify-content:center;gap:8px;margin:18px 0}.manual input{width:75px;font-size:24px}.note{font-size:13px} [hidden]{display:none!important}@media(max-width:420px){main{padding:14px;margin:0 auto}body{padding:8px}}
+</style>
+<main><small>Interactive design preview</small><h1>Backup schedule</h1><p>Compare the proposed clock picker with direct entry.</p>
+<div class="row"><button id="format" aria-pressed="false">12-hour display</button></div>
+<div class="preview"><span>Backup time</span><button id="open">02:00 ▾</button></div>
+<p class="note">Select the time to open the picker. Choose an hour, then a minute. Use the keyboard entry option for exact times. Changes apply only when confirmed.</p>
+<small>Preview only · Server time zone</small></main>
+<dialog id="picker" aria-labelledby="title"><h2 id="title">Backup time</h2>
+<div class="time"><button id="hours" aria-label="Select hour"></button><b>:</b><button id="minutes" aria-label="Select minute"></button></div>
+<p id="hint" class="note" aria-live="polite"></p>
+<div class="dial" id="dial"></div>
+<div class="manual" id="manual" hidden><input id="h" aria-label="Hour" inputmode="numeric" type="number"><b>:</b><input id="m" aria-label="Minute" inputmode="numeric" type="number" min="0" max="59"></div>
+<div class="row" id="period" hidden><button id="am">AM</button><button id="pm">PM</button></div>
+<div class="actions"><button id="toggle">Keyboard entry</button><button id="cancel">Cancel</button><button id="save" class="primary">Set time</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0');
+let hour=2,minute=0,mode=24,dh=2,dm=0,part='hours',typing=false;
+function display(h,m){return (mode===24?pad(h):String(h%12||12))+':'+pad(m)+(mode===12?(h<12?' AM':' PM'):'')}
+function render(){
+ $('hours').textContent=mode===24?pad(dh):dh%12||12;$('minutes').textContent=pad(dm);
+ $('hours').setAttribute('aria-pressed',part==='hours');$('minutes').setAttribute('aria-pressed',part==='minutes');
+ $('period').hidden=mode!==12;$('am').setAttribute('aria-pressed',dh<12);$('pm').setAttribute('aria-pressed',dh>=12);
+ $('dial').hidden=typing;$('manual').hidden=!typing;$('toggle').textContent=typing?'Clock dial':'Keyboard entry';
+ $('hint').textContent=typing?'Enter an hour and minute.':part==='hours'?'Choose an hour':'Choose a minute';
+ $('h').min=mode===24?0:1;$('h').max=mode===24?23:12;
+ $('h').value=mode===24?dh:dh%12||12;$('m').value=pad(dm);
+ $('dial').replaceChildren();
+ const values=part==='hours'?Array.from({length:mode},(_,i)=>mode===12?i+1:i):Array.from({length:12},(_,i)=>i*5);
+ values.forEach(v=>{
+ const b=document.createElement('button'),inner=part==='hours'&&mode===24&&v>=12;
+ const index=part==='hours'?v%12:v/5,angle=index*Math.PI/6,r=inner?72:101;
+ b.textContent=part==='hours'&&mode===12?v:pad(v);b.className=inner?'inner':'';
+ b.style.left=(120+r*Math.sin(angle))+'px';b.style.top=(120-r*Math.cos(angle))+'px';
+ b.setAttribute('aria-pressed',part==='hours'?dh===(mode===12?(v%12+(dh>=12?12:0)):v):dm===v);
+ b.onclick=()=>{if(part==='hours'){dh=mode===12?v%12+(dh>=12?12:0):v;part='minutes'}else dm=v;render()};$('dial').append(b);
+ });
+}
+$('open').onclick=()=>{dh=hour;dm=minute;part='hours';typing=false;render();$('picker').showModal()};
+$('hours').onclick=()=>{part='hours';render()};$('minutes').onclick=()=>{part='minutes';render()};
+function read(){let h=+$('h').value,m=+$('m').value;if($('h').value===''||$('m').value===''||!$('h').checkValidity()||!$('m').checkValidity())return false;dh=mode===24?h:h%12+(dh>=12?12:0);dm=m;return true}
+$('toggle').onclick=()=>{if(typing&&!read())return;typing=!typing;render()};
+$('am').onclick=()=>{dh%=12;if(typing){$('am').setAttribute('aria-pressed','true');$('pm').setAttribute('aria-pressed','false')}else render()};
+$('pm').onclick=()=>{dh=dh%12+12;if(typing){$('am').setAttribute('aria-pressed','false');$('pm').setAttribute('aria-pressed','true')}else render()};
+$('cancel').onclick=()=>$('picker').close();
+$('save').onclick=()=>{if(typing&&!read())return;hour=dh;minute=dm;$('open').textContent=display(hour,minute)+' ▾';$('picker').close()};
+$('format').onclick=()=>{mode=mode===24?12:24;$('format').textContent=mode===12?'24-hour display':'12-hour display';$('open').textContent=display(hour,minute)+' ▾'};
+</script></html>

@@ -3,12 +3,24 @@ import posixpath
 import unittest
 from unittest.mock import patch
 
-from app import main
+from app import main, remote_sync
 import test_foundation as foundation
 
 
 class RemoteDestinations(unittest.TestCase):
     setUp = foundation.Foundation.setUp
+
+    def test_remote_metadata_matching_and_cancelled_history(self):
+        remote = (False, 100, 150.0)
+        history = (120.0, 180.0, 100)
+        self.assertTrue(remote_sync.unchanged(100, 90.0, remote, history=history))
+        self.assertFalse(remote_sync.unchanged(101, 90.0, remote, history=history))
+        self.assertFalse(remote_sync.unchanged(100, 130.0, remote, history=history))
+        self.assertFalse(remote_sync.unchanged(100, 90.0, (False, 100, 200.0), history=history))
+        state = dict(source_size=100, source_mtime=90.0, dest_size=100, dest_mtime=150.0)
+        self.assertTrue(remote_sync.unchanged(100, 90.0, remote, state=state))
+        self.assertFalse(remote_sync.unchanged(100, 91.0, remote, state=state))
+        self.assertFalse(remote_sync.unchanged(100, 90.0, (False, 100, 151.0), state=state))
 
     def test_remote_to_remote(self):
         stores = {"origin": {"file.txt": b"remote source"}, "target": {}}
@@ -115,6 +127,17 @@ class RemoteDestinations(unittest.TestCase):
                 self.assertEqual(main.run_job(jid)["status"], "success")
                 self.assertEqual(files["folder/file.txt"], b"second")
                 self.assertIn(b"first", files.values())
+                job["verify_transfers"] = False
+                request("PUT", f"/api/jobs/{jid}", json=job).raise_for_status()
+                (source / "folder" / "new.txt").write_bytes(b"unverified")
+                original_download = Remote.download_from
+                def no_stage_read(remote, path, sink, offset=0):
+                    if ".cink-upload-" in path:
+                        raise AssertionError("Unexpected checksum readback")
+                    return original_download(remote, path, sink, offset)
+                with patch.object(Remote, "download_from", no_stage_read):
+                    self.assertEqual(main.run_job(jid)["status"], "success")
+                self.assertEqual(files["folder/new.txt"], b"unverified")
             job["delete_extras"] = True
             self.assertEqual(request("PUT", f"/api/jobs/{jid}", json=job).status_code, 400)
 

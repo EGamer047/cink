@@ -57,6 +57,7 @@ class Job(BaseModel):
     dest_mount: str = ""
     dest_connection: str | None = None
     dest_path: str = ""
+    sync_mode: Literal["one_way", "two_way"] = "one_way"
     enabled: bool = True
     automatic: bool | None = None
     interval: int = Field(default=0, ge=0)
@@ -74,6 +75,7 @@ class Job(BaseModel):
     watch_delay: int = Field(default=60, ge=10, le=86400)
     trash_retention_days: int = Field(default=0, ge=0, le=3650)
     verify_contents: bool = False
+    verify_transfers: bool = True
     include_patterns: str = ""
     exclude_patterns: str = ""
 
@@ -102,8 +104,8 @@ class GeneralSettings(BaseModel):
     timezone: str
     idle_minutes: int | None = Field(default=None, ge=0, le=1440)
     dashboard_show_manual: bool | None = None
-    clock_hours: Literal["auto", "12", "24"] | None = None
-    clock_date: Literal["short", "long", "iso"] | None = None
+    clock_hours: Literal["12", "24"] | None = None
+    clock_date: Literal["short", "long", "iso", "dmy", "mdy", "dmy-dash", "day-month", "month-day"] | None = None
 
 
 class ProfileSettings(BaseModel):

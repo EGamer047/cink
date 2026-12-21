@@ -161,7 +161,7 @@ progress{width:100%;height:12px;accent-color:var(--mint);margin:8px 0}
 .stat:nth-child(3){--stat-color:var(--mint)}
 .stat:nth-child(4){--stat-color:var(--red)}
 .legend i{box-shadow:0 0 8px color-mix(in srgb,currentColor 45%,transparent)}
-@media(max-width:520px){.chart-labels small{font-size:9px}.activity-chart svg{height:160px}}
+@media(max-width:520px){.chart-labels small{font-size:9px}}
 @container(max-width:740px){
  .jobs-table{display:block}
  .jobs-heading{display:none}
@@ -507,3 +507,105 @@ article>h2+p,article>h3+p,.box>h3+p,.box>h2+p{margin-top:var(--space-sm)}
 .box>hr+h3,article>hr+h3{margin-top:var(--space-md)}
 .box>.row+hr,.box>button+hr{margin-top:var(--space-lg)}
 article>.row,.box>.row,dialog form>.row{gap:var(--space-sm)}
+
+/* Sync editor */
+.restore-account-warning{border:1px solid var(--edge);border-left:3px solid var(--gold,#d6a54e);border-radius:8px;padding:12px 14px;margin:12px 0;background:color-mix(in srgb,var(--card),#d6a54e 8%)}
+.restore-account-warning p{margin:5px 0 0;line-height:1.5}
+dialog:has(.job-editor){width:min(700px,96vw)}
+.job-editor{display:grid;gap:14px;padding:4px 8px 0 2px}
+.job-editor .box{margin:0;padding:18px}
+.job-editor label:not(.switch):not(.sync-mode-card){margin-top:8px}
+.job-editor small{line-height:1.5;margin:6px 0 12px}
+.job-editor h3{margin:0 0 10px}
+.job-editor .sync-mode-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sync-mode-options h3,.sync-mode-options .two-way-help{grid-column:1/-1}
+.job-editor .sync-mode-card{display:flex;align-items:flex-start;gap:10px;padding:14px;border:1px solid var(--edge);border-radius:12px;cursor:pointer;margin:0}
+.sync-mode-card:has(input:checked){border-color:var(--accent,#59c9bb);background:color-mix(in srgb,var(--card),#59c9bb 12%)}
+.sync-mode-card input{width:auto;margin:3px 0 0;flex:none}
+.sync-mode-card small{margin:4px 0 0}
+.job-editor [hidden]{display:none!important}
+.job-editor .one-way-only,.job-editor details{padding-top:8px}
+.job-editor .pair{gap:12px}
+@media(max-width:520px){.job-editor .sync-mode-options{grid-template-columns:1fr}.job-editor .box{padding:12px}}
+
+/* Dashboard charts and compact job controls */
+.dashboard-job{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
+.dashboard-job .grow{min-width:0;overflow-wrap:anywhere}
+.dashboard-job-actions{width:auto;display:flex;flex-wrap:nowrap;gap:5px}
+.dashboard-job-actions .icon-action{position:relative;min-width:32px;min-height:32px;padding:6px}
+.dashboard-job-actions .icon-action[data-action=dashrun]{color:var(--mint)}
+.dashboard-job-actions .icon-action[data-action=dashanalyze]{color:var(--purple)}
+.dashboard-job-actions .icon-action[data-action=dashdetails]{color:var(--blue)}
+.dashboard-job-actions .icon-action:hover:after,.dashboard-job-actions .icon-action:focus-visible:after{content:attr(aria-label);position:absolute;right:0;bottom:calc(100% + 6px);white-space:nowrap;background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:5px 8px;font-size:11px;z-index:5;pointer-events:none;box-shadow:0 3px 10px #0003}
+.folder-pair{display:grid;gap:4px;min-width:0}
+.job-folder{display:flex;gap:8px;align-items:flex-start;min-width:0;border:1px solid var(--edge);border-radius:8px;padding:7px 9px;background:var(--bg)}
+.job-folder-icon{color:var(--blue);flex:none;display:flex;padding-top:3px}
+.job-folder-icon svg{width:17px;height:17px}
+.job-folder>div{min-width:0}
+.job-folder small,.job-folder-path{display:block;color:var(--soft);font-size:11px}
+.job-folder b,.job-folder-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder-direction{font-size:12px;color:var(--soft);padding-left:12px;line-height:1}
+@container(max-width:740px){.folder-pair{grid-column:1/-1}}
+@media(max-width:520px){.dashboard-job{grid-template-columns:auto minmax(0,1fr)}.dashboard-job-actions{grid-column:2;justify-content:flex-start}}
+
+/* Sync job overview and folder layout */
+body .jobs-table{grid-template-columns:minmax(145px,1fr) minmax(220px,2.2fr) 315px}
+.job-overview{min-width:0;overflow-wrap:anywhere}
+.job-schedule{display:flex;align-items:flex-start;gap:6px;margin-top:9px;color:var(--soft);font-size:12px;line-height:1.4}
+.job-schedule svg{width:15px;height:15px;flex:none}
+.folder-pair{gap:3px}
+@container(min-width:1050px){
+ .folder-pair{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center}
+ .folder-direction{padding:0}
+}
+@container(max-width:740px){
+ body .jobs-table{display:block}
+ .jobs-row{grid-template-columns:minmax(120px,1fr) minmax(180px,2fr)}
+ .jobs-row .folder-pair{grid-column:auto}
+ .jobs-row .job-actions{grid-column:1/-1}
+}
+@container(max-width:480px){
+ .jobs-row{grid-template-columns:1fr}
+ .jobs-row .job-actions{grid-column:auto}
+}
+
+/* Direction follows the arrangement of the folder cards. */
+.folder-direction{display:grid;place-items:center;width:24px;height:24px;padding:0;justify-self:center;color:var(--soft);transform:rotate(90deg)}
+.folder-direction svg{width:18px;height:18px}
+@container(min-width:1050px){.folder-direction{transform:none}}
+@media(max-width:650px){
+ .folder-pair{position:relative;gap:8px}
+ .folder-pair .job-folder{padding-right:48px}
+ .folder-direction{position:absolute;right:5px;top:50%;width:38px;height:38px;border:1px solid var(--edge);background:var(--card);border-radius:50%;transform:translateY(-50%) rotate(90deg);z-index:1}
+ .folder-direction svg{width:22px;height:22px}
+}
+
+/* Compact, individually dismissible notices. */
+.notice-menu .notice-entry{display:grid;grid-template-columns:26px minmax(0,1fr) 26px;align-items:start;gap:9px;padding:10px;border-radius:9px}
+.notice-kind-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--hover);color:var(--blue)}
+.notice-kind-icon svg,.notice-dismiss svg{width:16px;height:16px}
+.notice-entry.success .notice-kind-icon{color:var(--mint)}
+.notice-entry.error .notice-kind-icon{color:var(--red)}
+.notice-entry.warning .notice-kind-icon{color:var(--gold)}
+.notice-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.notice-heading b{font-size:12px}
+.notice-heading time{font-size:11px;color:var(--soft);white-space:nowrap;font-weight:400}
+.notice-content p{margin:2px 0 0;font-size:13px;line-height:1.4;font-weight:400}
+.notice-menu .notice-dismiss{width:26px;height:26px;padding:4px;border:0;background:transparent;color:var(--soft);border-radius:6px}
+.notice-menu .notice-dismiss:hover{background:var(--hover);color:var(--ink)}
+
+/* Keep related labels, controls and help together in the editor. */
+.job-editor{gap:18px}
+.job-editor .box{display:grid;gap:14px}
+.job-editor h3{margin:0}
+.job-editor label:not(.switch):not(.sync-mode-card){margin-top:0}
+.job-editor small{margin:0;line-height:1.5}
+.job-editor .setting-group{display:grid;gap:6px}
+.job-editor label>input:not([type=checkbox]):not([type=radio]),.job-editor label>select,.job-editor label>textarea{margin:5px 0 0}
+.job-editor .connection-count{margin:0}
+.job-editor .connection-count legend{margin-bottom:7px}
+.job-editor .one-way-only{display:grid;gap:14px;padding:0}
+.job-editor .sync-mode-card>svg{width:20px;height:20px;flex:none;color:var(--mint)}
+.job-editor .sync-mode-card small{margin-top:4px}
+.job-editor .schedule-editor>p{margin:0}
+.job-editor details{padding-top:0}

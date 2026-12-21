@@ -38,7 +38,7 @@ The screenshots use fictional demonstration data.
 
 Configure your mounts and credential key, then start Cink with `docker compose up --build -d`. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) on the host.
 
-See [Run on Docker](#run-on-docker) below for the required setup, first sign-in, and trusted LAN configuration. Review [Docker updates](Docker-Updates.md) before enabling the update helper.
+See [Run on Docker](#run-on-docker) below for the required setup, first sign-in, and trusted LAN configuration. Review [Docker updates](Docker-Updates.md) for update-check configuration.
 
 <details>
 <summary>Regenerate the demo screenshots</summary>
@@ -49,7 +49,7 @@ On Windows with Node.js and Microsoft Edge installed, run `node scripts/readme-d
 
 ---
 
-Self-hosted, ARM64-friendly file transfer manager with a web UI, aimed at Raspberry Pi and Docker Compose. It currently provides one-way sync jobs from a local folder or an SFTP, FTP/FTPS, WebDAV, or SMB account into a mounted local folder.
+Self-hosted, ARM64-friendly file transfer manager with a web UI, aimed at Raspberry Pi and Docker Compose. It supports one-way and two-way sync between compatible local and remote directories, including SFTP, FTP/FTPS, WebDAV and SMB.
 
 ## Run on Docker
 
@@ -97,7 +97,7 @@ Removed files retain their relative paths under `.cink-trash/<run-id>/` inside t
 - Dashboard, account management, connection testing, jobs, manual and scheduled runs, cancellation, analyze, duplicate/reset/delete, filters, progress status, run logs/history, and local file browsing/actions.
 - SFTP, FTP/FTPS, WebDAV, and SMB source adapters; local folder source; local mounted destination.
 - SQLite state and encrypted stored passwords, with key supplied from a read-only mounted secret file.
-- Optional one-way Mirror. No two-way or remote-to-remote sync yet.
+- One-way Mirror and two-way sync. Two-way sync supports local, SFTP, SMB and WebDAV folders.
 - The UI and management APIs require an owner session. Use HTTPS and secure cookies when accessing over a network.
 - Current implementation has no resumable transfers or authentication-key rotation workflow. Back up the database and credential key separately, and retain the key securely.
 
@@ -142,7 +142,7 @@ Run the isolated suite with `python -m unittest discover -s tests -v` or build t
 
 To include real protocol tests, install the test dependencies in a development virtual environment with `python -m pip install -r requirements.txt -r tests/requirements-live.txt`. Set `CINK_LIVE_TESTS=1` (PowerShell: `$env:CINK_LIVE_TESTS='1'`) and run the same unittest command. The fixtures bind ephemeral loopback ports and generate temporary keys, certificates and passwords.
 
-Keep one container and one Uvicorn worker per database. Scheduling and active run locks are process-local. Stop active transfers before upgrading. Stop the service and snapshot the app_data volume before changing images. Retain the original credential key separately. Startup migrates older databases to schema 16 in a transaction and checks stored secrets before scheduling. A mismatched key or newer schema blocks startup. Restore the matching key or use the matching image. To roll back an upgrade, stop the service and restore the pre-upgrade volume snapshot with its previous image and key.
+Keep one container and one Uvicorn worker per database. Scheduling and active run locks are process-local. Stop active transfers before upgrading. Stop the service and snapshot the app_data volume before changing images. Retain the original credential key separately. Startup migrates older databases to schema 17 in a transaction and checks stored secrets before scheduling. A mismatched key or newer schema blocks startup. Restore the matching key or use the matching image. To roll back an upgrade, stop the service and restore the pre-upgrade volume snapshot with its previous image and key.
 
 ## Maintenance
 
@@ -156,7 +156,7 @@ python -m app.maintenance restore --source cink-backup.sqlite3 --output restored
 
 An offline backup can also be created with `python -m app.maintenance backup --source sync.sqlite3 --output backup.sqlite3`. Review the restored database before switching the service to it. Stop the service before replacing its active database.
 
-Telegram and Gotify tests use the saved configuration. Prefer HTTPS for Gotify to protect its token. The optional Docker updater verifies signed releases and can install published images from App Details. See [Docker updates](Docker-Updates.md) for setup and security requirements.
+Telegram and Gotify tests use the saved configuration. Prefer HTTPS for Gotify to protect its token. App Details can check a configured HTTPS release feed. Update the container using your Docker manager. See [Docker updates](Docker-Updates.md) for setup and security requirements.
 
 ## Owner access and recovery
 
@@ -232,3 +232,9 @@ The first authenticated session after a version change shows the current release
 
 See [backend batches](Backend-Development-Roadmap.md) and [feature documentation](FolderSync-Inspired-App-Feature-Documentation.md).
 For Debian and Raspberry Pi deployment checks, see [Batch 12 release testing](Release-12-Testing.md).
+
+## Two-way sync behavior
+
+Select **Two-way sync** when creating or editing a sync job. Choose separate source and destination folders. Analyze previews changes without writing files. The first run copies files missing on either side. If matching paths have different contents before a baseline exists, or both sides changed since the last successful sync, the source wins and the destination version is preserved in a hidden .cink-conflict-* file. Ordinary replacements retain a hidden .cink-version-* copy. Run logs record their locations.
+
+Deleting a file on one side restores it from the other on the next run. Deletions and renames are not propagated. Remove a file from both sides to remove it permanently from the synchronized folders. Hidden files and folders are excluded. Two-way mode does not support Mirror, Trash cleanup or folder monitoring. FTP and FTPS remain available for one-way sources. Two-way verification reads file contents on both sides, which can take time and consume network bandwidth. Transfers use temporary local disk space and verify staged content before publishing. Remote free space may be unavailable.

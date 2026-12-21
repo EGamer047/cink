@@ -27,7 +27,7 @@ let traffic=[],sampleTime=0
 let signedIn=false
 let liveProgress={},progressDialog=null
 let dashboardShowManual=false
-let clockHours='auto',clockDate='short'
+let clockHours='24',clockDate='short'
 Object.assign(paths,{
  file:'M6 3h8l4 4v14H6zM14 3v5h4',
  cpu:'M6 6h12v12H6zM9 9h6v6H9zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4',
@@ -54,7 +54,34 @@ Object.assign(paths,{
  scheduleOn:'M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4',
  scheduleOff:'M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6'
 })
-let page=0,week=false,jobs=[],sources=[],mounts=[],runs=[],active=[],zone='UTC',ready=false,timer,revision=0
+const routePages=['dashboard','sync','directories','sources','settings','files']
+const routeSections=['general','profile','notifications','logs','theme','app-details','all','backups','changelog']
+function readRoute(){
+ const [name,section]=location.hash.slice(1).split('/')
+ const pageIndex=routePages.indexOf(name)
+ return {page:pageIndex<0?0:pageIndex,section:routeSections.indexOf(section)}
+}
+function setRoute(index,section=null){
+ page=index
+ if(index===4&&section!==null)settingsTab=section
+ const hash='#'+routePages[index]+(index===4?'/'+routeSections[settingsTab]:'')
+ if(location.hash!==hash)history.pushState(null,'',hash)
+}
+function restoreRoute(){
+ const route=readRoute()
+ page=route.page
+ if(page===4)settingsTab=route.section<0?6:route.section
+ drawer(false);render()
+ if(page===0)refreshDashboard()
+ if(page===4&&signedIn){
+  if([3,6].includes(settingsTab))loadLogs()
+  if([5,6].includes(settingsTab))loadResources()
+  if([7,6].includes(settingsTab))loadBackupSettings()
+ }
+}
+window.addEventListener('popstate',restoreRoute)
+window.addEventListener('hashchange',restoreRoute)
+let page=readRoute().page,week=false,jobs=[],sources=[],mounts=[],runs=[],active=[],zone='UTC',ready=false,timer,revision=0
 let dashboardData=null,dashboardRevision=0
 let seenRunStates=null
 function observeRuns(list){
@@ -88,6 +115,7 @@ async function refreshDashboard(){
  if(page===0&&!$('dialog[open]')&&!interactionHeld())render()
 }
 paths.bell='M18 8a6 6 0 0 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10M9 21a3 3 0 0 0 6 0'
+paths.warning='M12 3 2 21h20L12 3zM12 9v5m0 3v.1'
 const noticeKey='cink-toast-history-v1'
 let noticeHistory=[]
 try{const saved=JSON.parse(localStorage.getItem(noticeKey)||'[]');if(Array.isArray(saved))noticeHistory=saved.filter(n=>typeof n.text==='string'&&Number.isFinite(n.time)).slice(0,200)}catch{}
@@ -114,10 +142,24 @@ function showNotices(){
   const list=d.querySelector('.notice-list');list.replaceChildren()
   if(!noticeHistory.length){const p=document.createElement('p');p.textContent='No notifications yet.';list.append(p)}
   for(const n of noticeHistory){
-   const item=document.createElement('article');item.className='notice-entry '+(['success','warning','error'].includes(n.type)?n.type:'success')
-   const title=document.createElement('div');title.textContent=n.text
-   const time=document.createElement('small');time.textContent=new Date(n.time).toLocaleString()+(n.read?'':' · Unread')
-   item.append(title,time);list.append(item)
+   const kind=['success','warning','error'].includes(n.type)?n.type:'info'
+   const item=document.createElement('article');item.className='notice-entry '+kind
+   const symbol=document.createElement('span');symbol.className='notice-kind-icon'
+   symbol.innerHTML=icon(kind==='warning'?'warning':kind==='error'?'error':kind==='success'?'success':'info')
+   const content=document.createElement('div');content.className='notice-content'
+   const head=document.createElement('div');head.className='notice-heading'
+   const label=document.createElement('b');label.textContent={success:'Success',error:'Failed',warning:'Warning',info:'Information'}[kind]
+   const time=document.createElement('time');time.dateTime=new Date(n.time).toISOString()
+   const minutes=Math.max(0,Math.floor((Date.now()-n.time)/60000))
+   time.textContent=minutes<1?'Now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':new Date(n.time).toLocaleDateString()
+   time.title=new Date(n.time).toLocaleString()
+   head.append(label,time)
+   const title=document.createElement('p');title.textContent=n.text
+   content.append(head,title)
+   const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='notice-dismiss'
+   dismiss.setAttribute('aria-label','Dismiss '+label.textContent+' notification');dismiss.innerHTML=icon('close')
+   dismiss.onclick=()=>{noticeHistory=noticeHistory.filter(x=>x!==n);saveNotices();d.querySelector('.notice-close').focus()}
+   item.append(symbol,content,dismiss);list.append(item)
   }
   d.querySelector('.notice-read').disabled=!noticeHistory.some(n=>!n.read)
   d.querySelector('.notice-clear').disabled=!noticeHistory.length
@@ -247,15 +289,16 @@ async function refresh(){
   liveProgress=data[4].progress||{}
   zone=data[4].timezone
   dashboardShowManual=!!data[6].dashboard_show_manual
-  clockHours=data[6].clock_hours||'auto';clockDate=data[6].clock_date||'short'
+  clockHours=data[6].clock_hours||'24';clockDate=data[6].clock_date||'short'
   $('#side-version').textContent=data[6].version?'Cink v'+data[6].version:''
   updateClock()
   $('#zone').textContent=zone
   $('#health').textContent='Server online'
   $('#health').style.color='var(--mint)'
+  const firstLoad=!ready
   ready=true
   if(page===0)await refreshDashboard()
-  if(!interactionHeld()&&(page===0||(changed&&![4,5].includes(page))))render()
+  if(!interactionHeld()&&(firstLoad||page===0||(changed&&![4,5].includes(page))))render()
  }catch(e){
   $('#health').textContent='Offline'
   $('#health').style.color='var(--red)'
@@ -308,12 +351,17 @@ $('nav').innerHTML=[0,1,2,3,5,4].map(i=>`<button data-do="page ${i}" title="${es
 $('#logout-button').innerHTML=icon('logout')+'<span>Sign out</span>'
 $('#logout-button').onclick=()=>signOut()
 function formatAppDate(date){
- const hours=clockHours==='auto'?{}:{hourCycle:clockHours==='24'?'h23':'h12'}
- if(clockDate==='iso'){
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',...hours}).formatToParts(date).map(p=>[p.type,p.value]))
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}${parts.dayPeriod?' '+parts.dayPeriod:''}`
+ const hourCycle=clockHours==='12'?'h12':'h23'
+ if(['iso','dmy','mdy','dmy-dash','day-month','month-day'].includes(clockDate)){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date).map(x=>[x.type,x.value]))
+  const month=new Intl.DateTimeFormat('en',{timeZone:zone,month:'short'}).format(date)
+  const day={iso:`${p.year}-${p.month}-${p.day}`,dmy:`${p.day}/${p.month}/${p.year}`,
+   mdy:`${p.month}/${p.day}/${p.year}`,'dmy-dash':`${p.day}-${p.month}-${p.year}`,
+   'day-month':`${p.day} ${month} ${p.year}`,'month-day':`${month} ${p.day}, ${p.year}`}[clockDate]
+  const time=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle}).format(date)
+  return day+' '+time
  }
- return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:clockDate==='long'?'long':'short',day:'numeric',month:clockDate==='long'?'long':'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',...hours}).format(date)
+ return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:clockDate==='long'?'long':'short',day:'numeric',month:clockDate==='long'?'long':'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle}).format(date)
 }
 function updateClock(){
  const el=$('#app-clock')
@@ -441,7 +489,7 @@ function dashboard(){
  <div class="row"><div class="grow"><b>${files}</b><small>Files transferred</small></div><div><b>${skips}</b><small>Skipped files</small></div></div></article></div>
  <div class="grid"><article><header><h2>Recent activity</h2>${btn('History','history','link','clock')}</header>${runList(recent)}</article>
  <article><header><h2>${dashboardShowManual?'Sync Jobs':'Schedules'}</h2>${btn('View jobs','page 1','link')}</header>${planned.map(j=>`<div class="line dashboard-job">${tile(scheduled(j)?'clock':'Cink','blue')}<div class="grow">${esc(j.name)}<small>${esc(schedule(j))}${scheduled(j)&&!j.enabled?' · Paused':''}</small></div>
- <div class="dashboard-job-actions">${(active.includes(j.id)?[['Progress','progress','info']]:[['Run sync','dashrun','play'],['Run analysis','dashanalyze','analyze']]).map(([label,action,symbol])=>btn(label,action+' '+j.id,'compact-action',symbol)).join('')}${btn('Details','dashdetails '+j.id,'compact-action','info')}</div></div>`).join('')||empty('clock',dashboardShowManual?'No sync jobs':'No active schedules',dashboardShowManual?'Create a sync job to see it here.':'Enabled schedules appear here.')}</article></div>`
+ <div class="dashboard-job-actions">${(active.includes(j.id)?[['Progress','progress','info'],['Stop sync','cancel','stop']]:[['Run sync','dashrun','play'],['Run analysis','dashanalyze','analyze']]).map(([label,action,symbol])=>iconAction(label,action+' '+j.id,symbol,action==='cancel')).join('')}${iconAction('Details','dashdetails '+j.id,'info')}</div></div>`).join('')||empty('clock',dashboardShowManual?'No sync jobs':'No active schedules',dashboardShowManual?'Create a sync job to see it here.':'Enabled schedules appear here.')}</article></div>`
 }
 
 function modal(title,html,submit,save='Save'){
@@ -530,7 +578,7 @@ function runMetrics(p,summary={},live=false){
  <div class="box"><div class="run-timing"><div><small>Started</small><b>${p.start?esc(stamp(p.start)):'Unavailable'}</b></div>
  <div><small>Time zone</small><b>${esc(zone)}</b></div><div><small>Elapsed time</small><b>⏱ ${formatDuration(p.elapsed)}</b></div></div>
  <div class="speed-stats"><div><small>Current speed · 5s</small><strong>${formatBytes(p.speed)}/s</strong></div>
- <div><small>${p.transfer_seconds==null?'Overall average speed':'Average transfer speed'}</small><strong>${formatBytes(p.average_speed)}/s</strong></div></div>
+ <div><small>${p.transfer_seconds==null||(p.transfer_seconds===0&&p.bytes_done>0)?'Overall average speed':'Average transfer speed'}</small><strong>${formatBytes(p.transfer_seconds===0&&p.bytes_done>0?p.overall_speed:p.average_speed)}/s</strong></div></div>
  ${speedGraph(p.samples)}</div>
  <div class="box"><b>Full sync progress</b>
  <div class="progress-label"><span>Files processed</span><b>${p.completed??0} / ${p.files??0}</b></div>
@@ -546,10 +594,11 @@ function runMetrics(p,summary={},live=false){
    <small>Estimated writes ${formatBytes(v.required_bytes)} · Free ${formatBytes(v.available_bytes)} · Reserve ${formatBytes(v.reserve_bytes)}</small>
    <small>${v.sufficient===false?'Insufficient space':v.sufficient===null?'Some sizes unknown; checked during transfer.':'Space available at preflight.'}</small>`).join('')}
    </div>`:''}
- ${currents.length?`<div class="box"><b>Active transfers · ${currents.length}</b>
- ${currents.map(current=>`<div class="active-transfer"><p class="job-path">${esc(current.path)}</p>
- ${current.size?transferBar(100*current.done/current.size,live&&p.mode!=='analysis','File transfer'):''}
- <small>${formatBytes(current.done)} / ${formatBytes(current.size)}</small></div>`).join('')}</div>`:''}
+ ${currents.length?`<div class="box"><b>Active files · ${currents.length}</b>
+ ${currents.map(current=>{const verifying=current.status==='Verifying',preparing=current.status==='Preparing',reading=verifying||preparing,done=reading?current.verify_done:current.done,total=reading?current.verify_total:current.size
+ return `<div class="active-transfer"><p class="job-path">${esc(current.path)}</p><small>${verifying?'Verifying':preparing?'Preparing source':'Copying'}</small>
+ ${total?transferBar(100*(done||0)/total,live,verifying?'File verification':'File copy'):''}
+ <small>${formatBytes(done||0)} / ${total==null?'Unknown':formatBytes(total)}</small></div>`}).join('')}</div>`:''}
  <div class="box sync-summary"><b>Sync summary</b><div class="sync-summary-grid">
  ${stats.map(([label,value,kind])=>`<div><span class="run-status ${kind}">${icon({transferred:'success',transferring:'arrow',skipped:'skipped',failed:'error'}[kind])}</span><div><small>${label}</small><b>${value??'—'}</b></div></div>`).join('')}
  </div></div>
@@ -662,12 +711,19 @@ function jobActions(j){
   iconAction(text,action+' '+j.id,symbol,action==='delete')).join('')}</div></div>`
  return group('Sync',sync)+group('Manage',operations)
 }
+function jobFolder(d,role){
+ const name=dirs.find(x=>x.id===d.id)?.name||(d.remote?sourceName(d.remote):d.mount)||'Folder'
+ const full=locationPath(d)
+ const provider=d.remote?(sources.find(s=>s.id===d.remote)?.protocol||'Remote').toUpperCase():'Local'
+ return `<div class="job-folder" title="${esc(full)}"><span class="job-folder-icon">${icon(storageSymbol(d))}</span><div><small>${role} · ${provider}</small><b>${esc(name)}</b><span class="job-folder-path">${esc(d.path||'/')}</span></div></div>`
+}
 function jobPage(){
  return `<article><header><h2>Sync jobs</h2>${btn('Run history','history','link','clock')}</header>
- ${jobs.length?`<div class="jobs-table"><div class="jobs-heading"><span>Sync name</span><span>Source and destination</span><span>Schedule</span><span class="action-headings"><span>Sync</span><span>Manage</span></span></div>
- ${jobs.map(j=>`<div class="jobs-row"><div><b>${esc(j.name)}</b><small>${j.delete_extras?'Mirror':'Copy'} · ${active.includes(j.id)?'In progress':'Idle'}</small></div>
- <div class="job-path"><span>${esc(directoryLabel(origin(j)))}</span><small>→ ${esc(directoryLabel(target(j)))}</small></div>
- <div>${esc(schedule(j))}<small>${scheduled(j)?j.enabled?'Enabled':'Paused':'Manual'}</small>${j.next_run?`<small>Next · ${esc(stamp(j.next_run))}</small>`:''}</div>
+   ${jobs.length?`<div class="jobs-table"><div class="jobs-heading"><span>Sync job</span><span>Folders</span><span class="action-headings"><span>Sync</span><span>Manage</span></span></div>
+   ${jobs.map(j=>`<div class="jobs-row"><div class="job-overview"><b>${esc(j.name)}</b><small>${j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way'} · ${active.includes(j.id)?'In progress':'Idle'}</small>
+   <div class="job-schedule">${icon('clock')}<span>${scheduled(j)?esc(schedule(j))+(j.enabled?'':' · Paused'):'Manual run'}</span></div>
+   ${j.next_run?`<small>Next · ${esc(stamp(j.next_run))}</small>`:''}</div>
+   <div class="job-path folder-pair">${jobFolder(origin(j),j.sync_mode==='two_way'?'Left':'Source')}<span class="folder-direction" role="img" aria-label="${j.sync_mode==='two_way'?'Both directions':'To'}">${icon(j.sync_mode==='two_way'?'mode':'arrow')}</span>${jobFolder(target(j),j.sync_mode==='two_way'?'Right':'Destination')}</div>
  <div class="job-actions grouped-actions">${jobActions(j)}</div></div>`).join('')}</div>`:empty('Cink','No sync jobs yet','Choose New sync job to connect two directories.')}</article>`
 }
 function details(j){
@@ -677,10 +733,10 @@ function details(j){
  const source=origin(j),dest=target(j)
  const name=d=>dirs.find(x=>x.id===d.id)?.name||'Configured directory'
  modal(j.name,`<div class="job-detail-info">
- ${card('mode','purple','Mode',j.delete_extras?'Mirror':'Copy',j.delete_extras?'Removes destination-only files':'Keeps destination-only files')}
+ ${card('mode','purple','Mode',j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way',j.sync_mode==='two_way'?'Shares changes between folders':j.delete_extras?'Removes destination-only files':'Keeps destination-only files')}
  ${card('clock','blue','Schedule',schedule(j),zone+(scheduled(j)&&!j.enabled?' · Paused':''))}
- ${card('folder','gold','Destination',name(dest),locationPath(dest))}
- ${card('Cink Source','mint','Source',name(source),locationPath(source))}</div>
+   ${card('folder','gold',j.sync_mode==='two_way'?'Right folder':'Destination',name(dest),locationPath(dest))}
+   ${card('Cink Source','mint',j.sync_mode==='two_way'?'Left folder':'Source',name(source),locationPath(source))}</div>
  ${j.cron&&schedule(j)==='Advanced schedule'?`<small>Schedule expression · ${esc(j.cron)}</small>`:''}
  <h2>Actions</h2><div class="detail-actions">${actions.map(([a,l])=>btn(l,a+' '+j.id,'detail-action '+(a==='delete'?'bad':''),symbols[a])).join('')}
  <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button></div>
@@ -728,14 +784,14 @@ document.addEventListener('click',async e=>{
  b.disabled=true
  try{
  switch(a){
- case 'page':page=+id;drawer(false);render();$('h1').focus();window.scrollTo(0,0);if(page===0)await refreshDashboard();break
+ case 'page':setRoute(+id);drawer(false);render();$('h1').focus();window.scrollTo(0,0);if(page===0)await refreshDashboard();break
  case 'range':week=!!+id;dashboardData=null;render();await refreshDashboard();break
  case 'close':d.close();break
  case 'job':d?.close();jobForm(j);break
  case 'details':details(j);break
  case 'dashdetails':case 'dashrun':case 'dashanalyze':{
   if(!j)break
-  page=1;drawer(false);render();window.scrollTo(0,0)
+  setRoute(1);drawer(false);render();window.scrollTo(0,0)
   if(a==='dashdetails')details(j)
   else await jobAction(a==='dashrun'?'run':'analyze',j,b)
   break

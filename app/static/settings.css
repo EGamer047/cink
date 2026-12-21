@@ -146,3 +146,32 @@
  .resource-grid,.usage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .metric-value{flex-wrap:wrap}
 }
+
+/* Settings navigation stays visible while the content scrolls. */
+@media(min-width:651px){
+ .settings-nav{position:sticky;top:88px;z-index:3;background:var(--bg);padding:8px 0;margin-top:-8px}
+}
+@media(min-width:651px) and (max-width:870px){.settings-nav{top:70px}}
+#profile-button{border-radius:9px;padding:4px}
+.profile-avatar{display:block;width:100%;height:100%;border-radius:6px;object-fit:cover}
+.avatar-settings{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#avatar-preview{width:64px;height:64px;flex:none}
+.upload-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--edge);border-radius:8px;padding:9px 12px;cursor:pointer}
+.upload-avatar input{position:absolute;width:1px;height:1px;opacity:0}
+.upload-avatar:focus-within{outline:2px solid var(--blue)}
+.segmented-setting{border:0;padding:0;margin:0;display:flex;gap:6px;flex-wrap:wrap}
+.segmented-setting legend{margin-bottom:8px;font-weight:600}
+.segmented-setting label{position:relative;cursor:pointer}
+.segmented-setting input{position:absolute;width:1px;height:1px;opacity:0}
+.segmented-setting span{display:block;border:1px solid var(--edge);border-radius:8px;padding:9px 16px}
+.segmented-setting input:checked+span{background:var(--hover);border-color:var(--mint);color:var(--mint)}
+.segmented-setting input:focus-visible+span{outline:2px solid var(--blue)}
+.brand-label,.auth-brand{font-family:"Arial Black","Segoe UI",sans-serif;font-weight:800;letter-spacing:-.055em;color:var(--ink)}
+
+/* Keep the header avatar within the same square as the other header controls. */
+main>header #profile-button{width:40px;height:40px;min-width:40px;max-width:40px;
+ max-height:40px;display:grid;place-items:center;padding:4px;overflow:hidden;border-radius:9px}
+main>header #profile-button .profile-avatar{width:100%;height:100%;min-width:0;min-height:0;
+ max-width:100%;max-height:100%;display:block}
+@media(max-width:870px){main>header #profile-button{width:32px;height:32px;min-width:32px;max-width:32px;max-height:32px;padding:3px}}
+@media(max-width:370px){main>header #profile-button{width:30px;height:30px;min-width:30px;max-width:30px;max-height:30px}}

@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 19
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -113,6 +113,24 @@ def initialize(path, cipher):
         if version < 16:
             connection.execute("ALTER TABLE jobs ADD COLUMN dest_connection TEXT")
             connection.execute("PRAGMA user_version = 16")
+
+        if version < 17:
+            connection.execute("ALTER TABLE jobs ADD COLUMN sync_mode TEXT NOT NULL DEFAULT 'one_way' CHECK(sync_mode IN ('one_way','two_way'))")
+            connection.execute("""CREATE TABLE two_way_state (
+                job_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
+                meta_a TEXT NOT NULL, meta_b TEXT NOT NULL, PRIMARY KEY(job_id,path))""")
+            connection.execute("PRAGMA user_version = 17")
+
+        if version < 18:
+            connection.execute("ALTER TABLE jobs ADD COLUMN verify_transfers INTEGER NOT NULL DEFAULT 1 CHECK(verify_transfers IN (0,1))")
+            connection.execute("PRAGMA user_version = 18")
+
+        if version < 19:
+            connection.execute("""CREATE TABLE remote_sync_state (
+                job_id TEXT NOT NULL, path TEXT NOT NULL, source_size INTEGER,
+                source_mtime REAL, dest_size INTEGER, dest_mtime REAL,
+                PRIMARY KEY(job_id,path))""")
+            connection.execute("PRAGMA user_version = 19")
 
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'

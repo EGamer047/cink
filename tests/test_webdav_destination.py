@@ -38,6 +38,9 @@ class WebDAVDestination(unittest.TestCase):
         files, folders = {}, {""}
         copies = []
         copy_supported = [True]
+        put_supported = [True]
+        put_status = [201]
+        omitted_from_listing = set()
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -58,7 +61,7 @@ class WebDAVDestination(unittest.TestCase):
                 entries = [(path, path in folders)]
                 if self.headers.get("Depth") == "1":
                     entries += [(p, True) for p in folders if p and p.rpartition("/")[0] == path]
-                    entries += [(p, False) for p in files if p.rpartition("/")[0] == path]
+                    entries += [(p, False) for p in files if p.rpartition("/")[0] == path and p not in omitted_from_listing]
                 xml = '<d:multistatus xmlns:d="DAV:">'
                 for p, directory in entries:
                     kind = "<d:collection/>" if directory else ""
@@ -72,14 +75,18 @@ class WebDAVDestination(unittest.TestCase):
                 folders.add(self.path_key())
                 self.reply(201)
             def do_PUT(self):
+                if not put_supported[0]:
+                    self.reply(404)
+                    return
                 path = self.path_key()
                 if path in files or self.headers.get("If-None-Match") != "*":
                     self.reply(412)
                     return
                 files[path] = self.rfile.read(int(self.headers["Content-Length"]))
-                self.reply(201)
+                self.reply(put_status[0])
             def do_GET(self):
-                self.reply(200, files[self.path_key()])
+                path = self.path_key()
+                self.reply(200, files[path]) if path in files else self.reply(404)
             def do_MOVE(self):
                 src = self.path_key()
                 dst = unquote(urlsplit(self.headers["Destination"]).path).strip("/")
@@ -146,6 +153,56 @@ class WebDAVDestination(unittest.TestCase):
                 self.assertEqual(result["status"], "success", list(result["logs"]))
                 self.assertEqual(files["output/remote.txt"], b"fallback")
                 self.assertEqual(len(copies), 2)
+                two_way_job = request("POST", "/api/jobs", json=dict(name="two way", source_type="local",
+                    source_mount="media", source_path="source", dest_connection=cid,
+                    dest_path="output", sync_mode="two_way")).json()["id"]
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                files["output/folder/file.txt"] = b"remote edit"
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual((source / "folder/file.txt").read_bytes(), b"remote edit")
+                files["output/folder/file.txt"] = b"remote conflict"
+                (source / "folder/file.txt").write_bytes(b"local conflict")
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual(files["output/folder/file.txt"], b"local conflict")
+                put_supported[0] = True
+                put_status[0] = 404
+                (source / "folder/file.txt").write_bytes(b"verified despite 404")
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual(files["output/folder/file.txt"], b"verified despite 404")
+                self.assertFalse(any(".cink-upload-check-" in p for p in files))
+                omitted_from_listing.add("output/folder/file.txt")
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual(result["counts"]["downloaded"], 0)
+                (source / "folder/file.txt").write_bytes(b"edit with stale listing")
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual(files["output/folder/file.txt"], b"edit with stale listing")
+                (source / "folder/file.txt").unlink()
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual((source / "folder/file.txt").read_bytes(), b"edit with stale listing")
+                omitted_from_listing.clear()
+                self.assertIn(b"remote conflict", files.values())
+                reverse = request("POST", "/api/jobs", json=dict(name="remote two way",
+                    source_type="connection", source_connection=ids[0], source_path="/",
+                    dest_connection=ids[1], sync_mode="two_way")).json()["id"]
+                result = main.run_job(reverse)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                files["output/remote.txt"] = b"edited remotely"
+                result = main.run_job(reverse)
+                self.assertEqual(result["status"], "success", list(result["logs"]))
+                self.assertEqual(files["input/remote.txt"], b"edited remotely")
+                put_supported[0] = False
+                (source / "folder/file.txt").write_bytes(b"new local edit")
+                result = main.run_job(two_way_job)
+                self.assertEqual(result["status"], "error")
+                self.assertIn("does not permit PUT", "\n".join(result["logs"]))
+                self.assertEqual(files["output/folder/file.txt"], b"edit with stale listing")
         finally:
             server.shutdown()
             server.server_close()

@@ -1,4 +1,5 @@
 """No-overwrite remote operations for supported destination protocols."""
+import hashlib
 import posixpath
 from urllib.parse import quote
 
@@ -7,6 +8,28 @@ SUPPORTED = ("sftp", "webdav", "smb")
 
 class RemoteSyncError(ValueError):
     """A safe remote destination diagnostic."""
+
+
+class UploadDigest:
+    """Track the bytes actually sent, including when the server returns an error."""
+    def __init__(self, stream, size):
+        self.stream, self.size = stream, size
+        self.digest = hashlib.sha256()
+        self.sent = 0
+
+    def __len__(self):
+        return self.size
+
+    def read(self, size=-1):
+        block = self.stream.read(size)
+        self.digest.update(block)
+        self.sent += len(block)
+        return block
+
+    def write(self, block):
+        self.digest.update(block)
+        self.sent += len(block)
+        return len(block)
 
 
 class RemoteWriter:
@@ -57,10 +80,24 @@ class RemoteWriter:
             with smbclient.open_file(self.remote.smb_path(relative), mode="xb", **self.remote.smb_options()) as target:
                 self.copy(stream, target)
         else:
-            with self.remote.session.put(self.url(relative), data=stream,
+            sent = UploadDigest(stream, size)
+            with self.remote.session.put(self.url(relative), data=sent,
                     headers={"If-None-Match": "*", "Content-Length": str(size)},
                     timeout=(30, 180), allow_redirects=False) as response:
+                # Some servers store the PUT successfully and then return 404.
+                # Accept this response only after reading back the exact bytes.
+                if response.status_code == 404 and sent.sent == size:
+                    received = UploadDigest(None, size)
+                    try:
+                        self.remote.download_from(relative, received)
+                    except Exception:
+                        pass
+                    else:
+                        if received.sent == size and received.digest.digest() == sent.digest.digest():
+                            return
                 if response.status_code not in (200, 201, 204):
+                    if response.status_code in (403, 404, 405, 501):
+                        raise RemoteSyncError(f"WebDAV does not permit PUT at this folder (HTTP {response.status_code}). Check write permissions and the server's upload support.")
                     raise RemoteSyncError(f"WebDAV upload failed (HTTP {response.status_code}).")
 
     @staticmethod

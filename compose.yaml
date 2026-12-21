@@ -1,7 +1,7 @@
 services:
   sync-app:
     build: .
-    image: ${CINK_IMAGE:-cink-local:1.0.5}
+    image: ${CINK_IMAGE:-cink-local:1.0.6}
     restart: unless-stopped
     user: "${CINK_UID:-10001}:${CINK_GID:-10001}"
     read_only: true
@@ -26,7 +26,6 @@ services:
       CINK_ALLOWED_HOSTS: ${CINK_ALLOWED_HOSTS:-}
       CINK_WEBDAV_DELIVERY_HOSTS: ${CINK_WEBDAV_DELIVERY_HOSTS:-}
     volumes:
-      - updater_socket:/run/cink-updater:ro
       - ./trust:/run/cink-trust:ro
       - app_data:/app/data
       - backup_data:/app/backups
@@ -35,28 +34,7 @@ services:
       - ${CREDENTIAL_KEY_HOST_PATH:-./secrets/credential_key}:/run/secrets/credential_key:ro
     init: true
 
-  updater:
-    profiles: ["updates"]
-    build:
-      context: .
-      dockerfile: Dockerfile.updater
-    restart: unless-stopped
-    environment:
-      CINK_PROJECT_DIR: ${CINK_PROJECT_DIR:-/opt/cink}
-      CINK_COMPOSE_PROJECT: ${CINK_COMPOSE_PROJECT:-}
-      CINK_RELEASE_URL: ${CINK_RELEASE_URL:-}
-      CINK_IMAGE_REPOSITORY: ${CINK_IMAGE_REPOSITORY:-}
-      CINK_SOCKET_GID: ${CINK_GID:-10001}
-      DOCKER_CONFIG: /run/cink-updater-credentials/docker
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - updater_socket:/run/cink-updater
-      - ${CINK_PROJECT_DIR:-/opt/cink}:${CINK_PROJECT_DIR:-/opt/cink}:rw
-      - ${CINK_RELEASE_KEY_PATH:-./secrets/release-public.pem}:/run/cink-release/public.pem:ro
-      - ${CINK_UPDATER_CREDENTIALS_DIR:-./secrets/updater}:/run/cink-updater-credentials:ro
-
 volumes:
   app_data:
   backup_data:
-  updater_socket:
 
