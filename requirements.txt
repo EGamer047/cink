@@ -8,3 +8,4 @@ tzdata>=2025.1
 smbprotocol>=1.17,<2
 qrcode>=7.4,<9
 psutil>=6,<8
+watchdog>=6,<7

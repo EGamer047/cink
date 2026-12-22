@@ -1,12 +1,26 @@
 # Cink
 
-**Self-hosted file synchronization with a web dashboard.**
+**Self-hosted file synchronization and file management with a responsive web workspace.**
 
 > Cink is developed with AI-assisted tools, with human direction and review.
 
-Cink brings scheduled file transfers, remote sources, and mounted storage into one responsive interface. Run it with Docker Compose on a Raspberry Pi or a Linux server and manage your sync jobs from your browser.
+Cink brings scheduled file transfers, remote sources, and mounted storage into one responsive interface. Manage one-way and two-way sync jobs, browse files, review activity, and administer accounts from your browser. Run it with Docker Compose on a Raspberry Pi or a Linux server.
 
 ## Interface
+
+The React workspace is shown below using isolated fictional demonstration data.
+
+![React dashboard](docs/screenshots/react-dashboard.png)
+
+| Sync operations | Directories |
+| --- | --- |
+| [![React sync operations](docs/screenshots/react-sync.png)](docs/screenshots/react-sync.png) | [![React directories](docs/screenshots/react-directories.png)](docs/screenshots/react-directories.png) |
+| Sync sources | File manager |
+| [![React sync sources](docs/screenshots/react-sources.png)](docs/screenshots/react-sources.png) | [![React file manager](docs/screenshots/react-files.png)](docs/screenshots/react-files.png) |
+| Settings | User management |
+| [![React settings](docs/screenshots/react-settings.png)](docs/screenshots/react-settings.png) | [![React user management](docs/screenshots/react-users.png)](docs/screenshots/react-users.png) |
+
+### Legacy interface
 
 ![Cink dashboard showing sync activity, transfer speed and run outcomes](docs/screenshots/dashboard.png)
 
@@ -27,11 +41,13 @@ The screenshots use fictional demonstration data.
 
 - **Dashboard** — daily and weekly activity, run outcomes, transfer speed, and upcoming schedules.
 - **Sync operations** — copy or opt into Mirror, preview with Analyze, run or cancel jobs, and inspect progress and history.
+- **Two-way sync** — synchronize compatible local, SFTP, SMB and WebDAV folders with conflict preservation.
 - **Scheduling** — manual runs, intervals, and cron schedules with a configurable time zone.
 - **Sources** — local mounts, SFTP, FTP, explicit FTPS, WebDAV, and encrypted SMB. Test connections and reuse them across jobs.
 - **Directories and file manager** — save reusable paths, browse mounted folders, and copy, move, rename, or delete local items.
 - **Recovery** — Mirror moves destination-only files to a per-run recovery folder. Database backups and recovery archives are available in Settings.
 - **Security** — owner sign-in, optional authenticator MFA, encrypted stored credentials, and SSH host fingerprint approval.
+- **User management** — administer general, network and admin accounts, access permissions, password resets and MFA.
 - **Appearance and administration** — light and dark themes, custom accents, settings search, paginated logs, system resources, notifications through Telegram or Gotify, and application update checks.
 
 ## Quick start
@@ -43,7 +59,7 @@ See [Run on Docker](#run-on-docker) below for the required setup, first sign-in,
 <details>
 <summary>Regenerate the demo screenshots</summary>
 
-On Windows with Node.js and Microsoft Edge installed, run `node scripts/readme-demo.mjs` from the repository root. Set `EDGE_PATH` if Edge is installed elsewhere. The script serves the actual frontend with fictional API responses on loopback and writes images to `docs/screenshots/`.
+On Windows with Node.js, Python, the Python dependencies in `requirements.txt`, and Microsoft Edge installed, build the React frontend and run `node scripts/readme-demo.mjs` from the repository root. Set `EDGE_PATH` or `PYTHON_PATH` if needed. The script serves the built React workspace with fictional API responses on loopback and writes the seven React images to `docs/screenshots/`.
 
 </details>
 

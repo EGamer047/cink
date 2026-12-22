@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-PAGES = ("dashboard", "sync", "directories", "sources", "files", "settings")
+PAGES = ("dashboard", "sync", "directories", "sources", "files", "settings", "users")
 BUILD = Path(__file__).parent / "react-static"
 
 

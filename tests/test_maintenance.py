@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet
 from app.database import connect, initialize
 from app.maintenance import copy_database, restore_isolated
 from app.config import load_config, credential_key
-from app import main
+from app import main, backup_crypto
 import test_foundation as foundation
 
 
@@ -21,7 +21,10 @@ class Maintenance(unittest.TestCase):
 
     def test_web_recovery_export_restore_and_restart(self):
         password = "test-password-123"
+        archive_password = "backup-password-456"
         with foundation.server() as request:
+            request("PUT", "/api/settings/backup-password", json={"password": password,
+                    "new_password": archive_password}).raise_for_status()
             with main.db() as c:
                 c.execute("INSERT INTO connections(id,name,password) VALUES('c','Remote',?)",
                           (main.CIPHER.encrypt(b"remote-password").decode(),))
@@ -29,9 +32,8 @@ class Maintenance(unittest.TestCase):
                                      json={"password": "wrong"}).status_code, 403)
             response = request("POST", "/api/settings/recovery-export", json={"password": password})
             response.raise_for_status()
-            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-                backup = archive.read("cink-backup.sqlite3")
-                key = archive.read("credential-key.txt").decode().strip()
+            encrypted = response.content
+            backup, key = backup_crypto.unpack(encrypted, archive_password)
             self.assertEqual(key, self.key.read_text().strip())
 
         fresh = self.root / "fresh"
@@ -41,11 +43,14 @@ class Maintenance(unittest.TestCase):
             with foundation.server() as request:
                 with main.db() as c:
                     c.execute("UPDATE owner SET username='fresh-admin' WHERE id=1")
-                payload = {"password": password, "key": Fernet.generate_key().decode(),
-                           "backup": base64.b64encode(backup).decode()}
+                payload = {"password": password, "archive_password": "wrong",
+                           "backup": base64.b64encode(encrypted).decode()}
+                self.assertEqual(request("POST", "/api/settings/restore", json=payload).status_code, 409)
+                request("PUT", "/api/settings/backup-password", json={"password": password,
+                        "new_password": "fresh-backup-password"}).raise_for_status()
                 self.assertEqual(request("POST", "/api/settings/restore", json=payload).status_code, 400)
                 self.assertFalse((fresh / "active-recovery").exists())
-                payload["key"] = key
+                payload["archive_password"] = archive_password
                 response = request("POST", "/api/settings/restore", json=payload)
                 response.raise_for_status()
                 self.assertEqual(request("GET", "/api/jobs").status_code, 401)
@@ -99,10 +104,7 @@ class Maintenance(unittest.TestCase):
                 request("POST", "/api/settings/notifications/telegram/test").raise_for_status()
                 self.assertEqual(post.call_args.kwargs["json"]["chat_id"], "456")
             backup = request("POST", "/api/settings/backup", json={"password": "test-password-123"})
-            backup.raise_for_status()
-            path = self.root / "download.sqlite3"
-            path.write_bytes(backup.content)
-            restore_isolated(path, self.root / "isolated.sqlite3", self.key)
+            self.assertEqual(backup.status_code, 410)
 
     def test_notification_types_filter_delivery(self):
         with foundation.server() as request:

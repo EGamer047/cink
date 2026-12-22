@@ -17,6 +17,8 @@ permissions:
   contents: read
 
 jobs:
+  browser:
+    uses: ./.github/workflows/browser-smoke.yml
   test:
     runs-on: ubuntu-latest
     steps:
@@ -30,7 +32,7 @@ jobs:
         run: python scripts/check_version.py
 
   publish:
-    needs: test
+    needs: [test, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: write

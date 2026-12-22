@@ -2,12 +2,14 @@ import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
 import CloseIcon from "../CloseIcon";
 import { Modal } from "../Modal";
 import { formatDate as formatWorkspaceDate } from "../dateFormat";
+import {readClockPreferences,saveClockPreferences,type ClockPreferences} from "../clockPreferences";
 import type { Directory, Mount, Connection } from "../files/Directories";
 import { createPortal } from "react-dom";
-const displayClock={timezone:"UTC",clock_hours:"24",clock_date:"short"};
+const displayClock=readClockPreferences()||{timezone:"UTC",clock_hours:"24",clock_date:"short"};
 import "./parity.css";
 import { schedule } from "./schedule";
 import { apiRequest } from "../api"
+import {useWorkspaceSession} from "../sessionContext"
 import { setThemePreference } from "../theme"
 import { SyncEditor } from "./SyncEditor"
 import { requestPageAction, listenPageAction } from "../pageActions"
@@ -56,19 +58,21 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
  const menuButton=useRef<HTMLButtonElement>(null), closeButton=useRef<HTMLButtonElement>(null);
  const wasOpen=useRef(false);
  const [clock,setClock]=useState(new Date()),[theme,setTheme]=useState(()=>localStorage.getItem("theme")||"dark");
- const [clockConfig,setClockConfig]=useState({timezone:"UTC",clock_hours:"24",clock_date:"short"});
+ const [clockConfig,setClockConfig]=useState<ClockPreferences|null>(readClockPreferences);
  const [online,setOnline]=useState<boolean|null>(null);
- const [version,setVersion]=useState("");
- const [profile,setProfile]=useState<{avatar:{png?:string;seed?:string}|null;username?:string}>({avatar:null});
+ const session=useWorkspaceSession();
+ const version=session?.version||"";
+ const role=session?.role;
+ const [profile,setProfile]=useState<{avatar:{png?:string;seed?:string}|null;username?:string}>({avatar:session?.avatar||null,username:session?.username});
  useEffect(()=>{
   let live=true;
   const load=()=>{
-   void Promise.all([request<{avatar?:{png?:string;seed?:string}|null;version?:string}>("settings"),request<{username?:string}>("auth/session")])
-    .then(([settings,session])=>{if(live){setProfile({avatar:settings.avatar||null,username:session.username});setVersion(settings.version||"")}}).catch(()=>{});
+   void request<{avatar?:{png?:string;seed?:string}|null;version?:string}>("settings")
+    .then(settings=>{if(live)setProfile({avatar:settings.avatar||null,username:session?.username})}).catch(()=>{});
   };
-  load();window.addEventListener("cink-profile-change",load);
+  window.addEventListener("cink-profile-change",load);
   return()=>{live=false;window.removeEventListener("cink-profile-change",load)};
- },[]);
+ },[session?.username]);
 
  useEffect(()=>{
   let live=true;
@@ -76,13 +80,15 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   check();const timer=setInterval(check,8000);return()=>{live=false;clearInterval(timer)};
  },[]);
  useEffect(()=>{
-  const load=()=>{void request<typeof clockConfig>("settings").then(v=>{setClockConfig(v);Object.assign(displayClock,v)}).catch(()=>{})};
+  let live=true;
+  const load=()=>{void request<ClockPreferences>("settings").then(v=>{if(live&&v.timezone){const next={timezone:v.timezone,clock_hours:v.clock_hours,clock_date:v.clock_date};setClockConfig(next);Object.assign(displayClock,next);saveClockPreferences(next)}}).catch(()=>{})};
   load();window.addEventListener("focus",load);window.addEventListener("cink-settings-change",load);
-  return()=>{window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
+  return()=>{live=false;window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
  },[])
  const [release,setRelease]=useState<{version:string;summary:string;changes:Record<string,string[]>}|null>(null);
  const releaseShown=useRef(false);
  useEffect(()=>{
+  if(role!=="admin")return;
   let live=true,timer:ReturnType<typeof setInterval>|undefined;
   void request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog").then(data=>{
    const current=data.releases.find(r=>r.version===data.version);
@@ -91,7 +97,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
    show();if(!releaseShown.current)timer=setInterval(show,500);
   }).catch(()=>{});
   return()=>{live=false;if(timer)clearInterval(timer)};
- },[]);
+ },[role]);
  function closeRelease(view=false){
   if(!release)return;
   const version=release.version;setRelease(null);
@@ -114,16 +120,16 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   window.addEventListener("keydown",escape);return()=>window.removeEventListener("keydown",escape);
  },[open]);
  function menu(){if(matchMedia("(max-width:870px)").matches)setOpen(true);else{localStorage.setItem("nav-collapsed",String(!collapsed));setCollapsed(!collapsed)}}
- const title=pages.find(p=>p[0]===current)?.[1]||"Dashboard";
+ const title=current==="users"?"User management":pages.find(p=>p[0]===current)?.[1]||"Dashboard";
  return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
   <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
-   <nav aria-label="Workspace">{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];return <a key={id} href={enabledPages.includes(id)?"/ui/"+id:"/?ui=legacy#"+id} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}</nav>
-   <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig.timezone}</small>{version&&<small>Cink v{version}</small>}</footer>
+   <nav aria-label="Workspace">{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={enabledPages.includes(id)?"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":""):"/?ui=legacy#"+id+(id==="settings"&&role!=="admin"?"/profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
+   <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig?.timezone||"Loading time zone…"}</small>{version&&<small>Cink v{version}</small>}</footer>
   </aside>
   {open&&<div id="shade" onClick={()=>{setOpen(false);menuButton.current?.focus()}}/>}
   {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
   <ChartTooltips/><main inert={open&&mobile}><header className="workspace-header"><button ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
-   <h1>{title}</h1><time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatWorkspaceDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>
+   <h1>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatWorkspaceDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
    <NotificationHistory/>
    <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
    <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
@@ -201,12 +207,16 @@ export function Dashboard() {
 export function SyncPage() {
  const {jobs,status,error,action,refresh}=useWorkspace()
  const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
- useEffect(()=>{void Promise.all([request<Directory[]>("directories"),request<Mount[]>("mounts"),request<Connection[]>("connections")]).then(([directories,mounts,sources])=>setLocations({directories,mounts,sources})).catch(()=>{})},[jobs.length]);
+ const [locationError,setLocationError]=useState("");
+ useEffect(()=>{let live=true;void Promise.all([request<Directory[]>("directories"),request<Mount[]>("mounts"),request<Connection[]>("connections")]).then(([directories,mounts,sources])=>{
+  if(![directories,mounts,sources].every(Array.isArray))throw Error("Sync folder information could not be loaded.");
+  if(live){setLocations({directories,mounts,sources});setLocationError("")}
+ }).catch(e=>{if(live)setLocationError(e.message||"Sync folder information could not be loaded.")});return()=>{live=false}},[jobs.length]);
  const [editor,setEditor]=useState<Job|null|undefined>(undefined)
  const [detail,setDetail]=useState(()=>new URLSearchParams(location.search).get("job"))
  function closeDetail(){setDetail(null);if(location.search){history.replaceState(null,"",location.pathname)}}
  useEffect(()=>listenPageAction("cink-new-sync",()=>setEditor(null)),[])
- return <div className="stack">{error&&<Text role="alert" color="fg.error">{error}</Text>}
+ return <div className="stack">{(error||locationError)&&<Text role="alert" color="fg.error">{error||locationError}</Text>}
 
  {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} timezone={displayClock.timezone} onClose={()=>setEditor(undefined)} onSaved={()=>void refresh()}/>}
  {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
@@ -520,3 +530,5 @@ function RunSpeedGraph({samples}:{samples:unknown[]}){
  {tip&&<div className="run-speed-tooltip" role="tooltip" style={{left:tip.x,top:tip.y}}>{rates.length-1-tip.index===0?"Latest":(rates.length-1-tip.index)+"s ago"}<br/>Transfer speed · {bytes(rates[tip.index])}/s</div>}
  <div className="row run-graph-footer"><small>60 seconds ago</small><small>Peak {bytes(max===1?0:max)}/s</small><small>Now</small></div></div>
 }
+
+

@@ -12,6 +12,7 @@ function lockSession(){
  document.querySelectorAll('dialog[open]').forEach(d=>d.close())
  showAuth('login')
 }
+let enrollmentPassword=''
 function showAuth(mode){
  const panel=$('#auth-panel')
  const change=mode==='change',mfa=mode==='mfa'
@@ -26,12 +27,13 @@ function showAuth(mode){
  change?`<label>Username<input name="username" value="${esc(authState?.username||'admin')}" autocomplete="username" required></label>
  <label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
  <label>New password<input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
- <label>Confirm new password<input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>`:
+ <label>Confirm new password<input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label><div class="password-strength" role="status"><div class="strength-track"><span></span></div><small>Password strength · Enter a password</small></div>`:
  `<label>Username<input name="username" autocomplete="username" required autofocus></label>
  <label>Password<input type="password" name="password" autocomplete="current-password" required></label>`}
  <p role="alert"></p><button class="primary">${change?'Save password':mfa?'Verify':'Sign in'}</button>
  ${change||mfa?'<button type="button" class="auth-back">Sign out</button>':''}</form>`
  const f=panel.querySelector('form')
+ if(change)wirePasswordStrength(f)
  f.onsubmit=async e=>{
   e.preventDefault()
   const b=f.querySelector('button'),data=Object.fromEntries(new FormData(f))
@@ -40,6 +42,7 @@ function showAuth(mode){
    if(change&&data.password!==data.confirm)throw Error('Passwords do not match.')
    delete data.confirm
    authState=await api('auth/'+(change?'password':mfa?'mfa':'login'),'POST',data)
+   if(data.password)enrollmentPassword=data.password
    enterSession(authState)
   }catch(err){f.querySelector('[role=alert]').textContent=err.message}
   finally{b.disabled=false}
@@ -50,6 +53,9 @@ function enterSession(state){
  if(state.mfa_required){showAuth('mfa');return}
  if(!state.authenticated){showAuth('login');return}
  if(state.must_change){showAuth('change');return}
+ if(state.force_mfa&&!state.mfa_enabled){showRequiredMfa();return}
+ guardUserRoute()
+ applyUserNavigation()
  signedIn=true
  try{sessionStorage.removeItem('cink-restore-signin')}catch{}
  markActivity()
@@ -91,13 +97,14 @@ async function changeAccount(){
  <label>Username<input name="username" value="${esc(authState.username)}" autocomplete="username" required></label>
  <label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
  <label>New password<input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
- <label>Confirm password<input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>`,async data=>{
+ <label>Confirm new password<input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label><div class="password-strength" role="status"><div class="strength-track"><span></span></div><small>Password strength · Enter a password</small></div>`,async data=>{
   if(data.password!==data.confirm)throw Error('Passwords do not match.')
   delete data.confirm
   authState=await api('auth/password','POST',data)
   await loadSettings()
   message('Account updated')
  })
+ wirePasswordStrength(f)
 }
 async function setupMfa(){
  modal('Set up authenticator','<label>Confirm password<input name="password" type="password" autocomplete="current-password" required></label>',async data=>{
@@ -105,12 +112,20 @@ async function setupMfa(){
   setTimeout(()=>confirmMfa(result),0)
  })
 }
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-copy-setup]')
+ if(!button)return
+ const key=button.closest('details')?.querySelector('pre')?.textContent
+ if(!key)return
+ try{await navigator.clipboard.writeText(key);button.textContent='Copied'}
+ catch{button.textContent='Select the key to copy'}
+})
 function confirmMfa(result){
  modal('Set up authenticator',`<div class="mfa-guide">
  <div><span>1</span><b>Install an authenticator</b><p>Use your preferred TOTP app or download 2FAS.</p><a href="https://2fas.com/download/" target="_blank" rel="noopener noreferrer">Download 2FAS ↗</a></div>
  <div><span>2</span><b>Scan this QR code</b><p>Open the app, tap + and choose Scan QR code.</p>
  <img class="mfa-qr" src="${esc(result.qr)}" alt="Authenticator enrollment QR code">
- <details><summary>Enter a setup key manually</summary><pre class="secret-key">${esc(result.secret)}</pre></details></div>
+ <details><summary>Enter a setup key manually</summary><pre class="secret-key">${esc(result.secret)}</pre><button type="button" data-copy-setup>Copy setup key</button></details></div>
  <div><span>3</span><b>Verify your code</b><p>Enter the six-digit code shown in your app.</p></div></div>
  <label>Six-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>`,async data=>{
   const response=await api('auth/mfa/confirm','POST',data)
@@ -189,3 +204,29 @@ new MutationObserver(records=>{
  for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1)addPasswordPreviews(node)
 }).observe(document.body,{childList:true,subtree:true})
 addPasswordPreviews(document.body)
+
+function showRequiredMfa(){
+ const panel=$('#auth-panel')
+ panel.innerHTML='<h1>Set up MFA</h1><p>Your administrator requires authenticator setup before continuing.</p><form><label>Current password<input type="password" name="password" autocomplete="current-password" required></label><p role="alert"></p><button class="primary">Set up authenticator</button><button type="button" class="auth-back">Sign out</button></form>'
+ const form=panel.querySelector('form')
+ form.elements.password.value=enrollmentPassword
+ form.querySelector('.auth-back').onclick=signOut
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  try{
+   const setup=await api('auth/mfa/setup','POST',{password:form.elements.password.value})
+   enrollmentPassword=''
+   panel.innerHTML='<h1>Set up MFA</h1><p>Scan this code with your authenticator app.</p><img class="mfa-qr" alt="Authenticator QR code" src="'+esc(setup.qr)+'"><details><summary>Enter setup key manually</summary><pre>'+esc(setup.secret)+'</pre><button type="button" data-copy-setup>Copy setup key</button></details><form><label>Six-digit code<input name="code" pattern="[0-9]{6}" autocomplete="one-time-code" required></label><p role="alert"></p><button class="primary">Verify</button></form>'
+   const verify=panel.querySelector('form')
+   verify.onsubmit=async event=>{
+    event.preventDefault()
+    try{
+     const result=await api('auth/mfa/confirm','POST',{code:verify.elements.code.value})
+     panel.innerHTML='<h1>Save recovery codes</h1><p>Store these codes securely. Each works once.</p><pre>'+esc(result.recovery_codes.join('\n'))+'</pre><label><input type="checkbox"> I saved my recovery codes</label><button class="primary" disabled>Continue</button>'
+     const b=panel.querySelector('button');panel.querySelector('input').onchange=e=>b.disabled=!e.target.checked
+     b.onclick=async()=>enterSession(await api('auth/session'))
+    }catch(err){verify.querySelector('[role=alert]').textContent=err.message}
+   }
+  }catch(err){form.querySelector('[role=alert]').textContent=err.message}
+ }
+}

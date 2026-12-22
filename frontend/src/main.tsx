@@ -11,6 +11,7 @@ const DirectoriesPage=lazy(()=>import("./files").then(m=>({default:m.Directories
 const SourcesPage=lazy(()=>import("./files").then(m=>({default:m.SourcesPage})));
 const FilesPage=lazy(()=>import("./files").then(m=>({default:m.FilesPage})));
 const SettingsPage=lazy(()=>import("./settings").then(m=>({default:m.SettingsPage})));
+const UsersPage=lazy(()=>import("./users").then(m=>({default:m.UsersPage})));
 import { AuthGate } from "./auth";
 import "./style.css";
 
@@ -29,7 +30,7 @@ class WorkspaceErrorBoundary extends Component<{children:ReactNode},{error:Error
   }
 }
 const views: Record<string, React.ComponentType> = {
-  dashboard: Dashboard, sync: SyncPage, directories: DirectoriesPage, sources: SourcesPage, files: FilesPage, settings: SettingsPage
+  dashboard: Dashboard, sync: SyncPage, directories: DirectoriesPage, sources: SourcesPage, files: FilesPage, settings: SettingsPage, users: UsersPage
 };
 installFormValidation();
 function App() {
@@ -81,3 +82,5 @@ function App() {
   </WorkspaceShell></AuthGate>;
 }
 createRoot(document.getElementById("root")!).render(<Provider store={store}><ChakraProvider value={system}><WorkspaceErrorBoundary><App /></WorkspaceErrorBoundary></ChakraProvider></Provider>);
+
+

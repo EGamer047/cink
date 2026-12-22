@@ -1,0 +1,21 @@
+/* Shared accents for status labels and primary actions. */
+html :is(.users-badge,.source-badge,.log-badge,.settings-log-badge,.settings-new-badge,.changelog-badge,.profile-role,.paused) {
+  border: 1px solid color-mix(in srgb, currentColor 34%, transparent) !important;
+  background-image: linear-gradient(135deg, color-mix(in srgb, currentColor 13%, transparent), transparent 78%) !important;
+}
+
+html :is(button.primary, a.primary, button.source-header-action, button.settings-backup-primary, button.settings-recovery-primary, button[data-variant="solid"]) {
+  --pill-accent: var(--cink-accent, var(--mint));
+  border: 1px solid color-mix(in srgb, var(--pill-accent) 65%, var(--edge)) !important;
+  background-image: linear-gradient(155deg, #ffffff28, #0000000c) !important;
+}
+
+html:not([data-theme="windows95"]) :is(button.primary, a.primary, button.source-header-action, button.settings-backup-primary, button.settings-recovery-primary, button[data-variant="solid"]) {
+  border-radius: 999px;
+}
+
+html :is(button.primary, a.primary, button.source-header-action, button.settings-backup-primary, button.settings-recovery-primary, button[data-variant="solid"]):hover:not(:disabled) {
+  background-image: linear-gradient(155deg, #ffffff38, #00000008) !important;
+}
+
+html button.primary.danger, html button.primary.bad { --pill-accent: var(--red); }

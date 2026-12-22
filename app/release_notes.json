@@ -1,5 +1,40 @@
 [
   {
+    "version": "1.0.7.3",
+    "date": "2026-12-22",
+    "summary": "User access management, encrypted recovery and synchronization safeguards.",
+    "changes": {
+      "Administration": [
+        "Manage general, network and administrator accounts, roles, sign-in history, password resets and MFA.",
+        "Restrict navigation and actions by role and redirect unauthorized page access.",
+        "Configure a dedicated backup password for encrypted recovery archives and scheduled backups."
+      ],
+      "Synchronization": [
+        "Protect Mirror jobs with removal safeguards and preview warnings.",
+        "Monitor local folders with a configurable quiet period."
+      ],
+      "Security": [
+        "Review security audit events with sensitive values excluded.",
+        "Respect the critical-action verification setting for backup actions."
+      ],
+      "Interface": [
+        "Improve MFA setup QR contrast, manual key copying and profile role visibility.",
+        "Keep navigation identity and version consistent, refine user dialogs and prevent backdrop clicks from dismissing forms.",
+        "Add theme-aware borders and gradients to pills and primary actions."
+      ]
+    }
+  },
+  {
+    "version": "1.0.7.02",
+    "date": "2026-12-22",
+    "summary": "Fix a sync operations page rendering failure.",
+    "changes": {
+      "Interface": [
+        "Handle missing folder data safely when loading sync operations and retry requests that return no cached data."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.01",
     "date": "2026-12-22",
     "summary": "React and Chakra UI migration, interface refinements and update checks.",

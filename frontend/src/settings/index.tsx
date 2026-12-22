@@ -2,6 +2,8 @@
 import { useEffect, useState, useRef } from "react";
 import { Box, Button, Heading, Input, Stack, Text, Flex } from "@chakra-ui/react";
 import { apiRequest } from "../api";
+import {useWorkspaceSession} from "../sessionContext";
+import {settingsTabsForRole} from "../access";
 import { ThemeControls } from "./ThemeControls";
 import { RecoveryControls } from "./RecoveryControls";
 import { Changelog } from "./Changelog";
@@ -16,10 +18,12 @@ import { matchesSettings, searchableSettingsText } from "./settingsSearch";
 
 type Data = Record<string, any>;
 export function SettingsPage({section}:{section?:string} = {}) {
+ const currentSession=useWorkspaceSession();
+ const restricted=currentSession?.role!=="admin";
  const initialTab=()=>({general:"General",profile:"Profile",security:"Profile",notifications:"Notifications",logs:"Logs",theme:"Theme",backups:"Backups","app-details":"App details",changelog:"Changelog",all:"All settings"} as Record<string,string>)[location.hash.slice(1)]||"All settings";
- const [tab,setTab]=useState(()=>section||initialTab()),[search,setSearch]=useState(""),[data,setData]=useState<Data>({}),[session,setSession]=useState<Data>({}),[error,setError]=useState("");
+ const [tab,setTab]=useState(()=>restricted?"Profile":section||initialTab()),[search,setSearch]=useState(""),[data,setData]=useState<Data>({}),[session,setSession]=useState<Data>(currentSession||{}),[error,setError]=useState("");
  const [releaseNotice,setReleaseNotice]=useState<{version:string;unread:boolean}|null>(null);
- useEffect(()=>{if(!section)void apiRequest<{version:string;unread:boolean}>("changelog").then(setReleaseNotice).catch(()=>{})},[section]);
+ useEffect(()=>{if(!section&&!restricted)void apiRequest<{version:string;unread:boolean}>("changelog").then(setReleaseNotice).catch(()=>{})},[section,restricted]);
  useEffect(()=>{if(!section&&tab==="Changelog"&&releaseNotice?.unread){void apiRequest("changelog/seen","POST",{version:releaseNotice.version}).then(()=>setReleaseNotice(n=>n?{...n,unread:false}:n)).catch(e=>setError(e.message))}},[tab,releaseNotice,section]);
  const panelRef=useRef<HTMLElement>(null),[matches,setMatches]=useState(0);
  useEffect(()=>{
@@ -45,20 +49,22 @@ export function SettingsPage({section}:{section?:string} = {}) {
   return()=>{observer.disconnect();if(typeof CSS!=="undefined"&&"highlights" in CSS)CSS.highlights.delete("settings-match");panel.querySelectorAll(".setting-match-field").forEach(el=>el.classList.remove("setting-match-field"))};
  },[search,tab,section]);
 
- const tabs=["All settings","General","Profile","Notifications","Backups","Logs","Theme","App details","Changelog"];
+ const tabs=settingsTabsForRole(currentSession?.role);
  function selectTab(tab:string) {
+  if(restricted&&tab!=="Profile")return;
   setTab(tab);
   const slug=tab.toLowerCase().replaceAll(" ","-");
   if(location.hash!=="#"+slug)history.pushState(null,"","#"+slug);
  }
  useEffect(()=>{
-  const restore=()=>{if(!section)setTab(initialTab())};
+  const restore=()=>{if(!section)setTab(restricted?"Profile":initialTab())};
   window.addEventListener("popstate",restore);window.addEventListener("hashchange",restore);
   return()=>{window.removeEventListener("popstate",restore);window.removeEventListener("hashchange",restore)};
- },[]);
+ },[restricted,section]);
  const reload=()=>Promise.all([apiRequest<Data>("settings"),apiRequest<Data>("auth/session")]).then(([d,s])=>{setData(d);setSession(s);}).catch(e=>setError(e.message));
  useEffect(()=>{void reload()},[]);
- return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&<Box className="settings-search-field"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
+ if(data.critical_verification===undefined&& !restricted) return <Box role={error?"alert":"status"}>{error||"Loading settings…"}</Box>;
+ return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&!restricted&&<Box className="settings-search-field"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
  {!section&&<Box className="react-settings-mobile"><label>Settings section <select aria-label="Settings section" value={tab} onChange={e=>selectTab(e.target.value)}>{tabs.map(t=><option key={t} value={t}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t==="Changelog"&&releaseNotice?.unread?"Changelog (New)":t}</option>)}</select></label></Box>}
  {!section&&<Flex className="react-settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>}
  {error&&<Text role="alert" color="fg.error">{error}</Text>}
@@ -68,12 +74,13 @@ export function SettingsPage({section}:{section?:string} = {}) {
  <LazySection section={t}/>
  </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
  {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled} onSaved={()=>void reload()}/>}
- {tab==="Profile"&&<Text color="fg.muted">Manage your Cink account and sign-in security.</Text>}
+ {tab==="Profile"&&<div className="profile-intro"><Text color="fg.muted">Manage your Cink account and sign-in security.</Text>
+  <span className="profile-role">Role · {({admin:"Admin user",network:"Network user",general:"General user"} as Record<string,string>)[currentSession?.role||""]||"Unknown"}</span></div>}
  {tab==="Profile"&&<AvatarControls username={session.username} avatar={data.avatar||null} onSaved={()=>void reload()}/>}
  {tab==="Profile"&&<ProfileSecurity session={session} onSaved={()=>void reload()}/>}
  {tab==="Notifications"&&<NotificationControls data={data} onSaved={()=>void reload()}/>}
  {tab==="Logs"&&<Logs/>}
- {tab==="App details"&&<AppDetails critical={data.critical_verification!==false} mfa={!!session.mfa_enabled} clock={data}/>}
+ {tab==="App details"&&<AppDetails/>}
  {tab==="Changelog"&&<Changelog/>}
  {tab==="Theme"&&<ThemeControls/>}
  {tab==="Backups"&&<RecoveryControls mfa={!!session.mfa_enabled} clock={data} critical={data.critical_verification??true} onSaved={()=>void reload()}/>}
@@ -93,3 +100,5 @@ function LazySection({section}:{section:string}) {
  },[]);
  return <div ref={ref} className="settings-subsection">{opened&&<SettingsPage section={section}/>}</div>;
 }
+
+

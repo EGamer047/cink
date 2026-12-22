@@ -1,0 +1,50 @@
+.users-page {display:grid;gap:20px}
+.users-page > header,.users-list article > header {display:flex;align-items:center;gap:14px}
+.users-page > header {justify-content:space-between}
+.users-list article > header {justify-content:flex-start!important}
+.users-list article > header > div {width:auto;flex:1;min-width:0}
+.users-page h2,.users-page h3,.users-page p,.users-role-info p {margin:0}
+.users-page > header p {color:var(--soft);margin-top:4px}
+.users-list {display:grid;gap:16px}
+.users-list article {padding:20px;border:1px solid var(--edge);border-radius:14px;background:var(--card);box-shadow:0 4px 16px #0001;min-width:0}
+.users-avatar {width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--blue) 15%,var(--card));color:var(--blue);flex:none}
+.users-icon {width:16px;height:16px;flex:none}
+.users-avatar .users-icon {width:24px;height:24px}
+.users-badges,.users-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.users-badges {margin-top:6px}
+.users-badge {display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.5;color:var(--soft);background:var(--hover);white-space:nowrap}
+.users-badge .users-icon {width:13px;height:13px}
+.users-badge.role-admin,.users-badge.role-network {color:var(--purple);background:color-mix(in srgb,var(--purple) 13%,var(--card))}
+.users-badge.role-general {color:var(--blue);background:color-mix(in srgb,var(--blue) 13%,var(--card))}
+.users-badge.good {color:var(--mint);background:color-mix(in srgb,var(--mint) 13%,var(--card))}
+.users-badge.warn {color:var(--gold);background:color-mix(in srgb,var(--gold) 13%,var(--card))}
+.users-list dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0 14px;padding:14px 0;border-block:1px solid var(--edge)}
+.users-list dt {display:flex;align-items:center;gap:6px;color:var(--soft);font-size:12px}
+.users-list dd {margin:5px 0 0;font-weight:600}
+.users-button {display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.users-button.danger,.users-form .users-error {color:var(--red)}
+.react-modal:has(.users-form),.app-dialog:has(.users-form) {width:min(480px,calc(100vw - 28px));max-width:calc(100vw - 28px);padding:16px}
+.react-modal:has(.users-form) > header,.app-dialog:has(.users-form) > header {margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid var(--edge)}
+.react-modal .users-form, .app-dialog .users-form {display:grid;gap:10px;padding:0;margin:0}
+.users-form label {display:grid;gap:4px;font-size:13px;font-weight:600;min-width:0}
+.users-form input:not([type=checkbox]),.users-form select {width:100%;min-width:0;min-height:38px;margin:0}
+.users-form .password-wrap {margin:0}
+.users-form .password-strength {margin:0}
+.users-form .strength-track {height:6px;background:var(--edge);border-radius:8px;overflow:hidden;margin:3px 0}
+.users-form .strength-track span {display:block;height:100%;border-radius:8px}
+.users-form small {color:var(--soft)}
+.users-form .field-error,.users-form .users-error {color:var(--red)!important}
+.users-form .field-error {margin:2px 0 0!important}
+.users-form .users-check {display:flex;align-items:center;gap:8px}
+.react-modal .users-form footer, .app-dialog .users-form footer {display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--edge);padding:10px 0 0;margin:2px 0 0;position:static}
+.react-modal .users-form input:not([type=checkbox]), .react-modal .users-form select {margin:0}
+.users-form p {margin:0}
+.users-role-info {padding:10px 12px;border:1px solid var(--edge);border-radius:9px;background:var(--hover)}
+.users-role-info strong {display:flex;align-items:center;gap:6px;font-size:13px}
+.users-role-info p {font-size:12px;color:var(--soft);margin-top:4px}
+.users-confirm {gap:12px}
+.cink-react nav a.nav-subitem, aside nav button.nav-subitem {padding-left:13px!important}
+.react-modal[open]:has(.users-form) {display:block;overflow:auto;scrollbar-gutter:auto}
+.react-modal[open]:has(.users-form) > form {overflow:visible;scrollbar-gutter:auto}
+.users-avatar .profile-avatar {display:block;width:44px;height:44px;object-fit:cover;border-radius:12px}
+@media(max-width:550px){.users-page > header{align-items:flex-start;flex-direction:column}.users-list article{padding:14px}.users-list dl{grid-template-columns:repeat(2,minmax(0,1fr))}.users-actions button{flex:1 1 auto}}

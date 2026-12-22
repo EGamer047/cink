@@ -53,12 +53,12 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue(c, purpose="session"):
+def issue(c, purpose="session", user_id=1):
     token = secrets.token_urlsafe(32)
     now = time.time()
     c.execute("DELETE FROM sessions WHERE expires<=?", (now,))
-    c.execute("INSERT INTO sessions(token_hash,purpose,expires,last_activity) VALUES(?,?,?,?)",
-              (token_hash(token), purpose, now + (SESSION_SECONDS if purpose == "session" else 300), now))
+    c.execute("INSERT INTO sessions(token_hash,purpose,expires,last_activity,user_id) VALUES(?,?,?,?,?)",
+              (token_hash(token), purpose, now + (SESSION_SECONDS if purpose == "session" else 300), now, user_id))
     return token
 
 
@@ -66,7 +66,7 @@ def session(c, token):
     if not token or len(token) > 128:
         return None
     now = time.time()
-    row = c.execute("SELECT purpose,last_activity FROM sessions WHERE token_hash=? AND expires>?",
+    row = c.execute("SELECT purpose,last_activity,user_id FROM sessions WHERE token_hash=? AND expires>?",
                     (token_hash(token), now)).fetchone()
     if row and row["purpose"] == "session":
         minutes = idle_minutes(c)

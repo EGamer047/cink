@@ -15,7 +15,12 @@ export async function apiRequest<T>(route: string, method = "GET", body?: unknow
   // Cache only responses that never contain credentials, session tokens or recovery keys.
   if(method==="GET" && cacheable.test(route)) {
     const {store}=await import("./store");
-    try {return await store.dispatch(apiSlice.endpoints.getResource.initiate(route,{subscribe:false,forceRefetch:true})).unwrap() as T;}
+    try {
+      const result=await store.dispatch(apiSlice.endpoints.getResource.initiate(route,{subscribe:false,forceRefetch:true})).unwrap();
+      // A concurrent request can leave the query without data. Retry through
+      // the direct HTTP path before handing an undefined payload to a view.
+      if(result!==undefined)return result as T;
+    }
     catch(e) {
       const error=e as {status?:number;data?:{detail?:string}};
       throw new ApiError(error.status||0,error.data?.detail||"Request failed.");
