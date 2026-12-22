@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ftplib, json, os, shutil, threading, time, uuid, fnmatch, posixpath
 import asyncio
-import zipfile
 import logging
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -37,22 +36,26 @@ from pydantic import BaseModel, Field
 
 from contextlib import asynccontextmanager, contextmanager
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from .config import load_config, credential_key
 from . import storage
+from . import mirror_guard
 from . import dashboard, metrics, log_retention, avatars
-from . import backups
+from . import backups, backup_crypto
 from . import file_manager as fm
 from . import checkpoints, space, file_rules, bandwidth, job_queue, folder_monitor, trash_cleanup, remote_sync, remote_write, two_way
 from .maintenance import copy_database, stamp_backup, prepare_recovery, activate_recovery
 from . import auth
+from . import security_audit
 from . import ui_rollout
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
 SYNC_QUEUE = job_queue.JobQueue(FILESYSTEM)
 WATCHER = folder_monitor.Debouncer()
+EVENT_MONITOR = folder_monitor.EventMonitor()
 WATCH_ERRORS = set()
 from .database import connect, initialize
 from .schemas import Action, Connection, ConnectionUpdate, Directory, Job, GeneralSettings, ProfileSettings, NoticeSettings, NoticeTypes, SSHHost, SSHApproval, FailedFileRetry
@@ -575,10 +578,33 @@ async def lifespan(app):
             for cancellation in LOCKS.values():
                 cancellation.set()
         sched.shutdown(wait=True)
+        EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.02", lifespan=lifespan, docs_url=None, redoc_url=None)
-app.include_router(auth_router(db, lambda: CIPHER))
+app = FastAPI(title="Cink", version="1.0.7.3", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def audit_security_actions(request, call_next):
+    event = security_audit.action(request.method, request.url.path)
+    response = await call_next(request)
+    if event:
+        try:
+            await run_in_threadpool(security_audit.record, DB, event, response.status_code)
+        except sqlite3.Error:
+            logging.getLogger(__name__).error("Security audit persistence failed")
+    return response
+
+
+@app.get("/api/security-audit")
+def get_security_audit():
+    with db() as c:
+        exists = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='security_audit'").fetchone()
+        rows = c.execute("SELECT ts,action,status FROM security_audit ORDER BY id DESC LIMIT 500").fetchall() if exists else []
+    return [dict(row) for row in rows]
+app.include_router(auth_router(db, lambda: CIPHER, lambda: app.version))
+from . import user_routes
+app.include_router(user_routes.router(db))
 
 
 @app.exception_handler(RequestValidationError)
@@ -639,6 +665,33 @@ async def protect_browser(request, call_next):
                 return JSONResponse(status_code=401, content={"detail": "Sign in required."})
             if state[0]["must_change"] and path != "/api/auth/password":
                 return JSONResponse(status_code=403, content={"detail": "Change your password first."})
+            if state[0]["force_mfa"] and not state[0]["totp_secret"] and path not in {
+                "/api/auth/password", "/api/auth/mfa/setup", "/api/auth/mfa/confirm"
+            }:
+                return JSONResponse(status_code=403, content={"detail": "Set up MFA first."})
+            request.state.user = state[0]
+            role = state[0]["role"]
+            if role != "admin":
+                own = {"/api/settings", "/api/settings/profile", "/api/settings/avatar",
+                       "/api/dashboard", "/api/status", "/api/mounts", "/api/changelog"}
+                shared_prefixes = ("/api/auth/", "/api/jobs", "/api/runs", "/api/file-manager/")
+                allowed = path in own or any(path.startswith(p) for p in shared_prefixes)
+                # Existing resource metadata is needed when selecting endpoints for a sync.
+                if request.method == "GET" and path in {"/api/connections", "/api/directories", "/api/providers"}:
+                    allowed = True
+                if role == "network":
+                    if request.method == "POST" and path in {
+                        "/api/connections", "/api/directories", "/api/connections/test",
+                        "/api/connections/browse", "/api/ssh/inspect", "/api/ssh/approve"
+                    }:
+                        allowed = True
+                    if path.startswith("/api/connections/"):
+                        tail = path.removeprefix("/api/connections/").split("/")
+                        if len(tail) == 2 and ((request.method == "GET" and tail[1] == "files")
+                                or (request.method == "POST" and tail[1] in {"test", "preview"})):
+                            allowed = True
+                if not allowed:
+                    return JSONResponse(status_code=403, content={"detail": "Insufficient permissions."})
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -1107,6 +1160,7 @@ def run_job(jid,analyze=False,retry_path=None):
             # Keep the plan on disk so large trees do not require a list of every file.
             with tempfile.TemporaryFile(mode="w+t", encoding="utf8") as plan_file:
                 retry_found = False
+                source_files = 0
                 space_plan = space.SpacePlan(j["reserve_mib"] * 1024 * 1024)
                 rules = j["file_rules"]
                 rules_now = time.time()
@@ -1115,7 +1169,7 @@ def run_job(jid,analyze=False,retry_path=None):
                     plan_file.write(json.dumps([relative, directory, size, mtime]) + "\n")
 
                 def scan(rel=""):
-                    nonlocal retry_found
+                    nonlocal retry_found, source_files
                     if cancel.is_set():
                         return
                     try:
@@ -1160,6 +1214,7 @@ def run_job(jid,analyze=False,retry_path=None):
                                     counts["skipped"] += 1
                                     progress.finish_file(relative, "Skipped")
                                     continue
+                                source_files += 1
                                 if retry_path == relative:
                                     retry_found = True
                                 source = contained(localroot, relative) if localroot else None
@@ -1368,6 +1423,17 @@ def run_job(jid,analyze=False,retry_path=None):
                 plan = list(storage.candidates(root, j, seen, cancel, source=localroot, allow_colon=webdav_colons,
                     file_filter=lambda rel, info: file_rules.matches_rules(rules, rel, info.st_size, info.st_mtime, rules_now)))
                 counts["planned_removals"] = len(plan)
+                if mirror_guard.empty_source_blocked(source_files, len(plan)):
+                    warning = "Mirror source has no eligible files. No files were removed."
+                    logs.append(warning)
+                    if not analyze:
+                        raise ValueError(warning)
+                if mirror_guard.blocked(len(plan)):
+                    warning = (f"Mirror removal limit exceeded ({len(plan)} planned, "
+                               f"limit {mirror_guard.limit()}). No files were removed.")
+                    logs.append(warning)
+                    if not analyze:
+                        raise ValueError(warning)
                 for rel, snapshot in plan:
                     if cancel.is_set():
                         break
@@ -1427,12 +1493,13 @@ def check_local_folders():
         jobs = c.execute("SELECT * FROM jobs WHERE watch_enabled=1 AND source_type='local'").fetchall()
     keys = {(j["id"], j["source_mount"], j["source_path"], j["include_patterns"], j["exclude_patterns"]) for j in jobs}
     WATCHER.retain(keys)
+    EVENT_MONITOR.retain(keys)
     WATCH_ERRORS.intersection_update(j["id"] for j in jobs)
     for job in jobs:
         jid = job["id"]
         key = (jid, job["source_mount"], job["source_path"], job["include_patterns"], job["exclude_patterns"])
         try:
-            signature = folder_monitor.fingerprint(safe_path(job["source_mount"], job["source_path"]), job)
+            signature = EVENT_MONITOR.signature(key, safe_path(job["source_mount"], job["source_path"]), job)
             if jid in WATCH_ERRORS:
                 WATCH_ERRORS.remove(jid)
                 event("info", f'Folder monitoring resumed for “{job["name"]}”.')
@@ -1440,6 +1507,7 @@ def check_local_folders():
                 with GUARD:
                     busy = jid in LOCKS or UPDATING
                 if not busy:
+                    EVENT_MONITOR.checkpoint(key, safe_path(job["source_mount"], job["source_path"]), job)
                     WATCHER.acknowledge(key)
                     threading.Thread(target=run_job, args=(jid,), daemon=True).start()
         except Exception:
@@ -2087,15 +2155,22 @@ def dashboard_overview(period: Literal["today", "week"] = "today"):
         return dashboard.overview(c, app_timezone(), period)
 
 @app.get('/api/settings')
-def settings():
+def settings(request: Request):
+    user = request.state.user
+    if user["role"] != "admin":
+        return {"timezone": app_timezone(), "clock_hours": preference("clock_hours", "24"),
+                "clock_date": preference("clock_date", "short"),
+                "profile": preference(f'profile:{user["id"]}', {"display_name": user["username"], "email": ""}),
+                "avatar": preference(f'avatar:{user["id"]}', None)}
     notices=notification_config()
     with db() as c:
         idle = auth.idle_minutes(c)
     return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
             'critical_verification':preference('critical_verification',True),
             'clock_hours':preference('clock_hours','24'),'clock_date':preference('clock_date','short'),
-            'avatar':preference('avatar',None),
-            'profile':preference('profile',{'display_name':'Owner','email':''}),
+            'avatar':preference('avatar' if user["id"] == 1 else f'avatar:{user["id"]}',None),
+            'profile':preference('profile' if user["id"] == 1 else f'profile:{user["id"]}',
+                                 {'display_name':'Owner' if user["id"] == 1 else user["username"],'email':''}),
             'notification_types':preference('notification_types',DEFAULT_NOTICE_TYPES),
             'notifications':{k:{'enabled':v.get('enabled',False),'configured':bool(v.get('token')),
                 'target':v.get('target',''),'url':v.get('url','')} for k,v in notices.items()},
@@ -2158,7 +2233,7 @@ class AvatarChange(BaseModel):
     image: str = Field(default="", max_length=350000)
 
 @app.put("/api/settings/avatar")
-def change_avatar(data: AvatarChange):
+def change_avatar(data: AvatarChange, request: Request):
     if data.action == "generate":
         value = {"seed": uuid.uuid4().hex}
     elif data.action == "upload":
@@ -2168,14 +2243,16 @@ def change_avatar(data: AvatarChange):
             raise HTTPException(400, str(exc)) from None
     else:
         value = None
-    save_preference("avatar", value)
+    uid = request.state.user["id"]
+    save_preference("avatar" if uid == 1 else f"avatar:{uid}", value)
     event("info", "Profile image updated")
     return {"avatar": value}
 
 @app.put('/api/settings/profile')
-def profile_settings(data:ProfileSettings):
+def profile_settings(data:ProfileSettings, request: Request):
     if not data.display_name.strip(): raise HTTPException(400,'Enter a display name')
-    save_preference('profile',data.model_dump())
+    uid = request.state.user["id"]
+    save_preference('profile' if uid == 1 else f'profile:{uid}',data.model_dump())
     event('info','User profile updated')
     return {'status':'saved'}
 
@@ -2270,13 +2347,76 @@ def backup_settings():
     return backups.BackupSettings.model_validate(preference("backup_settings", backups.DEFAULTS))
 
 
+def ensure_backup_bundle():
+    with db() as c:
+        rows = {r["key"]: json.loads(r["value"]) for r in c.execute(
+            "SELECT key,value FROM preferences WHERE key IN ('backup_envelope','backup_password_configured')")}
+    if not rows.get("backup_password_configured") or not rows.get("backup_envelope"):
+        raise HTTPException(409, "Configure a dedicated backup password first.")
+    return rows["backup_envelope"]
+
+
+class BackupPasswordChange(Reauthenticate):
+    model_config = {"extra": "forbid"}
+    new_password: str = Field(min_length=12, max_length=1024)
+    old_password: str = Field(default="", max_length=1024)
+
+
+@app.put("/api/settings/backup-password")
+def set_backup_password(data: BackupPasswordChange, request: Request):
+    verified = bool(preference("critical_verification", True))
+    if verified:
+        verify_recovery_owner(data, request)
+    if not BACKUP_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "A backup is running. Try again after it finishes.")
+    try:
+        save_backup_password(data, verified, request.state.user["id"])
+    finally:
+        BACKUP_LOCK.release()
+    refresh_backup_schedule()
+    event("info", "Dedicated backup password configured")
+    return {"status": "saved"}
+
+
+def save_backup_password(data, verified, user_id=1):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        policy = c.execute("SELECT value FROM preferences WHERE key='critical_verification'").fetchone()
+        if (not policy or json.loads(policy[0])) and not verified:
+            raise HTTPException(403, "Owner verification is required.")
+        owner = c.execute("SELECT password_hash FROM owner WHERE id=? AND role='admin' AND enabled=1", (user_id,)).fetchone()
+        if not owner or (verified and not auth.verify_password(data.password, owner[0])):
+            raise HTTPException(403, "Owner password changed. Sign in again.")
+        if auth.verify_password(data.new_password, owner[0]):
+            raise HTTPException(400, "Choose a backup password different from the login password.")
+        configured = c.execute("SELECT value FROM preferences WHERE key='backup_password_configured'").fetchone()
+        existing = c.execute("SELECT value FROM preferences WHERE key='backup_envelope'").fetchone()
+        if configured and json.loads(configured[0]):
+            if not existing:
+                raise HTTPException(409, "Backup encryption configuration is incomplete.")
+            try:
+                backup_crypto.unwrap(json.loads(existing[0]), data.old_password)
+            except Exception:
+                raise HTTPException(403, "Current backup password is incorrect.") from None
+        bundle = backup_crypto.create_bundle(data.new_password)
+        c.execute("INSERT OR REPLACE INTO preferences VALUES('backup_envelope',?)", (json.dumps(bundle),))
+        c.execute("INSERT OR REPLACE INTO preferences VALUES('backup_password_configured','true')")
+
+
+def authorize_backup(data, request):
+    """Verify backup actions when enabled and require a dedicated key."""
+    ensure_backup_bundle()
+    if preference("critical_verification", True):
+        verify_recovery_owner(data, request)
+
+
 def refresh_backup_schedule():
     with SCHEDULE_LOCK:
         config = backup_settings()
         job_id = "automated-recovery-backup"
         if sched.get_job(job_id):
             sched.remove_job(job_id)
-        if not config.enabled:
+        if not config.enabled or not preference("backup_password_configured", False):
             return
         hour, minute = map(int, config.time.split(":"))
         options = {"hour": hour, "minute": minute, "timezone": app_timezone()}
@@ -2316,7 +2456,8 @@ def run_automatic_backup(trigger="scheduled"):
     try:
         config = backup_settings()
         directory = backups.backup_directory(MOUNTS)
-        archive = backups.create_archive(DB, CIPHER, credential_key(), directory, config.retention)
+        bundle = ensure_backup_bundle()
+        archive = backups.create_archive(DB, CIPHER, credential_key(), directory, config.retention, bundle)
         save_preference("backup_last", {"time": time.time(), "status": "success", "name": archive.name})
         event("info", "Recovery archive created")
         notify_backup("backup_success", trigger, archive)
@@ -2339,12 +2480,13 @@ def get_backup_settings():
     except (OSError, ValueError):
         raise HTTPException(400, "The backup directory is unavailable or overlaps a sync mount.") from None
     return {"settings": backup_settings().model_dump(), "directory": str(directory),
-            "timezone": app_timezone(), "last": preference("backup_last"), "archives": files}
+            "timezone": app_timezone(), "last": preference("backup_last"), "archives": files,
+            "encryption_configured": bool(preference("backup_password_configured", False) and preference("backup_envelope"))}
 
 
 @app.put("/api/settings/backups")
 def update_backup_settings(data: backups.BackupChange, request: Request):
-    verify_critical_owner(data, request)
+    authorize_backup(data, request)
     try:
         backups.backup_directory(MOUNTS)
     except ValueError:
@@ -2357,41 +2499,41 @@ def update_backup_settings(data: backups.BackupChange, request: Request):
 
 @app.post("/api/settings/backups/run")
 def manual_backup(data: Reauthenticate, request: Request):
-    verify_critical_owner(data, request)
+    authorize_backup(data, request)
     return {"name": run_automatic_backup("manual")}
 
 
 @app.post("/api/settings/backups/download")
 def download_stored_backup(data: Reauthenticate, request: Request, name: str):
-    verify_critical_owner(data, request)
+    authorize_backup(data, request)
     if not backups.ARCHIVE.fullmatch(name):
         raise HTTPException(404, "Backup not found.")
     directory = backups.backup_directory(MOUNTS)
     path = directory / name
     if path.is_symlink() or not path.is_file():
         raise HTTPException(404, "Backup not found.")
-    return FileResponse(path, media_type="application/zip", filename=name)
+    if path.suffix == ".zip":
+        if path.stat().st_size > 90 * 1024 * 1024:
+            raise HTTPException(413, "Legacy backup is too large to encrypt.")
+        bundle = ensure_backup_bundle()
+        try:
+            encrypted = backup_crypto.encrypt(path.read_bytes(), bundle)
+        except (OSError, ValueError):
+            raise HTTPException(500, "Could not encrypt the legacy backup.") from None
+        return Response(encrypted, media_type="application/octet-stream",
+                        headers={"Content-Disposition": f'attachment; filename="{path.stem}.cink"'})
+    return FileResponse(path, media_type="application/octet-stream", filename=name)
 
 
 @app.post('/api/settings/backup')
 def download_backup(data: Reauthenticate, request: Request):
-    verify_critical_owner(data, request)
-    directory = tempfile.TemporaryDirectory(prefix="cink-backup-")
-    try:
-        path = Path(directory.name) / "cink-backup.sqlite3"
-        copy_database(DB, path)
-        stamp_backup(path, CIPHER)
-        event("info", "Database backup downloaded")
-        return FileResponse(path, media_type="application/vnd.sqlite3",
-                            filename="cink-backup.sqlite3", background=BackgroundTask(directory.cleanup))
-    except Exception:
-        directory.cleanup()
-        raise HTTPException(500, "Could not create a database backup.") from None
+    raise HTTPException(410, "Plaintext database exports are disabled. Use the encrypted recovery export.")
 
 
 @app.post("/api/settings/recovery-export")
 def export_recovery(data: Reauthenticate, request: Request):
-    verify_critical_owner(data, request)
+    authorize_backup(data, request)
+    bundle = ensure_backup_bundle()
     directory = tempfile.TemporaryDirectory(prefix="cink-recovery-export-")
     try:
         root = Path(directory.name)
@@ -2401,12 +2543,10 @@ def export_recovery(data: Reauthenticate, request: Request):
         snapshot = root / "cink-backup.sqlite3"
         copy_database(DB, snapshot)
         stamp_backup(snapshot, CIPHER)
-        archive = root / "cink-recovery.zip"
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            z.write(snapshot, snapshot.name)
-            z.writestr("credential-key.txt", key + "\n")
+        archive = root / "cink-recovery.cink"
+        archive.write_bytes(backup_crypto.encrypt(backup_crypto.recovery_zip(snapshot, key), bundle))
         event("info", "Recovery backup and credential key exported")
-        return FileResponse(archive, media_type="application/zip", filename=archive.name,
+        return FileResponse(archive, media_type="application/octet-stream", filename=archive.name,
                             background=BackgroundTask(directory.cleanup))
     except Exception:
         directory.cleanup()
@@ -2448,6 +2588,7 @@ def install_recovery(source, key):
 @app.post("/api/settings/restore")
 async def restore_backup(request: Request):
     global RESTORING
+    ensure_backup_bundle()
     limit = 90 * 1024 * 1024
     body = bytearray()
     async for chunk in request.stream():
@@ -2457,15 +2598,22 @@ async def restore_backup(request: Request):
     try:
         payload = json.loads(body)
         credentials = Reauthenticate.model_validate({"password": payload.get("password", ""), "code": payload.get("code", "")})
-        key = payload["key"].strip()
-        if len(key) != 44:
-            raise ValueError()
         raw = base64.b64decode(payload["backup"], validate=True)
-        if len(raw) > 64 * 1024 * 1024 or not raw.startswith(b"SQLite format 3\x00"):
+        encrypted = raw.startswith(backup_crypto.MAGIC)
+        if not encrypted:
+            key = payload["key"].strip()
+        if len(raw) > 90 * 1024 * 1024:
             raise ValueError()
     except (ValueError, TypeError, KeyError, AttributeError):
         raise HTTPException(400, "Provide a valid Cink SQLite backup and credential key (maximum 64 MiB).") from None
-    await asyncio.to_thread(verify_critical_owner, credentials, request)
+    await asyncio.to_thread(verify_recovery_owner, credentials, request)
+    try:
+        if encrypted:
+            raw, key = await asyncio.to_thread(backup_crypto.unpack, raw, payload.get("archive_password", ""))
+        if len(key) != 44 or len(raw) > 64 * 1024 * 1024 or not raw.startswith(b"SQLite format 3\x00"):
+            raise ValueError()
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "Incorrect archive password or invalid backup.") from None
     if RESTORING:
         raise HTTPException(409, "A restore is already in progress.")
     RESTORING = True

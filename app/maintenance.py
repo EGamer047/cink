@@ -15,7 +15,7 @@ from .database import initialize
 
 KEY_CHECK = b"Cink database recovery key v1"
 TABLE_NAMES = {"connections", "jobs", "runs", "state", "preferences", "app_events",
-               "directories", "owner", "sessions", "auth_attempts", "trusted_devices", "sqlite_sequence", "failed_files", "two_way_state", "remote_sync_state"}
+               "directories", "owner", "sessions", "auth_attempts", "trusted_devices", "sqlite_sequence", "failed_files", "two_way_state", "remote_sync_state", "security_audit", "user_login_events"}
 
 
 def stamp_backup(path, cipher):

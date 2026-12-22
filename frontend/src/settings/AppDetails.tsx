@@ -1,7 +1,6 @@
 import {useEffect,useState} from "react";
 import {Box,Button,Stack,Text,Heading,Flex} from "@chakra-ui/react";
 import {apiRequest} from "../api";
-import {RecoveryControls} from "./RecoveryControls";
 type Details={version?:string;schema_version?:number;records?:Record<string,number>;disk?:{used:number;total:number}};
 type Metrics={cpu_percent?:number|null;cpu_cores?:number;memory_bytes?:number|null;memory_limit?:number|null;memory_raw_bytes?:number|null;memory_file_cache_bytes?:number|null;process_memory_bytes?:number|null;network_received_per_second?:number|null;network_sent_per_second?:number|null;platform?:string;architecture?:string;python?:string;uptime_seconds?:number};
 function bytes(n:number|null|undefined){if(n==null)return "Unavailable";const units=["B","KiB","MiB","GiB","TiB"];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i?1:0)+" "+units[i]}
@@ -13,7 +12,7 @@ const metricIcons:Record<string,string>={
 };
 const metricColors:Record<string,string>={CPU:"#b299ff",Memory:"#75b2ff",Download:"#54dcba",Upload:"#f7bd67"};
 function Card({title,children}:{title:string;children:React.ReactNode}){return <Box borderWidth="1px" rounded="lg" p="4"><Stack gap="3"><Heading size="md">{title}</Heading>{children}</Stack></Box>}
-export function AppDetails({critical=true,mfa=false,clock}:{critical?:boolean;mfa?:boolean;clock?:{timezone?:string;clock_hours?:string;clock_date?:string}}) {
+export function AppDetails() {
  const [details,setDetails]=useState<Details>({}),[metrics,setMetrics]=useState<Metrics>({}),[message,setMessage]=useState("");
  useEffect(()=>{
   void apiRequest<Details>("settings/details").then(setDetails).catch(e=>setMessage(e.message));
@@ -34,6 +33,5 @@ export function AppDetails({critical=true,mfa=false,clock}:{critical?:boolean;mf
  {details.disk&&<Text>Data disk {bytes(details.disk.used)} used of {bytes(details.disk.total)}</Text>}</Card>
  <Card title="Updates"><Text>Check whether a newer version is available. Update the container through your Docker manager or deployment process.</Text>
  <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={()=>void check()}>Check for updates</Button><Button asChild variant="outline"><a href="#changelog">View changelog</a></Button></Flex>{message&&<Text role="status">{message}</Text>}</Card>
- <Card title="Database recovery"><RecoveryControls recoveryOnly critical={critical} mfa={mfa} clock={clock}/></Card>
  </Stack>;
 }

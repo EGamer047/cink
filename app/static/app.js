@@ -54,7 +54,8 @@ Object.assign(paths,{
  scheduleOn:'M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4',
  scheduleOff:'M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6'
 })
-const routePages=['dashboard','sync','directories','sources','settings','files']
+const routePages=['dashboard','sync','directories','sources','settings','files','users']
+pageLabels.push('User management')
 const routeSections=['general','profile','notifications','logs','theme','app-details','all','backups','changelog']
 function readRoute(){
  const [name,section]=location.hash.slice(1).split('/')
@@ -62,6 +63,7 @@ function readRoute(){
  return {page:pageIndex<0?0:pageIndex,section:routeSections.indexOf(section)}
 }
 function setRoute(index,section=null){
+ if(index===4&&authState?.role&&authState.role!=='admin')section=1
  page=index
  if(index===4&&section!==null)settingsTab=section
  const hash='#'+routePages[index]+(index===4?'/'+routeSections[settingsTab]:'')
@@ -71,6 +73,7 @@ function restoreRoute(){
  const route=readRoute()
  page=route.page
  if(page===4)settingsTab=route.section<0?6:route.section
+ if(signedIn)guardUserRoute()
  drawer(false);render()
  if(page===0)refreshDashboard()
  if(page===4&&signedIn){
@@ -201,6 +204,18 @@ function message(t,type='success'){
  setTimeout(()=>{el.classList.add('leaving');setTimeout(()=>el.remove(),220)},6500)
 }
 let validationId=0
+function wirePasswordStrength(form){
+ const field=form.elements.password,box=form.querySelector('.password-strength')
+ if(!field||!box)return
+ const update=()=>{
+  const v=field.value
+  const score=Number(v.length>=8)+Number(v.length>=12)+Number(/[a-z]/.test(v)&&/[A-Z]/.test(v))+Number(/\d/.test(v)&&/[^a-zA-Z0-9]/.test(v))
+  const track=box.querySelector('.strength-track span')
+  track.style.width=score*25+'%';track.style.background=score>=3?'var(--mint)':score>=2?'var(--gold)':'var(--red)'
+  box.querySelector('small').textContent='Password strength · '+(!v?'Enter a password':score>=3?'Good':score>=2?'Fair':'Weak')
+ }
+ field.addEventListener('input',update);update()
+}
 function clearFieldError(input){
  const id=input.dataset.errorId
  if(!id)return
@@ -217,7 +232,7 @@ function validateForm(form){
   clearFieldError(input)
   if(input.validity.valid)continue
   const v=input.validity
-  const msg=v.valueMissing?'This field is required.':v.tooShort?'Enter at least '+input.minLength+' characters.':
+  const msg=v.valueMissing?'This field is required.':v.patternMismatch&&input.name==='username'?'Use 3–64 letters, numbers, dots, underscores or hyphens for the username.':v.tooShort?'Enter at least '+input.minLength+' characters.':
    v.rangeUnderflow||v.rangeOverflow?'Enter a value between '+input.min+' and '+input.max+'.':
    v.patternMismatch?'Enter a value in the requested format.':v.typeMismatch?'Enter a valid '+(input.type==='email'?'email address':'value')+'.':'Check this value.'
   const error=document.createElement('small')
@@ -381,7 +396,7 @@ function render(){
  document.querySelectorAll('nav button').forEach(b=>b.dataset.do===`page ${page}`?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))
  $('#action').innerHTML=ready?(['',btn('New sync job','job','primary','plus'),btn('Add directory','directory','primary','plus'),btn('Add source','source','primary','plus'),''][page]||''):''
  if(!ready)return
- $('#view').innerHTML=`<div class="stack ${page===0?'dashboard-cards':''}">${[dashboard,jobPage,directoryPage,sourcePage,settingsPage,fileManagerPage][page]()}</div>`
+ $('#view').innerHTML=`<div class="stack ${page===0?'dashboard-cards':''}">${[dashboard,jobPage,directoryPage,sourcePage,settingsPage,fileManagerPage,usersPage][page]()}</div>`
  if(page===5)mountFileManager()
  if(focus&&!$('dialog'))document.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus({preventScroll:true})
 }
@@ -892,3 +907,4 @@ function networkChart(){
  <div class="network"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Remote download speed over the last 60 seconds"><defs><linearGradient id="network-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--mint)" stop-opacity=".36"/><stop offset="1" stop-color="var(--mint)" stop-opacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" stroke-width=".5" fill="none"/><path d="${path} L100 95 L0 95 Z" fill="url(#network-fill)"/><path d="${path}" stroke="var(--mint)" stroke-width="2.5" vector-effect="non-scaling-stroke" fill="none"/>${hits}</svg></div>
  <div class="row" style="justify-content:space-between"><small>60s ago</small><small>Peak ${(max===1?0:max/unit).toFixed(2)} ${label}</small><small>Now</small></div></article>`
 }
+

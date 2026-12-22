@@ -2,17 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Box, Button, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import { apiRequest, apiSlice } from "../api";
 import { store } from "../store";
+import {PasswordStrength} from "../PasswordStrengthMeter";
+import {canOpenPage} from "../access";
+import {SessionContext, type WorkspaceSession} from "../sessionContext";
+import {MfaSetupGuide,RecoveryCodeList} from "./MfaSetup";
 
-type Session = { authenticated:boolean; mfa_required:boolean; must_change?:boolean; username?:string };
+type Session = WorkspaceSession;
 function PasswordField({label,name,autoComplete,initial="",onChange,minLength}:{label:string;name:string;autoComplete:string;initial?:string;onChange?:(v:string)=>void;minLength?:number}) {
  const [visible,setVisible]=useState(false);
  return <label>{label}<span className="password-wrap"><Input name={name} type={visible?"text":"password"} autoComplete={autoComplete} defaultValue={initial} minLength={minLength} required onChange={e=>onChange?.(e.target.value)}/>
  <button type="button" className="password-preview" aria-label={(visible?"Hide":"Show")+" "+label.toLowerCase()} aria-pressed={visible} onClick={()=>setVisible(!visible)}>
  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m3 3 18 18"/>}</svg></button></span></label>;
-}
-function strength(value:string) {
- if(!value)return 0;
- return Number(value.length>=8)+Number(value.length>=12)+Number(/[a-z]/.test(value)&&/[A-Z]/.test(value))+Number(/\d/.test(value)&&/[^a-zA-Z0-9]/.test(value));
 }
 export function AuthGate({children}:{children:ReactNode}) {
  const [session,setSession]=useState<Session|null>(null);
@@ -24,6 +24,12 @@ export function AuthGate({children}:{children:ReactNode}) {
   }
  },[session,restored]);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[newPassword,setNewPassword]=useState("");
+ const [,refreshRoute]=useState(0);
+ useEffect(()=>{
+  const changed=()=>refreshRoute(n=>n+1);
+  window.addEventListener("hashchange",changed);window.addEventListener("popstate",changed);
+  return()=>{window.removeEventListener("hashchange",changed);window.removeEventListener("popstate",changed)};
+ },[]);
  const loginPassword=useRef("");
  const lastActivity=useRef(Date.now()),lastSent=useRef(0),idleMinutes=useRef(5);
  const lock=useCallback((message="")=>{
@@ -74,15 +80,23 @@ export function AuthGate({children}:{children:ReactNode}) {
   setBusy(true);setError("");
   try {
    const next=await apiRequest<Session>("auth/"+mode,"POST",body);
-   if(mode==="login")loginPassword.current=next.must_change||next.mfa_required?String(data.get("password")||""):"";
-   if(mode==="password"||(!next.must_change&&!next.mfa_required))loginPassword.current="";
-   setNewPassword("");setSession(next);
+   if(mode==="login")loginPassword.current=next.must_change||next.mfa_required||next.force_mfa?String(data.get("password")||""):"";
+   if(mode==="password")loginPassword.current=next.force_mfa?String(data.get("password")||""):""; else if(!next.must_change&&!next.mfa_required&&!next.force_mfa)loginPassword.current="";
+   setNewPassword("");setSession(next.authenticated?await apiRequest<Session>("auth/session"):next);
   }catch(err){setError((err as Error).message);}finally{setBusy(false);}
  }
  if(!session)return <Box p="6">Loading Cink…</Box>;
- if(session.authenticated&&!session.must_change)return <>{children}</>;
+ if(session.authenticated&&!session.must_change&&session.force_mfa&&!session.mfa_enabled)return <RequiredMfa password={loginPassword.current} onDone={next=>{loginPassword.current="";setSession(next)}} onLogout={()=>void logout()}/>;
+ if(session.authenticated&&!session.must_change){
+  if(!session.role||!["admin","network","general"].includes(session.role)){
+   return <Box p="6"><Text role="alert">Your account permissions could not be loaded.</Text><Button onClick={()=>void logout()}>Sign out</Button></Box>;
+  }
+  if(!canOpenPage(session.role,location.pathname.split("/")[2]||"dashboard",location.hash)){
+   location.replace("/ui/dashboard");return null;
+  }
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
+ }
  const change=!!session.must_change,mfa=!!session.mfa_required,mode=change?"change":mfa?"mfa":"login";
- const score=strength(newPassword);
  return <Flex minH="100vh" align="center" justify="center" p="4">
   <Box className="auth-card" width="full" maxW="460px" borderWidth="1px" borderColor="border" bg="bg.panel" borderRadius="xl" p="6">
    <Stack gap="4">
@@ -95,7 +109,7 @@ export function AuthGate({children}:{children:ReactNode}) {
      {change&&<PasswordField label="Current password" name="current_password" autoComplete="current-password" initial={loginPassword.current}/>}
      {!mfa&&<PasswordField label={change?"New password":"Password"} name="password" autoComplete={change?"new-password":"current-password"} minLength={change?12:undefined} onChange={change?setNewPassword:undefined}/>}
      {change&&<><PasswordField label="Confirm new password" name="confirm" autoComplete="new-password" minLength={12}/>
-      <div className="password-strength" role="status"><div className="strength-track"><span style={{width:(score*25)+"%",background:score>=3?"var(--mint)":score>=2?"var(--gold)":"var(--red)"}}/></div><small>Password strength · {!newPassword?"Enter a password":score>=3?"Good":score>=2?"Fair":"Weak"}</small></div></>}
+      <PasswordStrength value={newPassword}/></>}
      {mfa&&<><label>Verification code<Input name="code" autoComplete="one-time-code" required autoFocus/></label><label><input type="checkbox" name="remember_device"/> Remember this device for 14 days</label></>}
      {error&&<Text role="alert" color="fg.error">{error}</Text>}
      <Button type="submit" loading={busy}>{change?"Save password":mfa?"Verify":"Sign in"}</Button>
@@ -105,3 +119,20 @@ export function AuthGate({children}:{children:ReactNode}) {
   </Box>
  </Flex>;
 }
+
+function RequiredMfa({password,onDone,onLogout}:{password:string;onDone:(s:Session)=>void;onLogout:()=>void}){
+ const [current,setCurrent]=useState(password);
+ const [setup,setSetup]=useState<{qr:string;secret:string}|null>(null),[codes,setCodes]=useState<string[]|null>(null),[error,setError]=useState(""),[saved,setSaved]=useState(false);
+ async function start(){try{setError("");setSetup(await apiRequest("auth/mfa/setup","POST",{password:current}));}catch(e){setError((e as Error).message)}}
+ async function confirm(e:FormEvent<HTMLFormElement>){e.preventDefault();try{const code=new FormData(e.currentTarget).get("code");const result=await apiRequest<{recovery_codes:string[]}>("auth/mfa/confirm","POST",{code});setCodes(result.recovery_codes)}catch(e){setError((e as Error).message)}}
+ return <Flex minH="100vh" align="center" justify="center" p="4"><Box className="auth-card" width="full" maxW="540px" p="6"><Stack gap="4">
+ <Flex align="center" gap="3"><img src="/static/cink.svg" width="42" alt=""/><Heading size="lg">Cink</Heading></Flex>
+ <Heading size="xl">{codes?"Save your recovery codes":"Set up MFA"}</Heading><Text color="fg.muted">{codes?"Keep these codes somewhere safe before continuing.":"Your administrator requires authenticator setup before you can continue."}</Text>
+ {!setup&&<>{!password&&<label>Current password<Input type="password" value={current} onChange={e=>setCurrent(e.target.value)} autoComplete="current-password"/></label>}<Button onClick={()=>void start()}>Set up authenticator</Button></>}
+ {setup&&!codes&&<><MfaSetupGuide qr={setup.qr} secret={setup.secret}/><form onSubmit={confirm}><Stack gap="3"><label>Six-digit code<Input name="code" required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code"/></label><Button type="submit">Verify</Button></Stack></form></>}
+ {codes&&<><RecoveryCodeList codes={codes}/><label><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)}/> I saved my recovery codes</label><Button disabled={!saved} onClick={()=>void apiRequest<Session>("auth/session").then(onDone).catch(e=>setError(e.message))}>Continue</Button></>}
+ {error&&<p role="alert">{error}</p>}{!codes&&<Button variant="outline" onClick={onLogout}>Sign out</Button>}
+ </Stack></Box></Flex>
+}
+
+

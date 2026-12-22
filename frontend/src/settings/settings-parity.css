@@ -382,6 +382,13 @@ html body .react-settings-layout .settings-backup-fields .chakra-native-select__
 }
 .react-settings-layout .settings-panel.nested-settings-panel { padding: 0; }
 
+.profile-intro {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.profile-role {display:inline-flex;align-items:center;width:fit-content;padding:3px 10px;border-radius:999px;background:var(--hover);color:var(--blue);font-size:12px;font-weight:600}
+.settings-panel:has(.profile-intro) > .chakra-stack {gap:10px!important}
+.settings-panel:has(.profile-intro) .avatar-settings {margin:0!important}
+.settings-panel .profile-security {gap:14px!important}
+.settings-panel .profile-security .account-security {margin:0!important}
+
 /* Match the legacy navigation-to-panel spacing and nested surfaces. */
 .react-settings-layout .react-settings-tabs {
   margin-bottom: 12px;

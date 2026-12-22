@@ -1,0 +1,15 @@
+.auth-card:has(.cink-mfa-guide){width:min(100%,540px)!important;max-width:540px!important}
+.cink-mfa-guide{display:grid;gap:16px;min-width:0}
+.cink-mfa-guide section,.cink-mfa-guide details{display:grid;gap:8px}
+.cink-mfa-guide h3,.cink-mfa-guide p{margin:0}
+.cink-mfa-guide p{color:var(--soft);line-height:1.5}
+.cink-mfa-guide summary{cursor:pointer;font-weight:600}
+.mfa-qr{background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px;width:fit-content;line-height:0}
+.mfa-qr img{display:block;width:200px;height:200px;max-width:100%;background:#fff;image-rendering:pixelated}
+.mfa-copy{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mfa-copy code{overflow-wrap:anywhere;user-select:all}
+.mfa-copy small{flex-basis:100%;color:var(--soft)}
+.mfa-copy small:empty{display:none}
+.mfa-code-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;padding:12px;background:var(--hover);border:1px solid var(--edge);border-radius:8px}
+.cink-mfa-guide code{font-family:ui-monospace,monospace;font-size:14px}
+.auth-card .mfa-actions{display:flex;gap:8px;flex-wrap:wrap}

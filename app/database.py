@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -131,6 +131,27 @@ def initialize(path, cipher):
                 source_mtime REAL, dest_size INTEGER, dest_mtime REAL,
                 PRIMARY KEY(job_id,path))""")
             connection.execute("PRAGMA user_version = 19")
+
+        if version < 20:
+            connection.execute("ALTER TABLE owner RENAME TO owner_legacy")
+            connection.execute("""CREATE TABLE owner (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL, must_change INTEGER NOT NULL,
+                totp_secret TEXT, totp_step INTEGER DEFAULT -1, pending_secret TEXT,
+                pending_until REAL, recovery TEXT DEFAULT '[]',
+                role TEXT NOT NULL DEFAULT 'admin', enabled INTEGER NOT NULL DEFAULT 1,
+                force_mfa INTEGER NOT NULL DEFAULT 0, last_login REAL,
+                failed_attempts INTEGER NOT NULL DEFAULT 0)""")
+            connection.execute("""INSERT INTO owner(id,username,password_hash,must_change,totp_secret,
+                totp_step,pending_secret,pending_until,recovery)
+                SELECT id,username,password_hash,must_change,totp_secret,totp_step,pending_secret,pending_until,recovery FROM owner_legacy""")
+            connection.execute("DROP TABLE owner_legacy")
+            connection.execute("ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1")
+            connection.execute("ALTER TABLE trusted_devices ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1")
+            connection.execute("""CREATE TABLE user_login_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, username TEXT NOT NULL,
+                ts REAL NOT NULL, status TEXT NOT NULL)""")
+            connection.execute("PRAGMA user_version = 20")
 
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'

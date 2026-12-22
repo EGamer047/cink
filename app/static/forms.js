@@ -182,7 +182,7 @@ function jobForm(j){
  <small class="two-way-help" hidden>Two-way sync restores missing files from the other folder. When both sides change, the left folder wins and the right folder’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>
  </section>
  ${field('Sync job name','name',j?.name,'required placeholder="Weekly media backup"')}
- ${['From · Source directory','To · Destination directory'].map((label,i)=>`<div class="box"><label><span class="directory-role">${label}</span><select required name="dir${i}"></select></label><button type="button" class="link">${icon('plus')}Add directory</button></div>`).join('')}
+ ${['From · Source directory','To · Destination directory'].map((label,i)=>`<div class="box"><label><span class="directory-role">${label}</span><select required name="dir${i}"></select></label>${['admin','network'].includes(authState?.role)?`<button type="button" class="link">${icon('plus')}Add directory</button>`:''}</div>`).join('')}
  <small class="directory-help"></small>
  <div class="box"><h3>Sync settings</h3>
  <div class="setting-group"><label>Queue priority <select name="priority">${[[0,'Low'],[1,'Normal'],[2,'High']].map(([v,l])=>`<option value="${v}" ${v===(j?.priority??1)?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -277,7 +277,8 @@ function jobForm(j){
  }
  selects.forEach((s,i)=>{
  populate(i,selected[i])
- s.closest('.box').querySelector('button').onclick=()=>directoryForm(d=>{
+ const add=s.closest('.box').querySelector('button')
+ if(add)add.onclick=()=>directoryForm(d=>{
  const index=findCurrent(d)
  selects.forEach((el,k)=>populate(k,k===i?index:el.value))
  },!!i)

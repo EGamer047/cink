@@ -26,7 +26,7 @@ const url="http://127.0.0.1:"+port, media=join(root,"media"), key=join(root,"key
 await mkdir(media);await mkdir(join(media,"source"));await mkdir(join(media,"destination"));
 await writeFile(key,randomBytes(32).toString("base64url")+"=");
 const server=spawn(process.env.CINK_TEST_PYTHON||"python",["-m","uvicorn","app.main:app","--host","127.0.0.1","--port",String(port)],{
-  env:{...process.env,APP_DATA_DIR:join(root,"data"),CREDENTIAL_KEY:"",CREDENTIAL_KEY_FILE:key,SYNC_MOUNTS:media,TZ:"UTC",CINK_UI:"react",CINK_UI_PAGES:"all"},
+  env:{...process.env,APP_DATA_DIR:join(root,"data"),CINK_BACKUP_DIR:join(root,"backups"),CREDENTIAL_KEY:"",CREDENTIAL_KEY_FILE:key,SYNC_MOUNTS:media,TZ:"UTC",CINK_UI:"react",CINK_UI_PAGES:"all"},
   windowsHide:true,stdio:"ignore"
 });
 let edge,ws;
@@ -72,6 +72,40 @@ try {
   assert.equal(await evaluate("!!(document.querySelector('[name=confirm]').compareDocumentPosition(document.querySelector('.password-strength')) & Node.DOCUMENT_POSITION_FOLLOWING)"),true);
   await fill({current_password:"admin",password:"isolated-test-password",confirm:"isolated-test-password"});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .whats-new-content')"));
+  await evaluate("document.querySelector('dialog[open] .whats-new-content').parentElement.querySelector('footer button.primary').click()");
+  await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  // Real pointer events cover backdrop clicks and dragging out of a text field.
+  await command("Emulation.setDeviceMetricsOverride",{width:1319,height:1135,deviceScaleFactor:1,mobile:false});
+  async function checkBackdrop(page,button,title) {
+    await command("Page.navigate",{url:url+"/ui/"+page});
+    await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==="+JSON.stringify(button)+")"));
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(button)+").click()");
+    try {await wait(()=>evaluate("document.querySelector('dialog[open]')?.textContent.includes("+JSON.stringify(title)+")"));}
+    catch(e){console.error("Backdrop test",page,await evaluate("[...document.querySelectorAll('dialog')].map(d=>({open:d.open,html:d.outerHTML.slice(0,450)}))"),await evaluate("document.body.innerText.slice(-2000)"));throw e;}
+    const rect=await evaluate("(()=>{const d=document.querySelector('dialog[open]'),i=d.querySelector('input:not([type=checkbox])'),r=i.getBoundingClientRect(),b=d.getBoundingClientRect();return {x:r.x+12,y:r.y+r.height/2,left:r.left-b.left,right:b.right-r.right}})()");
+    if(page==="users")assert.ok(Math.abs(rect.left-rect.right)<=2,"Unequal form padding: "+JSON.stringify(rect));
+    const mouse=(type,x,y,buttons)=>command("Input.dispatchMouseEvent",{type,x,y,button:type==="mouseMoved"?"none":"left",buttons,clickCount:1});
+    await mouse("mousePressed",2,2,1);await mouse("mouseReleased",2,2,0);
+    assert.ok(await evaluate("!!document.querySelector('dialog[open]')"),title+" closed on backdrop");
+    await mouse("mousePressed",rect.x,rect.y,1);await mouse("mouseMoved",2,2,1);await mouse("mouseReleased",2,2,0);
+    assert.ok(await evaluate("!!document.querySelector('dialog[open]')"),title+" closed after drag");
+    await evaluate("document.querySelector('dialog[open] button[aria-label^=Close]').click()");
+    await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  }
+  await checkBackdrop("sync","New sync job","New sync job");
+  await checkBackdrop("directories","Add directory","Add directory");
+  await checkBackdrop("sources","Add source","Add source");
+  await checkBackdrop("users","Add user","Add user");
+  for(const label of ["Edit access","Reset password","Delete"]) {
+    await wait(()=>evaluate("[...document.querySelectorAll('.users-actions button')].some(b=>b.textContent.trim()==="+JSON.stringify(label)+")"));
+    await evaluate("[...document.querySelectorAll('.users-actions button')].find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
+    await wait(()=>evaluate("!!document.querySelector('dialog[open] .users-form')"));
+    const edges=await evaluate("(()=>{const d=document.querySelector('dialog[open]'),f=d.querySelector('.users-form'),a=d.getBoundingClientRect(),b=f.getBoundingClientRect();return [b.left-a.left,a.right-b.right]})()");
+    assert.ok(Math.abs(edges[0]-edges[1])<=2,label+" unequal padding: "+edges);
+    await evaluate("document.querySelector('dialog[open] button[aria-label^=Close]').click()");
+    await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  }
   // A stale deployment can leave a lazy page chunk unavailable.
   await command("Network.enable");
   await command("Network.setCacheDisabled",{cacheDisabled:true});
@@ -134,11 +168,74 @@ try {
   await wait(()=>evaluate("document.querySelector('[role=tooltip]')?.textContent.includes('/s')"));
   await evaluate("document.activeElement.blur()");
   await command("Page.navigate",{url:url+"/ui/settings#backups"});
+  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Set up backup password')"));
+  assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').disabled"),true);
+  assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Restore backup').disabled"),true);
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Set up backup password').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] input[name=new_password]')"));
+  assert.equal(await evaluate("!!document.querySelector('dialog.backup-password-dialog[open] button[aria-label=\"Close dialog\"] svg')"),true);
+  assert.equal(await evaluate("document.querySelectorAll('dialog.backup-password-dialog[open] .password-preview').length"),3);
+  await evaluate("document.querySelector('dialog.backup-password-dialog[open] .password-preview').click()");
+  await evaluate("window.__backupTheme=localStorage.getItem('theme')");
+  for(const width of [1440,900,390]) for(const theme of ["light","dark"]) {
+    await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+    await evaluate("localStorage.setItem('theme',"+JSON.stringify(theme)+");window.dispatchEvent(new Event('cink-theme-change'))");
+    await sleep(300); // Allow theme transitions to settle before capturing.
+    assert.ok(await evaluate("(()=>{const d=document.querySelector('dialog.backup-password-dialog[open]'),r=d.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&d.scrollWidth<=d.clientWidth+1})()"),"Backup dialog overflow at "+width+" "+theme);
+    if(width===390&&theme==="light"||width===1440&&theme==="dark") {
+      const shot=await command("Page.captureScreenshot",{format:"png"});
+      const name="backup-setup-"+width+"-"+theme+".png",bytes=Buffer.from(shot.data,"base64");
+      await writeFile(join(root,name),bytes);
+      if(process.env.CINK_BACKUP_CAPTURE_DIR){
+        await mkdir(process.env.CINK_BACKUP_CAPTURE_DIR,{recursive:true});
+        await writeFile(join(process.env.CINK_BACKUP_CAPTURE_DIR,name),bytes);
+      }
+    }
+  }
+  await evaluate("if(window.__backupTheme===null)localStorage.removeItem('theme');else localStorage.setItem('theme',window.__backupTheme);window.dispatchEvent(new Event('cink-theme-change'))");
+  await command("Emulation.setDeviceMetricsOverride",{width:390,height:900,deviceScaleFactor:1,mobile:false});
+  assert.equal(await evaluate("document.querySelector('dialog.backup-password-dialog[open] input[name=new_password]').type"),"text");
+  await evaluate("document.querySelector('dialog.backup-password-dialog[open] .password-preview').click()");
+  await evaluate("(()=>{const d=document.querySelector('dialog[open]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [n,v] of Object.entries({new_password:'independent-backup-password',confirm_password:'independent-backup-password',password:'isolated-test-password'})){const i=d.querySelector('[name='+n+']');set.call(i,v);i.dispatchEvent(new Event('input',{bubbles:true}));}d.querySelector('form').requestSubmit()})()");
+  await wait(()=>evaluate("document.body.innerText.includes('Backup encryption configured') && !document.querySelector('dialog.settings-recovery-dialog[open]')"));
+  assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Reset backup password')"),false);
   await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now')"));
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open]')"));
   await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
   await wait(()=>evaluate("!document.querySelector('dialog.settings-recovery-dialog[open]')"));
+  // Critical verification applies consistently in the individual and All Settings views.
+  const setCritical=async enabled=>evaluate("(async()=>{const r=await fetch('/api/settings/critical-verification',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:"+JSON.stringify(JSON.stringify({enabled,password:"isolated-test-password"}))+"});if(!r.ok)throw Error('Critical setting failed '+r.status)})()");
+  await setCritical(false);
+  for(const section of ["backups","all"]) {
+    await command("Page.navigate",{url:url+"/ui/settings?smoke="+section+"#"+section});
+    await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes("+JSON.stringify("?smoke="+section)+") && [...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now'&&!b.disabled)"));
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+    try {await wait(()=>evaluate("document.body.innerText.includes('Backup created.')"));}
+    catch(e){console.error("Backup UI state:",await evaluate("document.body.innerText.slice(-3500)"));throw e;}
+    assert.equal(await evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open]')"),false);
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Change backup password').click()");
+    await wait(()=>evaluate("!!document.querySelector('dialog[open] input[name=old_password]')"));
+    assert.equal(await evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open] input[name=password]')"),false);
+    await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Reset backup password')"),false);
+  }
+  await setCritical(true);
+  for(const section of ["backups","all"]) {
+    await command("Page.navigate",{url:url+"/ui/settings?recovery="+section+"#"+section});
+    await wait(()=>evaluate("location.search==="+JSON.stringify("?recovery="+section)+" && [...document.querySelectorAll('button')].some(b=>b.textContent==='Download recovery archive')"));
+    assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Download database only')"),false);
+    assert.equal(await evaluate("(()=>{const h=[...document.querySelectorAll('h3')].map(x=>x.textContent);return h.indexOf('Backup location')>=0 && h.indexOf('Backup location')<h.indexOf('Database recovery') && h.indexOf('Database recovery')<h.indexOf('Automatic schedule')})()"),true);
+    await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Change backup password')"));
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Change backup password').click()");
+    await wait(()=>evaluate("!!document.querySelector('dialog[open] input[name=old_password]')"));
+    await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
+  }
+  await command("Page.navigate",{url:url+"/ui/settings?smoke=enabled#all"});
+  await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes('?smoke=enabled') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now'&&!b.disabled)"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open] input[type=password]')"));
+  await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
   // Exercise a disposable analysis to obtain a real run-detail chart.
   const jobId=await evaluate("fetch('/api/jobs').then(r=>r.json()).then(j=>j.find(x=>x.name==='Smoke job').id)");
   await evaluate("(async()=>{const r=await fetch("+JSON.stringify("/api/jobs/"+jobId+"/run?analyze=true")+",{method:'POST',headers:{'X-Cink-Request':'1'}});if(!r.ok)throw Error('Analysis failed')})()");
@@ -166,6 +263,23 @@ try {
     const shot=await command("Page.captureScreenshot",{format:"png"});
     await writeFile(join(root,"legacy-dashboard-"+width+".png"),Buffer.from(shot.data,"base64"));
   }
+  await setCritical(false);
+  for(const section of ["backups","all"]) {
+    await command("Page.navigate",{url:url+"/?ui=legacy&case="+section+"#settings/"+section});
+    try {await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes("+JSON.stringify("case="+section)+") && location.hash==="+JSON.stringify("#settings/"+section)+" && !!document.querySelector('[data-recovery-export]')"));}
+    catch(e){console.error("Legacy backup state:",await evaluate("location.href+' '+document.body.innerText.slice(-2500)"));throw e;}
+    assert.equal(await evaluate("!!document.querySelector('[data-backup]')"),false);
+    assert.equal(await evaluate("(()=>{const h=[...document.querySelectorAll('h3')].map(x=>x.textContent);return h.indexOf('Backup location')>=0 && h.indexOf('Backup location')<h.indexOf('Database recovery') && h.indexOf('Database recovery')<h.indexOf('Automatic schedule')})()"),true);
+    await wait(()=>evaluate("!!document.querySelector('[data-backup-password=change]')"));
+    await evaluate("document.querySelector('[data-backup-password=change]').click()");
+    await wait(()=>evaluate("!!document.querySelector('dialog[open] input[name=old_password]')"));
+    assert.equal(await evaluate("!!document.querySelector('dialog[open] input[name=password]')"),false);
+    await wait(()=>evaluate("document.querySelectorAll('dialog.backup-password-dialog[open] .password-preview').length===3"));
+    await evaluate("document.querySelector('dialog.backup-password-dialog[open] .password-preview').click()");
+    assert.equal(await evaluate("document.querySelector('dialog.backup-password-dialog[open] input[name=old_password]').type"),"text");
+    await evaluate("document.querySelector('dialog[open] button[aria-label=Close]').click()");
+  }
+  await setCritical(true);
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('#network-chart') && document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
   for(const width of [1440,900,390]) {
@@ -212,6 +326,56 @@ try {
     }
   }
   const post=async(path,body)=>evaluate("(async()=>{const r=await fetch("+JSON.stringify("/api/"+path)+",{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:"+JSON.stringify(JSON.stringify(body))+"});if(!r.ok)throw Error('Request failed '+r.status);return r.json()})()");
+  // Restricted navigation must be correct on the first render, even with
+  // delayed settings responses. Observe every DOM update during navigation.
+  await post("users",{username:"smoke-general",password:"initial-password-123",role:"general"});
+  await post("users",{username:"smoke-mfa",password:"initial-password-123",role:"general",force_mfa:true});
+  await post("auth/login",{username:"smoke-general",password:"initial-password-123"});
+  await post("auth/password",{username:"smoke-general",current_password:"initial-password-123",password:"changed-password-123"});
+  await evaluate("fetch('/api/settings/avatar',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({action:'generate'})}).then(r=>r.json())");
+  const monitor=await command("Page.addScriptToEvaluateOnNewDocument",{source:`
+    window.__roleLeaks=[];
+    const originalFetch=window.fetch;
+    window.fetch=async function(input,...args){
+      if(String(input).includes('/api/settings'))await new Promise(r=>setTimeout(r,1200));
+      return originalFetch.call(this,input,...args);
+    };
+    new MutationObserver(()=>{
+      const tabs=[...document.querySelectorAll('.react-settings-tabs button')].map(b=>b.textContent);
+      const links=[...document.querySelectorAll('nav a')].map(a=>a.getAttribute('title'));
+      if(tabs.some(t=>t!=='User Profile')||links.some(t=>['Directories','Sync sources','User management'].includes(t)))
+        window.__roleLeaks.push({tabs,links});
+    }).observe(document,{subtree:true,childList:true});
+  `});
+  await command("Page.navigate",{url:url+"/ui/settings"});
+  await wait(()=>evaluate("document.body.innerText.includes('Manage your Cink account and sign-in security.')"));
+  await sleep(1500);
+  assert.deepEqual(await evaluate("window.__roleLeaks"),[]);
+  assert.equal(await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].map(b=>b.textContent).join(',')"),"User Profile");
+  assert.ok(await evaluate("document.querySelector('.profile-role')?.textContent.includes('General user')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.3')"));
+  assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
+  await command("Page.navigate",{url:url+"/ui/sync"});
+  await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));
+  await evaluate("document.querySelector('main .source-header-action').click()");
+  await wait(()=>evaluate("!!document.querySelector('.sync-editor-dialog[open]')"));
+  assert.equal(await evaluate("[...document.querySelectorAll('.sync-editor-dialog button')].filter(b=>b.textContent.includes('Add directory')).length"),0);
+  await evaluate("document.querySelector('.sync-editor-dialog button[aria-label=Close]').click()");
+  await command("Page.navigate",{url:url+"/ui/users"});
+  await wait(()=>evaluate("location.pathname==='/ui/dashboard' && document.body.innerText.includes('Sync overview')"));
+  assert.deepEqual(await evaluate("window.__roleLeaks"),[]);
+  await command("Page.removeScriptToEvaluateOnNewDocument",{identifier:monitor.identifier});
+  await post("auth/login",{username:"smoke-mfa",password:"initial-password-123"});
+  await post("auth/password",{username:"smoke-mfa",current_password:"initial-password-123",password:"changed-password-123"});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Set up authenticator')"));
+  await evaluate("(()=>{const i=document.querySelector('input[autocomplete=current-password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'changed-password-123');i.dispatchEvent(new Event('input',{bubbles:true}))})()");
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Set up authenticator').click()");
+  await wait(()=>evaluate("!!document.querySelector('.mfa-qr img')"));
+  assert.ok(await evaluate("atob(document.querySelector('.mfa-qr img').src.split(',')[1]).includes('fill=\"white\"')"));
+  await evaluate("document.querySelector('.cink-mfa-guide summary').click()");
+  assert.ok(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Copy setup key')"));
+  await post("auth/login",{username:"admin",password:"isolated-test-password"});
   const setup=await post("auth/mfa/setup",{password:"isolated-test-password"});
   const confirmed=await post("auth/mfa/confirm",{code:totp(setup.secret)});
   await post("auth/logout",{});

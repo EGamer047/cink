@@ -57,7 +57,9 @@ class FileManagerTests(unittest.TestCase):
             self.assertFalse(list(other.glob(".cink-transfer-*")))
 
     def test_backup_notifications_respect_types_and_trigger(self):
-        with patch.dict(os.environ, {"CINK_BACKUP_DIR": str(self.root / "backups")}), foundation.server():
+        with patch.dict(os.environ, {"CINK_BACKUP_DIR": str(self.root / "backups")}), foundation.server() as request:
+            request("PUT", "/api/settings/backup-password", json={"password": "test-password-123",
+                    "new_password": "backup-password-456"}).raise_for_status()
             main.save_preference("notifications", main.CIPHER.encrypt(
                 b'{"telegram":{"enabled":true},"gotify":{"enabled":false}}').decode())
             with patch.object(main, "send_notice") as send:

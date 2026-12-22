@@ -26,6 +26,11 @@ class UIRollout(unittest.TestCase):
                 self.assertIn('Cink sign in', legacy)
                 self.assertIn('/static/ui-bridge.js', legacy)
                 self.assertEqual(request('GET', '/ui/unknown').status_code, 404)
+                with patch.dict(os.environ, {'CINK_UI_PAGES': 'all'}):
+                    self.assertIn('users', request('GET', '/ui-config.json').json()['pages'])
+                    self.assertIn('React test', request('GET', '/ui/users').text)
+                fallback = request('GET', '/ui/users', allow_redirects=False)
+                self.assertEqual(fallback.headers['Location'], '/?ui=legacy#users')
                 self.assertEqual(request('GET', '/api/nonexistent').status_code, 401)
                 with patch.dict(os.environ, {'CINK_UI_PAGES': 'files'}):
                     self.assertIn('Cink sign in', request('GET', '/').text)

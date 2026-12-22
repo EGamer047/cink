@@ -32,6 +32,21 @@ class AutomationControls(unittest.TestCase):
             (root / "file").write_bytes(b"abc")
             self.assertNotEqual(before, fingerprint(root, job))
 
+    def test_fingerprint_detects_nested_edits_and_removals(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            job = dict(include_patterns="", exclude_patterns="")
+            nested = root / "nested"
+            nested.mkdir()
+            file = nested / "file"
+            file.write_bytes(b"a")
+            before = fingerprint(root, job)
+            file.write_bytes(b"longer")
+            edited = fingerprint(root, job)
+            self.assertNotEqual(before, edited)
+            file.unlink()
+            self.assertNotEqual(edited, fingerprint(root, job))
+
     def test_priority_and_cancellation(self):
         filesystem = threading.Lock()
         filesystem.acquire()

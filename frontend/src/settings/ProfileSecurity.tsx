@@ -3,6 +3,8 @@ import {PasswordField} from "./SettingFields";
 import {useState,useEffect,useRef} from "react";
 import {Box,Button,Stack,Text,Flex,Input} from "@chakra-ui/react";
 import {apiRequest} from "../api";
+import {PasswordStrength} from "../PasswordStrengthMeter";
+import {MfaSetupGuide} from "../auth/MfaSetup";
 type Session={username?:string;mfa_enabled?:boolean};
 function Password({label,value,set,autoComplete="current-password"}:{label:string;value:string;set:(v:string)=>void;autoComplete?:string}) {
  return <PasswordField label={label} value={value} set={set} autoComplete={autoComplete}/>;
@@ -29,7 +31,7 @@ export function ProfileSecurity({session,onSaved}:{session:Session;onSaved:()=>v
    close();window.dispatchEvent(new Event("cink-profile-change"));onSaved();notify("Account settings saved.");
   }catch(e){setMessage((e as Error).message)}
  }
- return <Stack gap="4">
+ return <Stack gap="4" className="profile-security">
  <form onSubmit={async e=>{e.preventDefault();try{await apiRequest("auth/username","POST",{username:name,password});setPassword("");setMessage("");notify("Username saved.");window.dispatchEvent(new Event("cink-profile-change"));onSaved()}catch(err){setMessage((err as Error).message)}}}>
  <Stack gap="3"><label>Username<Input value={name} onChange={e=>setName(e.target.value)} required minLength={3} maxLength={64}/></label>
  <Password label="Confirm password" value={password} set={setPassword}/><Button className="primary" type="submit" alignSelf="start">Save username</Button></Stack></form>
@@ -45,14 +47,9 @@ export function ProfileSecurity({session,onSaved}:{session:Session;onSaved:()=>v
  {mode==="devices"&&<Text>All trusted devices will need to verify their sign in again.</Text>}
  {mode==="password"&&<label>Username<Input value={newName} onChange={e=>setNewName(e.target.value)} minLength={3} maxLength={64} required/></label>}
  {(mode==="password"||mode==="disable"||mode==="setup"&&!setup.qr&&!setup.recovery_codes)&&<Password label={mode==="setup"?"Confirm password":mode==="disable"?"Password":"Current password"} value={current} set={setCurrent}/>}
- {mode==="password"&&<><Password label="New password" autoComplete="new-password" value={next} set={setNext}/><Password label="Confirm password" autoComplete="new-password" value={confirm} set={setConfirm}/></>}
+ {mode==="password"&&<><Password label="New password" autoComplete="new-password" value={next} set={setNext}/><Password label="Confirm new password" autoComplete="new-password" value={confirm} set={setConfirm}/><PasswordStrength value={next} confirm={confirm}/></>}
 
- {setup.qr&&<Stack gap="3">
- <div><b>1. Install an authenticator</b><p>Use your preferred TOTP app or download 2FAS.</p><a href="https://2fas.com/download/" target="_blank" rel="noopener noreferrer">Download 2FAS</a></div>
- <div><b>2. Scan this QR code</b><p>Open the app, tap + and choose Scan QR code.</p><img src={setup.qr} width="180" alt="Authenticator QR code"/>
- <details><summary>Enter a setup key manually</summary><pre>{setup.secret}</pre></details></div>
- <div><b>3. Verify your code</b><p>Enter the six-digit code shown in your app.</p></div>
- </Stack>}
+ {setup.qr&&<MfaSetupGuide qr={setup.qr} secret={setup.secret||""}/>}
  {(mode==="disable"||mode==="setup"&&setup.qr)&&<label>{mode==="setup"?"Six-digit code":"Authenticator or recovery code"}<Input value={code} onChange={e=>setCode(e.target.value)} required pattern={mode==="setup"?"[0-9]{6}":undefined} inputMode={mode==="setup"?"numeric":"text"} autoComplete="one-time-code"/></label>}
  {setup.recovery_codes&&<Stack gap="3"><Text>Store these codes securely. Each works once.</Text><pre>{setup.recovery_codes.join("\n")}</pre>
  <Button type="button" variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(setup.recovery_codes!.join("\n"));notify("Recovery codes copied.")}catch{setMessage("Copy is unavailable here. Select the codes or print them.")}}}>Copy codes</Button>
@@ -67,3 +64,4 @@ export function ProfileSecurity({session,onSaved}:{session:Session;onSaved:()=>v
 function ActionIcon({path}:{path:string}){
  return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path}/></svg>;
 }
+

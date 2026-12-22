@@ -175,3 +175,64 @@ main>header #profile-button .profile-avatar{width:100%;height:100%;min-width:0;m
  max-width:100%;max-height:100%;display:block}
 @media(max-width:870px){main>header #profile-button{width:32px;height:32px;min-width:32px;max-width:32px;max-height:32px;padding:3px}}
 @media(max-width:370px){main>header #profile-button{width:30px;height:30px;min-width:30px;max-width:30px;max-height:30px}}
+
+/* Shared backup surfaces for the React and legacy settings views. */
+.cink-backup-layout{display:grid;gap:16px;min-width:0}
+.cink-backup-layout>header{display:block}
+.cink-backup-layout p,.cink-backup-notice p{margin:4px 0 0}
+.cink-backup-card,#settings-panel .cink-backup-card{
+ border:1px solid var(--edge);border-radius:14px;background:var(--card);
+ padding:20px;margin:0;min-width:0
+}
+.cink-backup-card h3,.cink-backup-location h3{font-size:1.08rem;font-weight:700;margin:0}
+.cink-backup-card>p,.cink-backup-location p,.cink-backup-row small{color:var(--soft)}
+.cink-backup-location code,.cink-backup-layout code{display:block;overflow-wrap:anywhere;color:var(--ink)}
+.cink-backup-notice,#settings-panel .cink-backup-notice{
+ border:1px solid color-mix(in srgb,var(--gold) 65%,var(--edge));
+ border-left:4px solid var(--gold);border-radius:10px;
+ background:color-mix(in srgb,var(--gold) 10%,var(--card));color:var(--ink);
+ padding:12px 15px;margin:8px 0;line-height:1.5
+}
+.cink-backup-notice b,.cink-backup-notice strong{color:var(--gold)}
+.cink-backup-row,#settings-panel .cink-backup-row{
+ padding:14px;border:1px solid var(--edge);border-radius:10px;
+ background:var(--bg);overflow-wrap:anywhere;min-width:0
+}
+.cink-backup-row small{display:block}
+.cink-backup-row .cink-backup-notice{margin-top:10px}
+.cink-backup-card header{gap:12px;flex-wrap:wrap}
+#backup-settings-form.cink-backup-card>p{grid-column:1/-1}
+@media(max-width:600px){
+ .cink-backup-card,#settings-panel .cink-backup-card{padding:14px}
+ .cink-backup-row .row,.cink-backup-card header .row{flex-wrap:wrap}
+ .cink-backup-row{gap:10px}
+}
+
+.backup-password-dialog{width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
+.react-settings-layout dialog.settings-recovery-dialog.backup-password-dialog{
+ width:min(480px,calc(100vw - 24px));max-width:min(480px,calc(100vw - 24px))
+}
+.backup-password-dialog .settings-recovery-dialog-header{align-items:center}
+.backup-password-dialog .settings-recovery-dialog-header button{flex:none;display:grid;place-items:center}
+.backup-password-dialog .settings-recovery-dialog-header button,
+.backup-password-dialog .settings-recovery-dialog-footer button{
+ background:var(--card);color:var(--ink);border:1px solid var(--edge)
+}
+.backup-password-dialog .settings-recovery-dialog-footer button[type=submit]{
+ background:var(--mint);color:var(--bg);border-color:var(--mint)
+}
+.backup-password-dialog .settings-recovery-dialog-body,
+.backup-password-dialog.app-dialog form{display:grid;gap:12px}
+.backup-password-dialog label{display:grid;gap:5px}
+.backup-password-dialog .password-wrap{margin:0;width:100%}
+.backup-password-dialog .password-wrap input{width:100%;padding-right:46px}
+.backup-password-dialog .password-preview{display:grid;place-items:center;width:34px;height:34px}
+.backup-password-dialog .password-strength{margin:0;color:var(--soft)}
+.backup-password-dialog .strength-track{height:7px;background:var(--edge);border-radius:8px;overflow:hidden;margin:5px 0}
+.backup-password-dialog .strength-track span{display:block;height:100%;transition:width .15s;border-radius:8px}
+.backup-password-dialog .password-strength small{display:block}
+@media(max-width:480px){
+ .backup-password-dialog .settings-recovery-dialog-header,
+ .backup-password-dialog .settings-recovery-dialog-body{padding:14px}
+ .backup-password-dialog .settings-recovery-dialog-footer{flex-wrap:wrap}
+}

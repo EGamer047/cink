@@ -57,6 +57,8 @@ class StorageTests(unittest.TestCase):
         self.assertFalse(job["enabled"])
 
     def test_empty_source_and_filters(self):
+        # A nonempty eligible source permits testing destination filtering.
+        (self.source / "keep.txt").write_text("keep")
         for name in ("nested/gone.txt", ".hidden.txt", "ignored/file.txt",
                      "ignore.txt", "other.mp4", "old.conflict-123.txt"):
             item = self.dest / name
@@ -139,6 +141,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual((self.other / "folder/a").read_text(), "original")
 
     def test_changed_destination_retained(self):
+        (self.source / "keep.txt").write_text("keep")
         extra = self.dest / "extra"
         extra.touch()
         jid = self.save(delete_extras=True)

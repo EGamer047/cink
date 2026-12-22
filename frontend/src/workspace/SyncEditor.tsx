@@ -6,6 +6,7 @@ import { apiRequest } from "../api";
 import { DirectoryModal, type Mount, type Connection, type Directory } from "../files/Directories";
 import { schedule } from "./schedule";
 import { CloseIcon } from "../CloseIcon";
+import {useWorkspaceSession} from "../sessionContext";
 
 type Row = Record<string, any>;
 const days = ["mon","tue","wed","thu","fri","sat","sun"];
@@ -14,6 +15,8 @@ function Select({label,value,options,onChange}:{label:string;value:string;option
   return <Box><Text mb="1">{label}</Text><select aria-label={label} required={["From · Source directory","To · Destination directory","Left folder","Right folder"].includes(label)} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Box>;
 }
 export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;onClose:()=>void;onSaved:()=>void;timezone?:string}) {
+  const role=useWorkspaceSession()?.role;
+  const canAddDirectory=role==="admin"||role==="network";
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close()},[]);
   const [dirs,setDirs]=useState<Directory[]>([]),[mounts,setMounts]=useState<Mount[]>([]),[sources,setSources]=useState<Connection[]>([]);
@@ -86,9 +89,9 @@ export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;on
     <Box><Text mb="1">Sync job name</Text><Input aria-label="Sync job name" required placeholder="Weekly media backup" value={form.name} onChange={e=>update("name",e.target.value)}/></Box>
     {form.sync_mode==="two_way"&&<small>Two-way sync restores missing files from the other folder. When both sides change, the left folder wins and the right folder’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
     <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Left folder":"From · Source directory"} value={from} options={options} onChange={setFrom}/>
-    <button type="button" className="link" onClick={()=>setNewDir("source")}>＋ Add directory</button></div>
+    {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("source")}>＋ Add directory</button>}</div>
     <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Right folder":"To · Destination directory"} value={to} options={options.filter(([v])=>{const d=available.find(d=>"dir:"+d.id===v);return !d?.connection_id||sources.some(s=>s.id===d.connection_id&&["sftp","smb","webdav"].includes(s.protocol))})} onChange={setTo}/>
-    <button type="button" className="link" onClick={()=>setNewDir("dest")}>＋ Add directory</button></div>
+    {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("dest")}>＋ Add directory</button>}</div>
     <small>{form.sync_mode==="two_way"?"Both folders can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
     <section className="box sync-settings-box"><h3>Sync settings</h3>
     <Select label="Queue priority" value={String(form.priority)} options={[["0","Low"],["1","Normal"],["2","High"]]} onChange={v=>update("priority",Number(v))}/>

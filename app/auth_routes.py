@@ -4,6 +4,7 @@ import base64
 import io
 import os
 import secrets
+import sqlite3
 import threading
 import time
 from urllib.parse import quote, urlencode
@@ -12,12 +13,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import qrcode
-from qrcode.image.svg import SvgPathImage
+from qrcode.image.svg import SvgPathFillImage
 from . import auth
 
 COOKIE = "cink_session"
 DEVICE_COOKIE = "cink_trusted_device"
 ATTEMPT_LOCK = threading.Lock()
+DUMMY_HASH = auth.password_hash(secrets.token_urlsafe(32))
 
 
 class Login(BaseModel):
@@ -50,7 +52,9 @@ def owner_state(c, token):
     session = auth.session(c, token)
     if not session:
         return None
-    owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+    owner = c.execute("SELECT * FROM owner WHERE id=? AND enabled=1", (session["user_id"],)).fetchone()
+    if not owner:
+        return None
     return owner, session["purpose"]
 
 
@@ -58,7 +62,10 @@ def public(owner, purpose="session"):
     return {"authenticated": purpose == "session", "mfa_required": purpose == "mfa",
             "username": owner["username"] if purpose == "session" else None,
             "must_change": bool(owner["must_change"]) if purpose == "session" else False,
-            "mfa_enabled": bool(owner["totp_secret"]) if purpose == "session" else False}
+            "mfa_enabled": bool(owner["totp_secret"]) if purpose == "session" else False,
+            "role": owner["role"] if purpose == "session" else None,
+            "user_id": owner["id"] if purpose == "session" else None,
+            "force_mfa": bool(owner["force_mfa"] and not owner["totp_secret"]) if purpose == "session" else False}
 
 
 def cookie_response(request, data, token=None, clear=False, purpose="session"):
@@ -72,11 +79,11 @@ def cookie_response(request, data, token=None, clear=False, purpose="session"):
     return response
 
 
-def trusted_device(c, request):
+def trusted_device(c, request, user_id):
     token = request.cookies.get(DEVICE_COOKIE, "")
     return bool(token and len(token) <= 128 and c.execute(
-        "SELECT 1 FROM trusted_devices WHERE token_hash=? AND expires>?",
-        (auth.token_hash(token), time.time())).fetchone())
+        "SELECT 1 FROM trusted_devices WHERE token_hash=? AND expires>? AND user_id=?",
+        (auth.token_hash(token), time.time(), user_id)).fetchone())
 
 
 def throttle(get_db, request, scope="login"):
@@ -101,31 +108,43 @@ def clear_attempts(get_db, key):
         c.execute("DELETE FROM auth_attempts WHERE key IN (?, ?)", key)
 
 
+def login_event(c, owner, username, status):
+    c.execute("INSERT INTO user_login_events(user_id,username,ts,status) VALUES(?,?,?,?)",
+              (owner["id"] if owner else None, username, time.time(), status))
+    c.execute("DELETE FROM user_login_events WHERE id NOT IN (SELECT id FROM user_login_events ORDER BY id DESC LIMIT 5000)")
+
+
 def check_code(c, owner, code, cipher):
     if not owner["totp_secret"]:
         return False
     secret = cipher.decrypt(owner["totp_secret"].encode()).decode()
     step = auth.verify_totp(secret, code, owner["totp_step"])
     if step is not None:
-        c.execute("UPDATE owner SET totp_step=? WHERE id=1", (step,))
+        c.execute("UPDATE owner SET totp_step=? WHERE id=?", (step, owner["id"]))
         return True
     hashes = json.loads(owner["recovery"])
     digest = auth.token_hash(code)
     if digest in hashes:
         hashes.remove(digest)
-        c.execute("UPDATE owner SET recovery=? WHERE id=1", (json.dumps(hashes),))
+        c.execute("UPDATE owner SET recovery=? WHERE id=?", (json.dumps(hashes), owner["id"]))
         return True
     return False
 
 
-def router(get_db, get_cipher):
+def router(get_db, get_cipher, get_version=lambda: ""):
     routes = APIRouter(prefix="/api/auth")
 
     @routes.get("/session")
     def session(request: Request):
         with get_db() as c:
             state = owner_state(c, request.cookies.get(COOKIE))
-        data = public(*state) if state else {"authenticated": False, "mfa_required": False}
+            data = public(*state) if state else {"authenticated": False, "mfa_required": False}
+            if state and state[1] == "session":
+                uid = state[0]["id"]
+                row = c.execute("SELECT value FROM preferences WHERE key=?", ("avatar" if uid == 1 else f"avatar:{uid}",)).fetchone()
+                try: data["avatar"] = json.loads(row["value"]) if row else None
+                except (ValueError, TypeError): data["avatar"] = None
+                data["version"] = get_version()
         return cookie_response(request, data)
 
     @routes.post("/login")
@@ -133,15 +152,27 @@ def router(get_db, get_cipher):
         key = throttle(get_db, request)
         with get_db() as c:
             c.execute("BEGIN IMMEDIATE")
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
-            valid = auth.verify_password(data.password, owner["password_hash"])
-            if not valid or data.username != owner["username"]:
+            owner = c.execute("SELECT * FROM owner WHERE username=?", (data.username,)).fetchone()
+            valid = auth.verify_password(data.password, owner["password_hash"] if owner else DUMMY_HASH)
+            if not valid or not owner:
+                if owner:
+                    c.execute("UPDATE owner SET failed_attempts=failed_attempts+1 WHERE id=?", (owner["id"],))
+                login_event(c, owner, data.username, "failed")
+                c.commit()
                 raise HTTPException(401, "Invalid username or password.")
-            purpose = "mfa" if owner["totp_secret"] and not trusted_device(c, request) else "session"
+            if not owner["enabled"]:
+                login_event(c, owner, owner["username"], "disabled")
+                c.commit()
+                clear_attempts(get_db, key)
+                raise HTTPException(403, "This account is disabled. Contact an administrator.")
+            purpose = "mfa" if owner["totp_secret"] and not trusted_device(c, request, owner["id"]) else "session"
             old = request.cookies.get(COOKIE)
             if old:
                 c.execute("DELETE FROM sessions WHERE token_hash=?", (auth.token_hash(old),))
-            token = auth.issue(c, purpose)
+            token = auth.issue(c, purpose, owner["id"])
+            if purpose == "session":
+                c.execute("UPDATE owner SET last_login=?,failed_attempts=0 WHERE id=?", (time.time(), owner["id"]))
+                login_event(c, owner, owner["username"], "success")
         clear_attempts(get_db, key)
         return cookie_response(request, public(owner, purpose), token, purpose=purpose)
 
@@ -152,16 +183,21 @@ def router(get_db, get_cipher):
             c.execute("BEGIN IMMEDIATE")
             state = owner_state(c, request.cookies.get(COOKIE))
             if not state or state[1] != "mfa" or not check_code(c, state[0], data.code, get_cipher()):
+                if state and state[1] == "mfa":
+                    login_event(c, state[0], state[0]["username"], "mfa_failed")
+                    c.commit()
                 raise HTTPException(401, "Invalid or expired verification code.")
             c.execute("DELETE FROM sessions WHERE token_hash=?",
                       (auth.token_hash(request.cookies[COOKIE]),))
-            token = auth.issue(c)
+            token = auth.issue(c, user_id=state[0]["id"])
+            c.execute("UPDATE owner SET last_login=?,failed_attempts=0 WHERE id=?", (time.time(), state[0]["id"]))
+            login_event(c, state[0], state[0]["username"], "success")
             device = None
             if data.remember_device:
                 device = secrets.token_urlsafe(32)
                 c.execute("DELETE FROM trusted_devices WHERE expires<=?", (time.time(),))
-                c.execute("INSERT INTO trusted_devices VALUES(?,?)",
-                          (auth.token_hash(device), time.time()+14*86400))
+                c.execute("INSERT INTO trusted_devices(token_hash,expires,user_id) VALUES(?,?,?)",
+                          (auth.token_hash(device), time.time()+14*86400, state[0]["id"]))
         clear_attempts(get_db, key)
         response = cookie_response(request, public(state[0]), token)
         if device:
@@ -203,12 +239,16 @@ def router(get_db, get_cipher):
                 raise HTTPException(401, "Current password is incorrect.")
             if auth.verify_password(data.password, state[0]["password_hash"]):
                 raise HTTPException(400, "Choose a different password.")
-            c.execute("UPDATE owner SET username=?,password_hash=?,must_change=0 WHERE id=1",
-                      (data.username, auth.password_hash(data.password)))
-            c.execute("DELETE FROM sessions")
-            c.execute("DELETE FROM trusted_devices")
-            token = auth.issue(c)
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+            uid = state[0]["id"]
+            try:
+                c.execute("UPDATE owner SET username=?,password_hash=?,must_change=0 WHERE id=?",
+                          (data.username, auth.password_hash(data.password), uid))
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "Username already exists.") from None
+            c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM trusted_devices WHERE user_id=?", (uid,))
+            token = auth.issue(c, user_id=uid)
+            owner = c.execute("SELECT * FROM owner WHERE id=?", (uid,)).fetchone()
         clear_attempts(get_db, key)
         return cookie_response(request, public(owner), token)
 
@@ -223,16 +263,22 @@ def router(get_db, get_cipher):
             state = owner_state(c, request.cookies.get(COOKIE))
             if not state or state[1] != "session" or not auth.verify_password(data.password, state[0]["password_hash"]):
                 raise HTTPException(401, "Current password is incorrect.")
-            c.execute("UPDATE owner SET username=? WHERE id=1", (data.username,))
-            c.execute("DELETE FROM sessions WHERE token_hash<>?", (auth.token_hash(request.cookies[COOKIE]),))
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+            uid = state[0]["id"]
+            try:
+                c.execute("UPDATE owner SET username=? WHERE id=?", (data.username, uid))
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "Username already exists.") from None
+            c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (uid, auth.token_hash(request.cookies[COOKIE])))
+            owner = c.execute("SELECT * FROM owner WHERE id=?", (uid,)).fetchone()
         clear_attempts(get_db, key)
         return cookie_response(request, public(owner))
 
     @routes.post("/devices/revoke")
     def revoke_devices(request: Request):
         with get_db() as c:
-            c.execute("DELETE FROM trusted_devices")
+            state = owner_state(c, request.cookies.get(COOKIE))
+            if not state: raise HTTPException(401, "Sign in required.")
+            c.execute("DELETE FROM trusted_devices WHERE user_id=?", (state[0]["id"],))
         response = cookie_response(request, {"status": "revoked"})
         response.delete_cookie(DEVICE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
@@ -242,17 +288,19 @@ def router(get_db, get_cipher):
         key = throttle(get_db, request, "mfa-settings")
         with get_db() as c:
             c.execute("BEGIN IMMEDIATE")
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+            state = owner_state(c, request.cookies.get(COOKIE))
+            if not state: raise HTTPException(401, "Sign in required.")
+            owner = state[0]
             if not auth.verify_password(data.password, owner["password_hash"]) or owner["totp_secret"]:
                 raise HTTPException(400, "Check your password and MFA status.")
             secret = auth.new_secret()
             encrypted = get_cipher().encrypt(secret.encode()).decode()
-            c.execute("UPDATE owner SET pending_secret=?,pending_until=? WHERE id=1",
-                      (encrypted, time.time()+600))
+            c.execute("UPDATE owner SET pending_secret=?,pending_until=? WHERE id=?",
+                      (encrypted, time.time()+600, owner["id"]))
         clear_attempts(get_db, key)
         uri = "otpauth://totp/" + quote("Cink:" + owner["username"], safe="") + "?" + urlencode(
             {"secret": secret, "issuer": "Cink"})
-        image = qrcode.make(uri, image_factory=SvgPathImage, box_size=6, border=4)
+        image = qrcode.make(uri, image_factory=SvgPathFillImage, box_size=6, border=4)
         buffer = io.BytesIO()
         image.save(buffer)
         qr = "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode()
@@ -263,7 +311,9 @@ def router(get_db, get_cipher):
         key = throttle(get_db, request, "mfa-settings")
         with get_db() as c:
             c.execute("BEGIN IMMEDIATE")
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+            state = owner_state(c, request.cookies.get(COOKIE))
+            if not state: raise HTTPException(401, "Sign in required.")
+            owner = state[0]
             if not owner["pending_secret"] or (owner["pending_until"] or 0) < time.time():
                 raise HTTPException(400, "Start MFA setup again.")
             secret = get_cipher().decrypt(owner["pending_secret"].encode()).decode()
@@ -272,10 +322,10 @@ def router(get_db, get_cipher):
                 raise HTTPException(400, "Invalid verification code.")
             codes = [secrets.token_hex(8) for _ in range(8)]
             c.execute("""UPDATE owner SET totp_secret=pending_secret,totp_step=?,
-                pending_secret=NULL,pending_until=NULL,recovery=? WHERE id=1""",
-                      (step, json.dumps([auth.token_hash(code) for code in codes])))
-            c.execute("DELETE FROM sessions WHERE token_hash<>?",
-                      (auth.token_hash(request.cookies[COOKIE]),))
+                pending_secret=NULL,pending_until=NULL,recovery=? WHERE id=?""",
+                      (step, json.dumps([auth.token_hash(code) for code in codes]), owner["id"]))
+            c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
+                      (owner["id"], auth.token_hash(request.cookies[COOKIE])))
         clear_attempts(get_db, key)
         return cookie_response(request, {"status": "enabled", "recovery_codes": codes})
 
@@ -284,12 +334,15 @@ def router(get_db, get_cipher):
         key = throttle(get_db, request, "mfa-settings")
         with get_db() as c:
             c.execute("BEGIN IMMEDIATE")
-            owner = c.execute("SELECT * FROM owner WHERE id=1").fetchone()
+            state = owner_state(c, request.cookies.get(COOKIE))
+            if not state: raise HTTPException(401, "Sign in required.")
+            owner = state[0]
+            if owner["force_mfa"]: raise HTTPException(403, "MFA is required for this account.")
             if not auth.verify_password(data.password, owner["password_hash"]) or not check_code(c, owner, data.code, get_cipher()):
                 raise HTTPException(400, "Invalid password or verification code.")
-            c.execute("UPDATE owner SET totp_secret=NULL,totp_step=-1,recovery='[]' WHERE id=1")
-            c.execute("DELETE FROM trusted_devices")
-            c.execute("DELETE FROM sessions WHERE token_hash<>?", (auth.token_hash(request.cookies[COOKIE]),))
+            c.execute("UPDATE owner SET totp_secret=NULL,totp_step=-1,recovery='[]' WHERE id=?", (owner["id"],))
+            c.execute("DELETE FROM trusted_devices WHERE user_id=?", (owner["id"],))
+            c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (owner["id"], auth.token_hash(request.cookies[COOKIE])))
         clear_attempts(get_db, key)
         return cookie_response(request, {"status": "disabled"})
 

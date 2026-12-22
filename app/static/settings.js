@@ -7,6 +7,7 @@ const zones=()=>[...new Set(['UTC',settingsData?.timezone,...(Intl.supportedValu
 const settingTabs=['General','User Profile','Notifications','Logs','Theme','App Details','All Settings','Backups','Changelog']
 const panel=()=>document.querySelector('#settings-panel')
 function settingsPage(){
+ if(authState?.role&&authState.role!=='admin'){if(!settingsData){if(!settingsLoading)loadSettings();return '<p>Loading profile…</p>'}settingsTab=1;return '<div class="settings-layout"><div id="settings-panel" class="settings-panel">'+settingsContent(1)+'</div></div>'}
  if(!settingsData&&!settingsLoading)loadSettings()
  return `<div class="settings-layout"><div class="settings-nav">
  <label class="settings-search">Search settings<input id="settings-search" type="search" placeholder="Search settings…" value="${esc(settingsSearch)}" aria-label="Search visible settings"></label>
@@ -82,7 +83,7 @@ async function loadSettings(){
  filterSettings()
  loadUsage()
  if(page===4&&settingsTab===6){loadLogs();loadResources()}
- if(page===4&&[6,7].includes(settingsTab))loadBackupSettings()
+ if(page===4&&[5,6,7].includes(settingsTab))loadBackupSettings()
  updateProfile()
  }catch(e){message(e.message,'error')}
  finally{settingsLoading=false}
@@ -110,21 +111,35 @@ async function loadBackupSettings(){
  catch(err){backupData={error:err.message}}
  finally{
   backupLoading=false
-  if(page===4&&[6,7].includes(settingsTab)&&panel()){
+  if(page===4&&[5,6,7].includes(settingsTab)&&panel()){
    panel().innerHTML=settingsContent()
    filterSettings()
   }
  }
 }
+function backupEncryptionNotice(){
+ return backupData?.encryption_configured===false?'<aside class="cink-backup-notice" role="alert"><b>Set up a backup password</b><p>Create a dedicated password below to enable backups and restore. When restoring, you will also need the original archive password.</p></aside>':''
+}
 function backupContent(){
  if(!backupData)return '<h2>Backups</h2><p>Loading backup settings…</p>'
  if(backupData.error)return `<h2>Backups</h2><p role="alert">${esc(backupData.error)}</p><button data-backup-refresh>Retry</button>`
  const s=backupData.settings,days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
- return `<h2>Backups</h2><p>Schedule recovery archives of your Cink database and credential key.</p>
- <div class="box"><h3>Backup location</h3><code>${esc(backupData.directory)}</code>
- <p>Each archive contains the encryption key in plain text. Restrict access to this folder and store transferred copies securely.</p></div>
- <form id="backup-settings-form" class="box settings-form">
- <h3>Automatic schedule</h3>
+ return `<div class="cink-backup-layout"><header><h2>Backups</h2><p>Schedule and download encrypted recovery archives for your Cink database and credential key.</p></header>
+ ${backupEncryptionNotice()}
+ <div class="box cink-backup-location"><h3>Backup location</h3><code>${esc(backupData.directory)}</code>
+ <p>Keep the backup password used when an archive was created. You will need it to restore the archive.</p></div>
+ <div class="box cink-backup-card"><h3>Backup password</h3><p>Use a dedicated password to encrypt recovery archives. Keep it safe and retain previous passwords for older archives.</p>
+ <p><b>${backupData.encryption_configured?'Backup encryption configured':'Backup password not configured'}</b></p>
+ <div class="row"><button data-backup-password="${backupData.encryption_configured?'change':'setup'}">${backupData.encryption_configured?'Change backup password':'Set up backup password'}</button>
+ </div></div>
+ <div class="box cink-backup-card"><h3>Database recovery</h3>
+ <p>Export the database and credential key encrypted with your dedicated backup password.</p>
+ <div class="row"><button data-recovery-export ${backupData.encryption_configured===true?'':'disabled'}>Download recovery archive</button></div>
+ <div class="restore-account-warning" role="note"><b>Use your old login after restoring</b><p>The backup contains your original username, password and MFA settings. Restoring signs you out and replaces the current login.</p></div>
+ <p>Select an encrypted .cink archive and enter the backup password used when it was created. Older SQLite backups require their credential key.</p>
+ <button data-recovery-restore ${backupData.encryption_configured===true?'':'disabled'}>Restore backup</button><p id="backup-result" role="status"></p></div>
+ <form id="backup-settings-form" class="box settings-form cink-backup-card">
+ <h3>Automatic schedule</h3><p>Choose when to create backups and how many to retain.</p>
  <label class="switch"><input type="checkbox" name="enabled" ${s.enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Enable automated backups</label>
  <label>Frequency<select name="frequency">${['daily','weekly','monthly'].map(v=>`<option value="${v}" ${s.frequency===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></label>
  <label data-backup-weekday ${s.frequency==='weekly'?'':'hidden'}>Day of week<select name="weekday">${days.map((v,i)=>`<option value="${i}" ${s.weekday===i?'selected':''}>${v}</option>`).join('')}</select></label>
@@ -133,10 +148,10 @@ function backupContent(){
  <small>Time zone · ${esc(backupData.timezone)}</small>
  <label>Archives to keep<input name="retention" type="number" min="1" max="365" required value="${s.retention}"></label>
  <small>Older Cink-generated archives are removed after a successful backup.</small>
- <button class="primary">Save backup settings</button></form>
- <div class="box archive-panel"><header><h3>Recovery archives</h3><div class="row"><button data-backup-refresh>Refresh</button><button class="primary" data-backup-run>Back up now</button></div></header>
+ <button class="primary" ${backupData.encryption_configured===true?'':'disabled'}>Save backup settings</button></form>
+ <div class="box archive-panel cink-backup-card"><header><h3>Recovery archives</h3><div class="row"><button data-backup-refresh>Refresh</button><button class="primary" data-backup-run ${backupData.encryption_configured===true?'':'disabled'}>Back up now</button></div></header>
  ${backupData.last?`<p>Last attempt · ${esc(stamp(backupData.last.time))} · ${esc(backupData.last.status)}</p>`:''}
- ${backupData.archives.map(a=>`<div class="line"><div class="grow"><b>${esc(a.name)}</b><small>${esc(stamp(a.time))} · ${formatBytes(a.size)}</small></div><button data-stored-backup="${esc(a.name)}">Download</button></div>`).join('')||'<div class="archive-empty"><b>No recovery archives yet</b><p>Create an archive now or enable an automatic schedule above.</p></div>'}</div>`
+ ${backupData.archives.map(a=>`<div class="line cink-backup-row"><div class="grow"><b>${esc(a.name)}</b><small>${esc(stamp(a.time))} · ${formatBytes(a.size)}</small>${a.name.endsWith('.zip')?`<aside class="cink-backup-notice"><b>Legacy plaintext archive</b><p>The server copy contains an unencrypted credential key. ${backupData.encryption_configured===false?'Set up a backup password to enable encrypted downloads.':'Downloads are encrypted.'}</p></aside>`:''}</div><button data-stored-backup="${esc(a.name)}" ${backupData.encryption_configured!==true?'disabled':''}>Download</button></div>`).join('')||'<div class="archive-empty"><b>No recovery archives yet</b><p>Create an archive now or enable an automatic schedule above.</p></div>'}</div></div>`
 }
 function changelogContent(){
  if(!changelogData)return '<h2>Changelog</h2><p>Loading release notes…</p>'
@@ -220,9 +235,9 @@ function settingsContent(tab=settingsTab){
  <button class="primary">Save general settings</button></form>
  <div class="box"><h3>Critical-action verification</h3>
  <label class="switch"><input type="checkbox" data-critical-verification ${d.critical_verification!==false?'checked':''}><span class="switch-track" aria-hidden="true"></span>Require verification for critical actions</label>
- <small>When enabled, backup and recovery actions require your password and an MFA code when MFA is configured. Changing this setting always requires verification.</small></div>
+ <small>When enabled, creating or downloading backups, saving backup settings, and setting up or changing the backup password require your Cink login password and an MFA code if configured. Restoring a backup and changing this setting always require verification.</small></div>
  <div class="box"><h3>Lifetime sync usage</h3><small>Across all sync jobs. Transfer size includes partial transfers.</small><div id="sync-usage" class="usage-grid">${usageContent()}</div></div>`
- case 1:return `<h2>User Profile</h2><p>Manage your Cink account and sign-in security.</p>
+ case 1:return `<h2>User Profile</h2><p>Manage your Cink account and sign-in security.</p><span class="profile-role">Role · ${esc(({admin:'Admin user',network:'Network user',general:'General user'})[authState?.role]||'Unknown')}</span>
  <div class="box avatar-settings"><div id="avatar-preview">${avatarMarkup(d.avatar,authState?.username)}</div><div><h3>Profile image</h3><p>Use a generated icon or upload your own image.</p>
  <div class="row"><button type="button" data-avatar-action="generate">Generate icon</button><label class="upload-avatar">Upload image<input id="avatar-upload" type="file" accept="image/*"></label><button type="button" data-avatar-action="reset">Reset</button></div></div></div>
  <form id="username-form" class="settings-form">${field('Username','username',authState?.username,'required minlength="3" maxlength="64" autocomplete="username"')}
@@ -263,11 +278,7 @@ function settingsContent(tab=settingsTab){
  <div class="box"><h3>Install Cink</h3><p>Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</p><button data-install-pwa hidden>Install app</button></div>
  <div class="box"><h3>System resources</h3><div id="resource-panel">${resourceContent()}</div></div>
  <div class="box"><h3>Updates</h3><p>Check whether a newer version is available. Update the container through your Docker manager or deployment process.</p><div class="row"><button data-check-updates>Check for updates</button><button data-open-changelog>View changelog</button></div><p id="update-result" role="status"></p></div>
- <div class="box"><h3>Database recovery</h3><p>Export the database and its credential key together. The archive contains the key in plain text. Store it securely and separately from the server.</p>
- <div class="row"><button data-recovery-export>Download recovery archive</button><button data-backup>Download database only</button></div>
- <hr><h3>Restore a fresh installation</h3><p>Extract the archive, select its SQLite backup and enter the key from credential-key.txt.</p>
- <div class="restore-account-warning" role="note"><b>Use your old login after restoring</b><p>The backup contains your original username, password and MFA settings. Restoring signs you out and replaces the new installation’s login. Next time, enter the username and password from the backup, and use its authenticator or recovery code if asked.</p></div>
- <button data-recovery-restore>Restore backup</button><p id="backup-result" role="status"></p></div>`
+ `
  case 6:return `<h2>All Settings</h2><p>Browse settings by section.</p>${[0,1,2,3,4,5,7].map(i=>`<details class="settings-group" open><summary>${settingTabs[i]}</summary><div>${settingsContent(i)}</div></details>`).join('')}<p id="settings-no-results" hidden>No matching settings found.</p>`
  case 7:return backupContent()
  case 8:return changelogContent()
@@ -374,9 +385,41 @@ function recoveryCredentials(){
 function criticalCredentials(){
  return settingsData?.critical_verification===false?'':recoveryCredentials()
 }
+function backupDialog(title,body,action,button){
+ if(settingsData?.critical_verification!==false){modal(title,body+recoveryCredentials(),action,button);return}
+ Promise.resolve().then(()=>action({})).catch(err=>message(err.message,'error'))
+}
+function backupPasswordDialog(mode){
+ const title=mode==='setup'?'Set up backup password':'Change backup password'
+ const form=modal(title,`
+ ${mode==='change'?'<p>Changing the password affects future backups. Existing archives still require their original password.</p><label>Current backup password<input name="old_password" type="password" autocomplete="off" required></label>':''}
+ <label>New backup password<input name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+ <label>Confirm backup password<input name="confirm_password" type="password" autocomplete="new-password" required></label>
+ <div class="password-strength" role="status"><div class="strength-track"><span></span></div><small data-strength-label>Password strength · Enter a password</small><small data-match-label></small></div>
+ ${criticalCredentials()}
+ `,async data=>{
+  if(data.new_password!==data.confirm_password)throw Error('The new backup passwords do not match.')
+  if(data.new_password.length<12||data.new_password.length>1024)throw Error('Use a backup password of 12–1024 characters.')
+  if((settingsData?.critical_verification!==false&&(!data.password||(authState?.mfa_enabled&&!data.code)))||(mode==='change'&&!data.old_password))throw Error('Complete the required verification fields.')
+  await api('settings/backup-password','PUT',{...(settingsData?.critical_verification!==false?{password:data.password,code:data.code||''}:{}),new_password:data.new_password,...(mode==='change'?{old_password:data.old_password}:{})})
+  await loadBackupSettings()
+  message('Backup password '+(mode==='setup'?'configured.':'updated.'))
+ },'Save backup password')
+ form.closest('dialog').classList.add('backup-password-dialog')
+ const update=()=>{
+  const value=form.elements.new_password.value,confirm=form.elements.confirm_password.value
+  const score=Number(value.length>=8)+Number(value.length>=12)+Number(/[a-z]/.test(value)&&/[A-Z]/.test(value))+Number(/\d/.test(value)&&/[^a-zA-Z0-9]/.test(value))
+  const track=form.querySelector('.strength-track span')
+  track.style.width=(score*25)+'%';track.style.background=score>=3?'var(--mint)':score>=2?'var(--gold)':'var(--red)'
+  form.querySelector('[data-strength-label]').textContent='Password strength · '+(!value?'Enter a password':score>=3?'Good':score>=2?'Fair':'Weak')
+  form.querySelector('[data-match-label]').textContent=confirm?(value===confirm?'Passwords match':'Passwords do not match'):''
+ }
+ form.elements.new_password.addEventListener('input',update)
+ form.elements.confirm_password.addEventListener('input',update)
+}
 function changeCriticalVerification(enabled){
  modal(enabled?'Enable critical-action verification':'Disable critical-action verification',
-  `<p>${enabled?'Require password and configured MFA for backup and recovery actions.':'Disabling verification allows anyone with an active session to export credential keys and perform recovery actions.'}</p>
+  `<p>${enabled?'Require your login password and MFA if configured for backup creation, downloads, settings and backup password setup and changes.':'Anyone with an active session could create or download backups and change the backup password with the current backup password. Restore still requires verification.'}</p>
   <p>Confirm your identity to change this setting.</p>${recoveryCredentials()}`,async data=>{
    await api('settings/critical-verification','PUT',{...data,enabled})
    settingsData.critical_verification=enabled
@@ -385,13 +428,13 @@ function changeCriticalVerification(enabled){
   },'Confirm change')
 }
 function recoveryExport(){
- modal('Download recovery archive',`<p>Export the database and its encryption key. Anyone with both files can access saved connection credentials.</p>${criticalCredentials()}`,async data=>{
+ backupDialog('Download recovery archive',`<p>Export the database and its encryption key encrypted with your dedicated backup password. Keep that password available for restoration.</p>`,async data=>{
   const finish=beginWait(450)
   try{
    const res=await fetch('/api/settings/recovery-export',{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify(data)})
    if(!res.ok)throw Error((await res.json().catch(()=>({}))).detail||'Export failed.')
    const url=URL.createObjectURL(await res.blob()),link=document.createElement('a')
-   link.href=url;link.download='cink-recovery.zip';link.click()
+   link.href=url;link.download='cink-recovery.cink';link.click()
    setTimeout(()=>URL.revokeObjectURL(url),60000)
    message('Recovery archive downloaded.')
   }finally{await finish()}
@@ -400,12 +443,13 @@ function recoveryExport(){
 function recoveryRestore(){
  modal('Restore database backup',`<p>Only use this on a fresh installation.</p>
  <div class="restore-account-warning" role="note"><b>Keep the backup account credentials ready</b><p>The username, password and MFA settings from the backup will replace your current account. You will be signed out and must use the backup account to sign in again.</p></div>
- <label>SQLite backup<input name="backup" type="file" accept=".sqlite3,.sqlite,.db" required></label>
- <label>Credential key<input name="key" type="password" autocomplete="off" required></label>
- ${criticalCredentials()}`,async(data,form)=>{
+ <label>Backup archive<input name="backup" type="file" accept=".cink,.sqlite3,.sqlite,.db" required></label>
+ <label>Original backup password<input name="archive_password" type="password" autocomplete="off"></label>
+ <label>Credential key for legacy SQLite backups<input name="key" type="password" autocomplete="off"></label>
+ ${recoveryCredentials()}`,async(data,form)=>{
   const file=form.elements.backup.files[0]
-  if(!file||file.size>64*1024*1024)throw Error('Select a SQLite backup up to 64 MiB.')
-  if(!data.key||(settingsData?.critical_verification!==false&&!data.password))throw Error('Enter the credential key and any required verification.')
+  if(!file||file.size>64*1024*1024)throw Error('Select a backup up to 64 MiB.')
+  if((/\.(sqlite3?|db)$/i.test(file.name)?!data.key:!data.archive_password)||(settingsData?.critical_verification!==false&&!data.password))throw Error('Enter the original backup password or legacy key and any required verification.')
   if(!await confirmApp('Restore this backup?','Your current account will be replaced and you will be signed out. Make sure you know the backup account’s username, password and MFA method.'))throw Error('Restore cancelled.')
   const backup=await new Promise((resolve,reject)=>{
    const reader=new FileReader()
@@ -413,14 +457,15 @@ function recoveryRestore(){
    reader.onerror=()=>reject(Error('Could not read the backup.'))
    reader.readAsDataURL(file)
   })
-  await api('settings/restore','POST',{backup,key:data.key,password:data.password,code:data.code||''})
+  await api('settings/restore','POST',{backup,key:data.key,archive_password:data.archive_password,password:data.password,code:data.code||''})
   try{sessionStorage.setItem('cink-restore-signin','yes')}catch{}
   location.reload()
  },'Restore backup')
 }
 function backupAction(kind,value){
  const title=kind==='save'?'Confirm backup settings':kind==='run'?'Create recovery archive':'Download recovery archive'
- modal(title,`<p>${kind==='save'?'Save these backup settings':kind==='run'?'Create an archive containing the credential key':'Download a backup file'}.</p>${criticalCredentials()}`,async credentials=>{
+ const showDialog=kind==='save'?((title,body,action,button)=>modal(title,body+criticalCredentials(),action,button)):backupDialog
+ showDialog(title,`<p>${kind==='save'?'Save these backup settings':kind==='run'?'Create an encrypted recovery archive':'Download a backup file'}.</p>`,async credentials=>{
   if(kind==='save'){
    await api('settings/backups','PUT',{...value,...credentials})
   }else if(kind==='run'){
@@ -433,7 +478,9 @@ function backupAction(kind,value){
      method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify(credentials)})
     if(!response.ok)throw Error((await response.json().catch(()=>({}))).detail||'Download failed.')
    const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a')
-   link.href=objectUrl;link.download=kind==='database'?'cink-backup.sqlite3':value;link.click()
+   const supplied=response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/i)?.[1]
+   const filename=(supplied||value||'cink-recovery.cink').split(/[\\/]/).pop().replace(/\.zip$/i,'.cink')
+   link.href=objectUrl;link.download=filename;link.click()
    setTimeout(()=>URL.revokeObjectURL(objectUrl),60000)
    }finally{await finish()}
   }
@@ -460,7 +507,7 @@ document.addEventListener('click',async e=>{
   $('#log-entries').innerHTML=logEntries()
   return
  }
- const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-backup],[data-recovery-export],[data-recovery-restore],[data-backup-refresh],[data-backup-run],[data-stored-backup],[data-open-changelog],[data-retry-changelog],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
+ const b=e.target.closest('[data-setting],[data-palette],[data-test-notice],[data-log-refresh],[data-check-updates],[data-recovery-export],[data-recovery-restore],[data-backup-password],[data-backup-refresh],[data-backup-run],[data-stored-backup],[data-open-changelog],[data-retry-changelog],[data-account],[data-signout],[data-mfa-setup],[data-mfa-disable],[data-revoke-devices],#profile-button')
  if(!b)return
  e.stopPropagation()
  try{
@@ -471,10 +518,11 @@ document.addEventListener('click',async e=>{
  settingsSearch='';setRoute(4,+b.dataset.setting);render()
  if([3,6].includes(settingsTab))await loadLogs()
  if([5,6].includes(settingsTab))await loadResources()
- if([6,7].includes(settingsTab)&&!backupData)await loadBackupSettings()
+ if([5,6,7].includes(settingsTab)&&!backupData)await loadBackupSettings()
  if(settingsTab===8){if(!changelogData)await loadChangelog();await acknowledgeChangelog()}
  }
  if(b.hasAttribute('data-backup-refresh'))await loadBackupSettings()
+ if(b.dataset.backupPassword)backupPasswordDialog(b.dataset.backupPassword)
  if(b.hasAttribute('data-backup-run'))backupAction('run')
  if(b.dataset.storedBackup)backupAction('download',b.dataset.storedBackup)
  if(b.hasAttribute('data-account'))await changeAccount()
@@ -498,7 +546,6 @@ document.addEventListener('click',async e=>{
  document.querySelector('#update-result').textContent=info.error||('Installed '+info.installed+' · Latest '+info.latest+(info.update_available?' · Update available':' · Up to date'))
  if(info.update_available)document.querySelector('#update-result').textContent+=' · Update the container with your Docker manager.'
  }
- if(b.hasAttribute('data-backup'))backupAction('database')
  }catch(err){message(err.message,'error')}
 })
 document.addEventListener('input',e=>{
@@ -533,7 +580,7 @@ document.addEventListener('change',async e=>{
   setRoute(4,Number(e.target.value));settingsSearch='';render()
   if([3,6].includes(settingsTab))loadLogs()
   if([5,6].includes(settingsTab))loadResources()
-  if([7,6].includes(settingsTab))loadBackupSettings()
+  if([5,6,7].includes(settingsTab))loadBackupSettings()
   if(settingsTab===8){if(!changelogData)await loadChangelog();await acknowledgeChangelog()}
  }
  if(e.target.id==='log-page-size'){
@@ -593,4 +640,6 @@ document.addEventListener('click',e=>{
  directoryForm()
  }
 })
+
+
 
