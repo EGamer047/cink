@@ -577,7 +577,7 @@ async def lifespan(app):
         sched.shutdown(wait=True)
 
 
-app = FastAPI(title="Cink", version="1.0.7.01", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.02", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth_router(db, lambda: CIPHER))
 
 

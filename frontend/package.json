@@ -1,6 +1,6 @@
 {
   "name": "cink-frontend",
-  "version": "1.0.7.01",
+  "version": "1.0.7.02",
   "private": true,
   "type": "module",
   "scripts": {

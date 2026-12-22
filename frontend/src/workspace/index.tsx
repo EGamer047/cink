@@ -201,12 +201,16 @@ export function Dashboard() {
 export function SyncPage() {
  const {jobs,status,error,action,refresh}=useWorkspace()
  const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
- useEffect(()=>{void Promise.all([request<Directory[]>("directories"),request<Mount[]>("mounts"),request<Connection[]>("connections")]).then(([directories,mounts,sources])=>setLocations({directories,mounts,sources})).catch(()=>{})},[jobs.length]);
+ const [locationError,setLocationError]=useState("");
+ useEffect(()=>{let live=true;void Promise.all([request<Directory[]>("directories"),request<Mount[]>("mounts"),request<Connection[]>("connections")]).then(([directories,mounts,sources])=>{
+  if(![directories,mounts,sources].every(Array.isArray))throw Error("Sync folder information could not be loaded.");
+  if(live){setLocations({directories,mounts,sources});setLocationError("")}
+ }).catch(e=>{if(live)setLocationError(e.message||"Sync folder information could not be loaded.")});return()=>{live=false}},[jobs.length]);
  const [editor,setEditor]=useState<Job|null|undefined>(undefined)
  const [detail,setDetail]=useState(()=>new URLSearchParams(location.search).get("job"))
  function closeDetail(){setDetail(null);if(location.search){history.replaceState(null,"",location.pathname)}}
  useEffect(()=>listenPageAction("cink-new-sync",()=>setEditor(null)),[])
- return <div className="stack">{error&&<Text role="alert" color="fg.error">{error}</Text>}
+ return <div className="stack">{(error||locationError)&&<Text role="alert" color="fg.error">{error||locationError}</Text>}
 
  {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} timezone={displayClock.timezone} onClose={()=>setEditor(undefined)} onSaved={()=>void refresh()}/>}
  {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}

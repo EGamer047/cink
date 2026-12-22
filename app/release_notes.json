@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.0.7.02",
+    "date": "2026-12-22",
+    "summary": "Fix a sync operations page rendering failure.",
+    "changes": {
+      "Interface": [
+        "Handle missing folder data safely when loading sync operations and retry requests that return no cached data."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.01",
     "date": "2026-12-22",
     "summary": "React and Chakra UI migration, interface refinements and update checks.",
