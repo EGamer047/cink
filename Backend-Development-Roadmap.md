@@ -15,7 +15,7 @@ Update each row after testing. Record the environment, failures, migrations and 
 | 09 Scheduling | Automated checks passed on Windows | Test cron, intervals, next runs, timezone changes, overlap and restart. |
 | 10 Dashboard | Automated and headless Edge checks passed on Windows | Reconcile progress, speed, aggregates, history and retained logs with actual transfers. |
 | 11 Maintenance | Automated checks passed on Windows | Test settings, notifications, update checks and isolated restore with a separate key. |
-| 12 Release | Preparation in progress | Verify hardened Compose on Debian and Pi ARM64, permissions, resource usage, backup and end-to-end transfer. See Release-12-Testing.md. |
+| 12 Release | Preparation in progress | Verify hardened Compose on Debian and Pi ARM64, permissions, resource usage, backup and end-to-end transfer. See docs/Local-Acceptance-Tests.md. |
 
 ## Batch 01 handoff
 
