@@ -247,7 +247,7 @@ The first authenticated session after a version change shows the current release
 ## Roadmap
 
 See [backend batches](Backend-Development-Roadmap.md) and [feature documentation](FolderSync-Inspired-App-Feature-Documentation.md).
-For Debian and Raspberry Pi deployment checks, see [Batch 12 release testing](Release-12-Testing.md).
+For deployment checks, see [local acceptance tests](docs/Local-Acceptance-Tests.md) and [visual QA](docs/UI-Visual-QA-1.0.7.01.md).
 
 ## Two-way sync behavior
 
