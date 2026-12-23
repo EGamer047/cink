@@ -1,6 +1,14 @@
 # Staging deployment
 
-## Current staging state
+## 1.0.7.4 deployment record
+
+- GitHub release [workflow](https://github.com/EGamer047/cink/actions/runs/51425060567) passed for tag `v1.0.7.4`, commit `39e826b9307fd4bb6d1cd93503a4e477a5a6db6e`.
+- Signed metadata verified `ghcr.io/egamer047/cink@sha256:a276600a2e0b98b302cf8a74a0cf1609d4a2833e1d966d75cd2eca612de5345b`. GHCR rejected the staging pull for insufficient package scope.
+- A checksum-verified archive of the published commit was built on staging. The deployed local image is `sha256:92db02465cafe57381f168e0fe922f9be0f99d8db89ba41863dfe68648aeb097`, tagged `cink-staging-local:1.0.7.4-39e826b`. It is distinct from the signed registry image.
+- Health and version checks passed. SQLite integrity was `ok`, with 3 jobs, 4 connections and 4 directories preserved. All seven React routes are enabled.
+- Verified database backup `pre-deploy-1.0.7.4-20261223T200120Z.sqlite3` and private configuration backup `.deploy-backup-1.0.7.4-20261223T200120Z` remain on staging. The previous image was retained for rollback. No real sync was run.
+
+## Previous staging state
 
 Cink **1.0.7.3** was deployed on the Debian laptop at
 [192.168.1.116:8080](http://192.168.1.116:8080/). The app container reported

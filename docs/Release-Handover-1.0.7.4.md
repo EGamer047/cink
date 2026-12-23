@@ -23,3 +23,8 @@ See [Staging deployment](Staging-Deployment.md). Verify signed release metadata 
 ## Operational notes
 
 Keep backup passwords for encrypted archives. Do not commit credentials, local data or private configuration. Review the parity matrix for remaining visual checks. No real sync or destructive operation is required for deployment validation.
+
+
+## Published and deployed
+
+GitHub `main` and tag `v1.0.7.4` contain release commit `39e826b`. The [release workflow](https://github.com/EGamer047/cink/actions/runs/51425060567) succeeded. Staging reports 1.0.7.4 and healthy, with database integrity and record counts verified. Staging uses a local build of the published commit because GHCR access lacked package scope. See the staging deployment record for image and backup identifiers.

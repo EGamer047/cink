@@ -2,7 +2,7 @@
 
 ## Start here
 
-This is the operating handover for the next orchestrator. The last published application version is **1.0.7.3**. Confirm the current branch, working tree and remote state before changing anything. Historical documents in the archive describe earlier decisions and may be outdated.
+This is the operating handover for the next orchestrator. The current release is **1.0.7.4**. See [the release handover](Release-Handover-1.0.7.4.md) and [staging deployment record](Staging-Deployment.md) for current verification and deployment details. The environment notes below describe the previous release. Confirm the current branch, working tree and remote state before changing anything. Historical documents in the archive describe earlier decisions and may be outdated.
 
 ## Current environments
 
