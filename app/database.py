@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 24
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -153,6 +153,31 @@ def initialize(path, cipher):
                 ts REAL NOT NULL, status TEXT NOT NULL)""")
             connection.execute("PRAGMA user_version = 20")
 
+        if version < 21:
+            connection.execute("""CREATE TABLE automation_tokens (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT UNIQUE NOT NULL,
+                scopes TEXT NOT NULL, jobs TEXT NOT NULL, expires REAL NOT NULL, created REAL NOT NULL)""")
+            connection.execute("""CREATE TABLE job_dependencies (
+                job_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL)""")
+            connection.execute("PRAGMA user_version = 21")
+
+        if version < 22:
+            connection.execute("""CREATE TABLE notification_deliveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, provider TEXT NOT NULL,
+                event TEXT NOT NULL, job_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL)""")
+            connection.execute("CREATE TABLE job_notice_types (job_id TEXT PRIMARY KEY, types TEXT NOT NULL)")
+            connection.execute("PRAGMA user_version = 22")
+
+        if version < 23:
+            connection.execute("""CREATE TABLE job_revisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, ts REAL NOT NULL, changes TEXT NOT NULL)""")
+            connection.execute("CREATE INDEX runs_job_start ON runs(job_id,start DESC)")
+            connection.execute("PRAGMA user_version = 23")
+
+        if version < 24:
+            connection.execute("ALTER TABLE automation_tokens ADD COLUMN created_by TEXT")
+            connection.execute("PRAGMA user_version = 24")
+
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'
             WHERE status='running'""", (time.time(),))
@@ -169,3 +194,4 @@ def initialize(path, cipher):
                     cipher.decrypt(row[0].encode())
                 except InvalidToken:
                     raise RuntimeError("Cannot decrypt saved credentials. Restore the original key.") from None
+

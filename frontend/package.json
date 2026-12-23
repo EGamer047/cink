@@ -1,6 +1,6 @@
 {
   "name": "cink-frontend",
-  "version": "1.0.7.3",
+  "version": "1.0.7.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "@chakra-ui/react": "3.28.0",
     "@emotion/react": "11.14.0",
     "@reduxjs/toolkit": "2.9.2",
+    "driver.js": "^1.14.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-redux": "9.2.0",
@@ -25,8 +26,8 @@
     "@vitejs/plugin-react": "5.0.4",
     "eslint": "9.38.0",
     "typescript": "5.9.3",
+    "typescript-eslint": "8.46.2",
     "vite": "7.1.12",
-    "vitest": "3.2.4",
-    "typescript-eslint": "8.46.2"
+    "vitest": "3.2.4"
   }
 }

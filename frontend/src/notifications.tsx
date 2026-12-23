@@ -1,3 +1,4 @@
+import {displayDate,displayTimestamp} from "./dateFormat";
 import {createPortal} from "react-dom";
 import "./notifications.css";
 import CloseIcon from "./CloseIcon";
@@ -16,7 +17,7 @@ const noticePaths:Record<string,string>={
  info:"M12 11v6m0-10v1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"
 };
 function noticeKind(type:string){return ["success","warning","error"].includes(type)?type:"info"}
-function relative(time:number){const minutes=Math.max(0,Math.floor((Date.now()-time)/60000));return minutes<1?"Now":minutes<60?minutes+"m ago":minutes<1440?Math.floor(minutes/60)+"h ago":new Date(time).toLocaleDateString();}
+function relative(time:number){const minutes=Math.max(0,Math.floor((Date.now()-time)/60000));return minutes<1?"Now":minutes<60?minutes+"m ago":minutes<1440?Math.floor(minutes/60)+"h ago":displayDate(new Date(time));}
 function useRunNotifications(){
  useEffect(()=>{
   const stateKey="cink-observed-runs-v1",deliveryKey="cink-delivered-runs-v1";
@@ -62,7 +63,6 @@ export function NotificationHistory(){
  const wrap=useRef<HTMLDivElement>(null),button=useRef<HTMLButtonElement>(null);
  useEffect(()=>{const update=()=>setNotices(read());window.addEventListener("cink-notices-changed",update);window.addEventListener("storage",update);return()=>{window.removeEventListener("cink-notices-changed",update);window.removeEventListener("storage",update)}},[]);
  function closeNotices(restoreFocus=false){
-  save(read().map(n=>({...n,read:true})));
   setOpen(false);
   if(restoreFocus)button.current?.focus();
  }
@@ -84,5 +84,5 @@ export function NotificationHistory(){
  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10M9 21a3 3 0 0 0 6 0"/></svg>{!!unread&&<span className="notice-count">{unread>99?"99+":unread}</span>}</button>
  {open&&<section id="notification-menu" className="notice-menu react-notice" style={{position:"fixed",top:menuPosition.top,left:menuPosition.left,right:"auto",maxHeight:menuPosition.maxHeight} as CSSProperties} aria-label="Notification history"><header><div><h2>Notifications</h2><small>Recent messages from Cink</small></div><button ref={closeRef} aria-label="Close notifications" onClick={()=>closeNotices(true)}><CloseIcon/></button></header>
  <div className="notice-tools"><button disabled={!unread} onClick={()=>save(notices.map(n=>({...n,read:true})))}>Mark all read</button><button disabled={!notices.length} onClick={()=>{save([])}}>Clear history</button></div>
- <div className="notice-list">{notices.length?notices.map((n,i)=><article className={"notice-entry "+noticeKind(n.type)} key={i}><span className="notice-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={noticePaths[noticeKind(n.type)]}/></svg></span><div className="notice-content"><div className="notice-heading"><b>{n.type==="error"?"Failed":n.type==="warning"?"Warning":n.type==="success"?"Success":"Information"}</b><time dateTime={new Date(n.time).toISOString()} title={new Date(n.time).toLocaleString()}>{relative(n.time)}</time></div><p>{n.text}</p></div><button className="notice-dismiss" aria-label={`Dismiss ${n.type==="error"?"Failed":n.type==="warning"?"Warning":n.type==="success"?"Success":"Information"} notification`} onClick={()=>{save(notices.filter((_,j)=>i!==j));closeRef.current?.focus()}}><CloseIcon/></button></article>):<p>No notifications yet.</p>}</div></section>}</div>;
+ <div className="notice-list">{notices.length?notices.map((n,i)=><article className={"notice-entry "+noticeKind(n.type)+(n.read?" is-read":" is-unread")} key={i}><span className="notice-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={noticePaths[noticeKind(n.type)]}/></svg></span><div className="notice-content"><div className="notice-heading"><b>{!n.read&&<span className="notice-unread-dot" aria-label="Unread"/>}{n.type==="error"?"Failed":n.type==="warning"?"Warning":n.type==="success"?"Success":"Information"}</b><time dateTime={new Date(n.time).toISOString()} title={displayTimestamp(new Date(n.time))}>{relative(n.time)}</time></div><p>{n.text}</p><span className="notice-read-state">{n.read?"Read":<button onClick={()=>save(notices.map((v,j)=>i===j?{...v,read:true}:v))}>Mark read</button>}</span></div><button className="notice-dismiss" aria-label={`Dismiss ${n.type==="error"?"Failed":n.type==="warning"?"Warning":n.type==="success"?"Success":"Information"} notification`} onClick={()=>{save(notices.filter((_,j)=>i!==j));closeRef.current?.focus()}}><CloseIcon/></button></article>):<p>No notifications yet.</p>}</div></section>}</div>;
 }

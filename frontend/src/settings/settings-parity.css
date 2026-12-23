@@ -65,6 +65,18 @@ html[data-cink-theme="windows95"] .react-settings-layout .react-settings-tabs bu
 }
 .settings-log-list .settings-log-badge.error { color: #ff8497; }
 .settings-log-list .settings-log-badge.success { color: #54dcba; }
+html[data-cink-theme="light"] .settings-log-list .settings-log-badge {
+ color:#24559a;
+ background:color-mix(in srgb,#24559a 10%,white);
+}
+html[data-cink-theme="light"] .settings-log-list .settings-log-badge.error {
+ color:#a51d38;
+ background:color-mix(in srgb,#a51d38 9%,white);
+}
+html[data-cink-theme="light"] .settings-log-list .settings-log-badge.success {
+ color:#086347;
+ background:color-mix(in srgb,#086347 9%,white);
+}
 .settings-metric-icon {
   display: inline-flex;
   align-items: center;

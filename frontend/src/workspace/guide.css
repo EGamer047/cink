@@ -1,0 +1,21 @@
+.guide-steps svg,.guide-mode svg,.guide-review svg {width:20px;height:20px;flex:none;color:var(--mint)}
+.guide-steps {gap:20px}
+.guide-steps button {position:relative}
+.guide-steps button:not(:last-child)::after {content:none}
+.guide-steps button .guide-step-arrow {position:absolute;right:-21px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--soft);display:block;pointer-events:none}
+.guide-steps {gap:24px}
+.guide-mode svg {margin-top:1px}
+.guide-review {display:grid;gap:10px;border:1px solid var(--edge);border-radius:8px;padding:16px}
+.guide-review h3,.guide-review-row {display:flex;align-items:center;gap:12px}
+.guide-review-row {padding:12px;border:1px solid var(--edge);border-radius:8px}
+.guide-review-row small {margin-bottom:3px}
+.guide-endpoint > div {flex:1;min-width:0}
+.guide-endpoint .endpoint-path {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);margin:3px 0 0}
+@media(max-width:520px){.guide-endpoint {gap:8px;padding:9px}.guide-endpoint .directory-badge {font-size:10px;padding:2px 4px}}
+.sync-guide label [role=alert] {color:var(--red)}
+@media(max-width:520px){.guide-steps{gap:16px}.guide-steps button .guide-step-arrow{right:-15px;width:13px;height:13px}.guide-steps button > svg:not(.guide-step-arrow){display:none}}
+@media(max-width:520px){
+ .sync-guide .guide-steps {gap:12px}
+ .sync-guide .guide-steps button {padding:6px 2px;gap:3px;font-size:11px;min-width:0}
+ .sync-guide .guide-steps button .guide-step-arrow {right:-12px;width:11px;height:11px}
+}

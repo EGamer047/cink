@@ -1,4 +1,5 @@
 import { listenPageAction } from "../pageActions";
+import {useTourSample} from "../onboarding/tourSample";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Legacy API payloads contain heterogeneous fields. */
 import { notify } from "../notifications";
 import { Modal } from "../Modal";
@@ -35,18 +36,22 @@ function ProtocolIcon({protocol}:{protocol:string}){
  } as Record<string,string>)[protocol]||"M3 6h7l2 3h9v11H3z"}/> </svg></span>;
 }
 export function SourcesPage(){
+ const tourSample=useTourSample();
  const list=useRows("connections"),[edit,setEdit]=useState<Row|null>(null),[remove,setRemove]=useState<Row|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState("");
+ const example=tourSample==="source-row"&&!list.rows.length;
+ const rows=example?[{id:"tour-source",name:"Media server",protocol:"sftp",host:"media.example",port:22,path:"/media",username:"media-user"}]:list.rows;
  const [review,setReview]=useState("");const reviewResult=useRef<((answer:boolean)=>void)|null>(null);
+ useEffect(()=>{const id=new URLSearchParams(location.search).get("select");if(id&&list.rows.some(r=>r.id===id))document.getElementById("source-"+id)?.scrollIntoView({block:"center"})},[list.rows]);
  useEffect(()=>listenPageAction("cink-add-source",()=>setEdit({})),[]);
  async function test(r:Row){setBusy(r.id);setError("");try{const result=await testSavedSource(r.id,{protocol:String(r.protocol),host:String(r.host),port:Number(r.port)||null},message=>new Promise<boolean>(resolve=>{reviewResult.current=resolve;setReview(message)}));notify(result.file_read?"Connection successful. Folder and file access verified.":"Connection successful. Folder access verified.")}catch(e){notify(e instanceof Error?e.message:String(e),"error")}finally{setBusy("")}}
  async function confirmRemove(){if(!remove)return;setBusy(remove.id);try{await removeSavedSource(remove.id,()=>setRemove(null));setError("");list.reload()}catch(e){notify(e instanceof Error?e.message:String(e),"error")}finally{setBusy("")}}
- return <Stack gap="4"><article className="source-card"><header><h2>Remote sources</h2><small>{list.rows.length} saved</small></header>
+ return <Stack gap="4"><article data-tour="source-list" className="source-card"><header><h2>Remote sources</h2><small>{list.rows.length} saved</small></header>
  <ErrorText error={list.error||error}/>
- {!list.rows.length&&<div className="source-empty"><ProtocolIcon protocol="remote"/><b>No remote sources</b><small>Add an account to use its folders in Cink.</small></div>}
- {list.rows.map(r=><div className="source-row" key={r.id}><ProtocolIcon protocol={r.protocol}/><div className="source-grow"><b>{r.name}</b><small>{String(r.protocol).toUpperCase()} · {r.host}:{r.port}{r.path}</small><small>Credentials saved · {r.username}</small></div><div className="source-actions">
+ {!rows.length&&<div className="source-empty"><ProtocolIcon protocol="remote"/><b>No remote sources</b><small>Add an account to use its folders in Cink.</small></div>}
+ {rows.map(r=><div className="source-row" id={example?undefined:"source-"+r.id} key={r.id} inert={example||undefined}><ProtocolIcon protocol={r.protocol}/><div className="source-grow"><b>{r.name}</b><small>{String(r.protocol).toUpperCase()} · {r.host}:{r.port}{r.path}</small><small>Credentials saved · {r.username}</small></div><div className="source-actions">
  <button onClick={()=>setEdit(r)}>Edit</button><button disabled={!!busy} onClick={()=>void test(r)}>{busy===r.id?"Testing…":"Test connection"}</button><button className="bad" onClick={()=>setRemove(r)}>Remove</button></div></div>)}
  </article>
- <article className="source-card"><header><h2>Local source</h2><span className="source-badge paused">Built in</span></header><p>Uses folders mounted into the app by the host. Select a mount and root folder in Cink Directories.</p><button onClick={()=>{window.location.href="/ui/directories"}}>Manage local directories</button></article>
+ <article data-tour="source-local" className="source-card"><header><h2>Local source</h2><span className="source-badge paused">Built in</span></header><p>Uses folders mounted into the app by the host. Select a mount and root folder in Cink Directories.</p><button onClick={()=>{window.location.href="/ui/directories"}}>Manage local directories</button></article>
  {review&&<Modal title="Review SSH server key" onClose={()=>{reviewResult.current?.(false);setReview("")}}><p>{review}</p><footer className="source-review-footer"><button onClick={()=>{reviewResult.current?.(false);setReview("")}}>Cancel</button><button className="primary" onClick={()=>{reviewResult.current?.(true);setReview("")}}>Confirm</button></footer></Modal>}
  {edit&&<SourceModal source={edit.id?edit:undefined} onClose={()=>setEdit(null)} onSaved={()=>list.reload()}/>}
  {remove&&<Modal title="Remove source" onClose={()=>setRemove(null)}><div className="source-confirm"><p>Remove this source and its saved credentials?</p><footer><button onClick={()=>setRemove(null)}>Cancel</button><button className="bad" disabled={!!busy} onClick={()=>void confirmRemove()}>Confirm</button></footer></div></Modal>}

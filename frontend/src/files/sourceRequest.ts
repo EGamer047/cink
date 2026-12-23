@@ -1,5 +1,9 @@
 import { apiRequest } from "../api";
+import "./waitDialog.css";
 export async function sourceRequest<T>(path:string,method="GET",body?:unknown):Promise<T>{
+ return waitForOperation(()=>apiRequest<T>(path,method,body));
+}
+export async function waitForOperation<T>(operation:()=>Promise<T>):Promise<T>{
  const dialog=document.createElement("dialog");
  dialog.className="wait-dialog";
  dialog.setAttribute("aria-label","Operation in progress");
@@ -7,6 +11,6 @@ export async function sourceRequest<T>(path:string,method="GET",body?:unknown):P
  dialog.addEventListener("cancel",e=>e.preventDefault());
  document.body.append(dialog);dialog.showModal();
  const started=performance.now();
- try{return await apiRequest<T>(path,method,body)}
+ try{return await operation()}
  finally{const remaining=450-(performance.now()-started);if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));dialog.close();dialog.remove()}
 }

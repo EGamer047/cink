@@ -1,5 +1,26 @@
 [
   {
+    "version": "1.0.7.4",
+    "date": "2026-12-23",
+    "summary": "Guided onboarding, workspace improvements and synchronization management.",
+    "changes": {
+      "Guided onboarding": [
+        "Add role-aware guided tours with section skipping, replay and administrator reset.",
+        "Use real workspace components with safe example data, responsive highlights and improved loading."
+      ],
+      "Synchronization": [
+        "Improve job creation, dependency and filter guidance, conflict review and configuration history.",
+        "Expand activity history and operational controls."
+      ],
+      "Interface": [
+        "Improve responsive file browsing, directory and source empty states, settings navigation, pagination and theme readability."
+      ],
+      "Administration": [
+        "Extend diagnostics, notification delivery history and scoped automation controls."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.3",
     "date": "2026-12-22",
     "summary": "User access management, encrypted recovery and synchronization safeguards.",

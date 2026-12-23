@@ -1,3 +1,4 @@
+import {waitForOperation} from "../files/sourceRequest";
 import {notify} from "../notifications";
 import { Box, Button } from "@chakra-ui/react";
 import { apiRequest } from "../api";
@@ -17,7 +18,7 @@ export function ProfileAvatar({avatar,username}:{avatar:Avatar;username?:string}
 }
 export function AvatarControls({avatar,username,onSaved}:{avatar:Avatar;username?:string;onSaved:()=>void}) {
  async function save(action:string,image="") {
-  try{await apiRequest("settings/avatar","PUT",{action,image});notify("Profile image saved.");window.dispatchEvent(new Event("cink-profile-change"));onSaved()}catch(e){notify((e as Error).message,"error")}
+  try{await waitForOperation(()=>apiRequest("settings/avatar","PUT",{action,image}));notify("Profile image saved.");window.dispatchEvent(new Event("cink-profile-change"));onSaved()}catch(e){notify((e as Error).message,"error")}
  }
  async function upload(file:File) {
   try {

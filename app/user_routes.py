@@ -4,7 +4,7 @@ import sqlite3
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from . import auth
+from . import auth, onboarding
 from .auth_routes import COOKIE, owner_state
 
 Role = Literal["general", "network", "admin"]
@@ -110,8 +110,17 @@ def router(get_db):
             if uid in (1, actor): raise HTTPException(400, "Cannot delete this administrator.")
             revoke(c, uid)
             c.execute("DELETE FROM owner WHERE id=?", (uid,))
-            c.execute("DELETE FROM preferences WHERE key IN (?,?)", (f"profile:{uid}", f"avatar:{uid}"))
+            c.execute("DELETE FROM preferences WHERE key IN (?,?,?,?)", (f"profile:{uid}", f"avatar:{uid}", f"theme:{uid}", f"onboarding:{uid}"))
         return {"status": "deleted"}
+
+    @routes.post("/{uid}/onboarding/reset")
+    def reset_onboarding(uid: int, request: Request):
+        with get_db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            admin(c, request)
+            target(c, uid)
+            onboarding.reset(c, uid)
+        return {"status": "reset"}
 
     @routes.post("/{uid}/password")
     def password(uid: int, data: ResetPassword, request: Request):

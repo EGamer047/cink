@@ -1,0 +1,53 @@
+.workspace-search .search-groups {display:grid;gap:12px;max-height:55vh;overflow:auto}
+.search-group[data-kind="job"] {--group-color:var(--mint)}
+.search-group[data-kind="directory"] {--group-color:var(--gold)}
+.search-group[data-kind="source"] {--group-color:var(--purple)}
+.search-group[data-kind="run"] {--group-color:var(--blue)}
+.workspace-search .search-group {border:1px solid var(--edge);border-radius:8px;overflow:hidden;min-width:0}
+.workspace-search .search-group-heading {display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:0!important;text-align:left;background:color-mix(in srgb,var(--group-color) 8%,var(--card))}
+.workspace-search .search-group-heading b {color:var(--group-color);font-size:1rem}
+.workspace-search .search-group-heading .feature-symbol {color:var(--group-color)}
+.search-group-count {margin-left:auto;color:var(--group-color);font-weight:700}
+.search-group-chevron {color:var(--soft);font-size:1.15rem}
+.workspace-search .workspace-search-results {margin:0;padding:8px 12px;list-style:none;max-height:200px;overflow:auto;overscroll-behavior:contain;display:grid;gap:5px}
+.workspace-search .workspace-search-results[hidden] {display:none}
+.workspace-search .search-group[data-kind="directory"] .workspace-search-results {max-height:145px;overflow-y:auto;overflow-x:hidden;align-content:start}
+.workspace-search .workspace-search-results li {border:1px solid var(--edge);border-radius:5px;margin:0;padding:0}
+.workspace-search .workspace-search-results a {display:block;padding:8px 10px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;border:0;border-radius:4px}
+.workspace-search .workspace-search-results a:hover,.workspace-search .workspace-search-results a:focus-visible {background:var(--hover)}
+.workspace-search .workspace-search-results small {display:block;color:var(--soft)}
+.react-storage-volume {display:grid;gap:7px;border:1px solid var(--edge);border-radius:8px;padding:10px;margin-top:6px;min-width:0;background:var(--card)}
+.react-storage-volume header {display:flex;align-items:center;gap:10px;min-width:0}
+.react-storage-volume header b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.storage-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.storage-metrics > div {display:grid;gap:3px;padding:7px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--bg)}
+.storage-metrics small {color:var(--soft)}
+.storage-metrics strong {font-size:1rem}
+.react-storage-volume .storage-status {display:flex;align-items:center;gap:7px;margin:0;color:var(--mint)}
+.react-storage-volume .storage-status[data-state="warning"] {color:var(--red)}
+.react-storage-volume .storage-status[data-state="unknown"] {color:var(--gold)}
+.storage-status svg {width:18px;height:18px;flex:none}
+.destination-space-check {display:grid;gap:5px}
+.destination-space-check > h3 {margin:0}
+.destination-space-check .react-storage-volume {margin-top:0}
+@media(max-width:520px){.storage-metrics{grid-template-columns:1fr}.workspace-search .search-group-heading{padding:8px}}
+
+.workspace-search .workspace-search-results,
+.workspace-search .search-group[data-kind="directory"] .workspace-search-results {
+ display:grid;grid-auto-rows:max-content;align-content:start;min-height:0;
+ max-height:200px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+ padding:8px 12px;box-sizing:border-box;scrollbar-gutter:stable
+}
+.workspace-search .workspace-search-results[hidden] {display:none}
+.workspace-search .search-group-chevron {display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;line-height:1;flex:none}
+
+/* Scroll the result rows without shrinking them inside the group. */
+.workspace-search .search-groups {grid-auto-rows:max-content;align-content:start;min-height:0;padding:2px;overflow-y:auto}
+.workspace-search .search-group .workspace-search-results {
+ display:flex;flex-direction:column;gap:6px;max-height:200px;min-height:0;
+ padding:10px 12px;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:auto;
+ box-sizing:border-box;overscroll-behavior-y:contain
+}
+.workspace-search .search-group .workspace-search-results[hidden] {display:none}
+.workspace-search .workspace-search-results > li {flex:0 0 auto;min-width:0}
+.workspace-search .search-group-heading {box-sizing:border-box}

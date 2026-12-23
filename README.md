@@ -6,6 +6,10 @@
 
 Cink brings scheduled file transfers, remote sources, and mounted storage into one responsive interface. Manage one-way and two-way sync jobs, browse files, review activity, and administer accounts from your browser. Run it with Docker Compose on a Raspberry Pi or a Linux server.
 
+For development and deployment context, start with the [project handover](docs/Project-Handover.md). Superseded documents are preserved in the [documentation archive](docs/archive/README.md).
+
+The current local development batch is described in [Operations improvements](docs/Operations-Improvement-Work.md).
+
 ## Interface
 
 The React workspace is shown below using isolated fictional demonstration data.
@@ -244,9 +248,9 @@ Settings → Changelog shows the release history from `app/release_notes.json`. 
 
 The first authenticated session after a version change shows the current release summary. Viewing the changelog or dismissing the popup records the version as seen for the owner. App Details also links to the changelog.
 
-## Roadmap
+## Historical planning
 
-See [backend batches](Backend-Development-Roadmap.md) and [feature documentation](FolderSync-Inspired-App-Feature-Documentation.md).
+See [backend batches](docs/archive/legacy/Backend-Development-Roadmap.md) and [feature documentation](docs/archive/legacy/FolderSync-Inspired-App-Feature-Documentation.md).
 For deployment checks, see [local acceptance tests](docs/Local-Acceptance-Tests.md) and [visual QA](docs/UI-Visual-QA-1.0.7.01.md).
 
 ## Two-way sync behavior

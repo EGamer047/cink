@@ -1,0 +1,15 @@
+.tool-browser-header {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tool-breadcrumb {display:inline-flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.tool-breadcrumb svg {width:19px;height:19px;color:var(--blue);flex:none}
+.tool-browser-button {justify-self:start;width:auto}
+.tool-file-name {flex:1;min-width:0;overflow-wrap:anywhere}
+.tool-list .tool-item {display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--edge);border-radius:8px}
+.tool-list .tool-item button {width:auto;flex:none}
+.tool-list .tool-item small {overflow-wrap:anywhere}
+.operations-tools .recovery-list {list-style:none;padding:0;display:grid;gap:8px}
+.operations-tools .recovery-list > li {border:1px solid var(--edge);border-radius:8px;background:var(--card);padding:0}
+.operations-tools .recovery-list > li > button,.operations-tools .recovery-list .tool-item {display:flex;align-items:center;gap:10px;width:100%;border:0;padding:10px;text-align:left}
+.recovery-list .tool-file-name {display:grid;gap:3px;flex:1;min-width:0;overflow-wrap:anywhere}
+.recovery-list .tool-file-name small,.recovery-open {color:var(--soft)}
+.recovery-open {flex:none;font-size:13px}
+.operations-tools .recovery-list .tool-item button {width:auto;flex:none}

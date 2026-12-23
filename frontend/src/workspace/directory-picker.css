@@ -1,0 +1,42 @@
+.sync-guide {min-height:min(440px,65vh);align-content:start}
+.sync-guide .guide-footer {margin-top:auto;align-self:end}
+.template-picker {display:flex;align-items:flex-end;gap:8px}
+.template-picker label {flex:1}
+.template-picker select {margin-bottom:0!important}
+.template-picker > button {align-self:flex-end;margin:0;display:inline-grid;place-items:center;box-sizing:border-box;flex:0 0 42px}
+.directory-picker {position:relative;display:grid;gap:6px;min-width:0}
+.directory-picker-label {font-size:13px;font-weight:600}
+.directory-picker > button,.directory-options-list > button {width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;text-align:left;padding:10px;border:1px solid var(--edge);border-radius:7px;background:var(--card)}
+.directory-option-text {flex:1;min-width:0;display:block}
+.directory-option-text b,.directory-option-text small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.directory-option-text small {font-weight:400;color:var(--soft)}
+.directory-badge {font-size:11px;color:var(--blue);border:1px solid var(--edge);padding:3px 7px;border-radius:5px;flex:none}
+.directory-options {position:relative;z-index:3;border:1px solid var(--edge);padding:10px;border-radius:8px;background:var(--card);box-shadow:0 8px 20px #0003}
+.directory-options-list {display:grid;gap:5px;max-height:240px;overflow:auto}
+.directory-options-list > button[aria-pressed=true] {border-color:var(--mint)}
+@media(max-width:520px){.directory-badge{font-size:10px;padding:2px 4px}.directory-picker .feature-symbol{width:28px;height:28px}}
+.directory-picker .directory-icon {flex:none;width:32px;height:32px;display:grid;place-items:center}
+.directory-picker .directory-icon svg {width:20px;height:20px}
+.directory-placeholder {flex:1;min-width:0}
+@media(max-width:520px){
+ .directory-picker > button,.directory-options-list > button {display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:3px 8px}
+ .directory-picker .directory-badge {grid-column:2;justify-self:start}
+ .directory-picker > button > [aria-hidden=true]:last-child {grid-column:3;grid-row:1;align-self:center}
+ .directory-picker > button > .directory-placeholder {grid-column:1 / 3;grid-row:1}
+ .directory-option-text small {white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+}
+.directory-picker > button {background:var(--bg);border-color:var(--edge)}
+.directory-options {background:var(--hover);padding:8px;box-shadow:0 8px 24px #0004}
+.directory-options-list {gap:4px;max-height:220px}
+.directory-options-list > button {background:var(--card);padding:8px}
+.directory-badge {color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--card));border-color:color-mix(in srgb,var(--blue) 32%,var(--edge))}
+.directory-badge[data-protocol=local] {color:var(--mint);background:color-mix(in srgb,var(--mint) 10%,var(--card));border-color:color-mix(in srgb,var(--mint) 32%,var(--edge))}
+.directory-badge[data-protocol=sftp],.directory-badge[data-protocol=smb] {color:var(--purple);background:color-mix(in srgb,var(--purple) 10%,var(--card));border-color:color-mix(in srgb,var(--purple) 32%,var(--edge))}
+.template-picker [aria-label="Delete selected template"] {height:42px;min-width:42px;padding:8px;color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,var(--edge))}
+.template-picker [aria-label="Delete selected template"]:hover {background:color-mix(in srgb,var(--red) 12%,var(--card))}
+.directory-picker > button {align-items:center}
+.directory-picker > button > .directory-chevron {display:block;flex:none;align-self:center;margin:0;transform:none}
+@media(max-width:520px){
+ .directory-picker > button > .directory-chevron {grid-column:3;grid-row:1 / span 2;justify-self:center;align-self:center}
+ .directory-picker > button > .directory-placeholder {grid-row:1 / span 2}
+}

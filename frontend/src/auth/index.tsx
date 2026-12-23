@@ -5,7 +5,9 @@ import { store } from "../store";
 import {PasswordStrength} from "../PasswordStrengthMeter";
 import {canOpenPage} from "../access";
 import {SessionContext, type WorkspaceSession} from "../sessionContext";
+import {useUserTheme} from "../userTheme";
 import {MfaSetupGuide,RecoveryCodeList} from "./MfaSetup";
+import {prefetchProgress} from "../onboarding/progress";
 
 type Session = WorkspaceSession;
 function PasswordField({label,name,autoComplete,initial="",onChange,minLength}:{label:string;name:string;autoComplete:string;initial?:string;onChange?:(v:string)=>void;minLength?:number}) {
@@ -16,6 +18,10 @@ function PasswordField({label,name,autoComplete,initial="",onChange,minLength}:{
 }
 export function AuthGate({children}:{children:ReactNode}) {
  const [session,setSession]=useState<Session|null>(null);
+ useEffect(()=>{
+  prefetchProgress(session?.authenticated&&!session.must_change&&(!session.force_mfa||session.mfa_enabled)?session.username:undefined);
+ },[session]);
+ const themeReady=useUserTheme(session?.authenticated&&!session.must_change?session.username:undefined);
  const [restored,setRestored]=useState(()=>{try{return sessionStorage.getItem("cink-restore-signin")==="yes"}catch{return false}});
  useEffect(()=>{
   if(session?.authenticated&&!session.must_change&&restored){
@@ -88,6 +94,7 @@ export function AuthGate({children}:{children:ReactNode}) {
  if(!session)return <Box p="6">Loading Cink…</Box>;
  if(session.authenticated&&!session.must_change&&session.force_mfa&&!session.mfa_enabled)return <RequiredMfa password={loginPassword.current} onDone={next=>{loginPassword.current="";setSession(next)}} onLogout={()=>void logout()}/>;
  if(session.authenticated&&!session.must_change){
+  if(!themeReady)return <Box p="6">Loading workspace…</Box>;
   if(!session.role||!["admin","network","general"].includes(session.role)){
    return <Box p="6"><Text role="alert">Your account permissions could not be loaded.</Text><Button onClick={()=>void logout()}>Sign out</Button></Box>;
   }

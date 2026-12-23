@@ -38,8 +38,8 @@ export function ProfileSecurity({session,onSaved}:{session:Session;onSaved:()=>v
  <Box className="box account-security"><Stack gap="3"><h3>Account security</h3>
  <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={()=>{setNewName(session.username||"");setMode("password")}}><ActionIcon path="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>Change password</Button><Button variant="outline" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><ActionIcon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/>Sign out</Button></Flex>
  <hr/><Text fontWeight="bold">Authenticator MFA · {session.mfa_enabled?"Enabled":"Disabled"}</Text><Text>Use a time-based authenticator and one-time recovery codes.</Text>
- <Flex gap="2"><Button variant="outline" onClick={()=>setMode(session.mfa_enabled?"disable":"setup")}>{session.mfa_enabled?"Disable MFA":"Set up MFA"}</Button>
- {session.mfa_enabled&&<Button variant="outline" onClick={()=>setMode("devices")}>Forget trusted devices</Button>}</Flex></Stack></Box>
+ <Flex gap="2"><Button variant="outline" onClick={()=>setMode(session.mfa_enabled?"disable":"setup")}><ActionIcon path="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>{session.mfa_enabled?"Disable MFA":"Set up MFA"}</Button>
+ {session.mfa_enabled&&<Button variant="outline" onClick={()=>setMode("devices")}><ActionIcon path="M4 10a8 8 0 1 1 2 8M4 4v6h6"/>Forget trusted devices</Button>}</Flex></Stack></Box>
  {message&&!mode&&<Text role="status">{message}</Text>}
  {mode&&<dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!setup.recovery_codes)close()}} style={{margin:"auto",width:"min(740px, 95vw)",padding:24,borderRadius:12,background:"var(--cink-card)",color:"var(--cink-ink)"}}>
  <form onSubmit={e=>{e.preventDefault();void submit()}}><Stack gap="3">

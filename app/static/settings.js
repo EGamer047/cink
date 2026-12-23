@@ -7,7 +7,11 @@ const zones=()=>[...new Set(['UTC',settingsData?.timezone,...(Intl.supportedValu
 const settingTabs=['General','User Profile','Notifications','Logs','Theme','App Details','All Settings','Backups','Changelog']
 const panel=()=>document.querySelector('#settings-panel')
 function settingsPage(){
- if(authState?.role&&authState.role!=='admin'){if(!settingsData){if(!settingsLoading)loadSettings();return '<p>Loading profile…</p>'}settingsTab=1;return '<div class="settings-layout"><div id="settings-panel" class="settings-panel">'+settingsContent(1)+'</div></div>'}
+ if(authState?.role&&authState.role!=='admin'){
+  if(!settingsData&&!settingsLoading)loadSettings()
+  if(![1,4].includes(settingsTab))settingsTab=1
+  return '<div class="settings-layout"><div class="settings-nav"><div class="settings-tabs" role="tablist" aria-label="Settings sections">'+[1,4].map(i=>`<button role="tab" aria-selected="${i===settingsTab}" data-setting="${i}">${settingTabs[i]}</button>`).join('')+'</div><label class="settings-mobile-select">Settings section<select id="settings-section">'+[1,4].map(i=>`<option value="${i}" ${i===settingsTab?'selected':''}>${settingTabs[i]}</option>`).join('')+'</select></label></div><div id="settings-panel" class="settings-panel" role="tabpanel">'+(settingsData?settingsContent(settingsTab):'Loading settings…')+'</div></div>'
+ }
  if(!settingsData&&!settingsLoading)loadSettings()
  return `<div class="settings-layout"><div class="settings-nav">
  <label class="settings-search">Search settings<input id="settings-search" type="search" placeholder="Search settings…" value="${esc(settingsSearch)}" aria-label="Search visible settings"></label>
@@ -248,7 +252,8 @@ function settingsContent(tab=settingsTab){
  <hr><b>Authenticator MFA · ${authState?.mfa_enabled?'Enabled':'Disabled'}</b>
  <p>Use a time-based authenticator and one-time recovery codes.</p>
  <div class="row"><button ${authState?.mfa_enabled?'data-mfa-disable':'data-mfa-setup'}>${authState?.mfa_enabled?'Disable MFA':'Set up MFA'}</button>
- ${authState?.mfa_enabled?'<button data-revoke-devices>Forget trusted devices</button>':''}</div></div>`
+ ${authState?.mfa_enabled?'<button data-revoke-devices>Forget trusted devices</button>':''}</div></div>
+ `
  case 2:return `<h2>Notifications</h2><p>Connect services and choose which sync events to send.</p>
  <section class="notification-section"><h3>Integration configuration</h3>
  <p>Save each integration before sending a test message.</p>
@@ -269,6 +274,7 @@ function settingsContent(tab=settingsTab){
  <small>History is retained for 30 days, up to 2,000 application events and 2,000 completed runs. Lifetime usage totals are preserved.</small>
  <div class="log-list" id="log-entries">${logEntries()}</div>`
  case 4:return `<h2>Theme</h2><p>Choose an accent palette for each appearance.</p>
+ <div class="box"><h3>Appearance</h3>${['dark','light'].map(t=>`<button data-appearance="${t}" aria-pressed="${localStorage.theme===t}">${t==='dark'?'Dark':'Light'}</button>`).join(' ')}</div>
  ${['dark','light'].map(t=>`<div class="box"><h3>${t==='dark'?'Dark':'Light'} theme</h3><div class="palette-grid">${Object.entries(palettes).map(([c,color])=>`<button class="palette-card" style="--swatch:${color}" data-palette="${t}:${c}" aria-pressed="${(localStorage.getItem('palette-'+t)||'mint')===c}"><i></i>${c}</button>`).join('')}
  <button class="palette-card" style="--swatch:${localStorage.getItem('custom-'+t)||'#54dcba'}" data-palette="${t}:custom" aria-pressed="${localStorage.getItem('palette-'+t)==='custom'}"><i></i>Custom</button></div>
  <label class="custom-color">Custom accent <input type="color" data-custom-theme="${t}" value="${localStorage.getItem('custom-'+t)||(t==='dark'?'#54dcba':'#087961')}"></label></div>`).join('')}
@@ -318,7 +324,7 @@ function logEntries(){
  logPage=Math.min(logPage,pages)
  const visible=entries.slice((logPage-1)*logPageSize,logPage*logPageSize)
  return visible.map(l=>{
-  const date=new Date(l.time*1000).toLocaleDateString(undefined,{timeZone:zone,weekday:'short',day:'numeric',month:'long',year:'numeric'})
+  const date=formatAppDay(new Date(l.time*1000))
   const heading=date!==day?`<h3 class="log-day">${esc(date)}</h3>`:''
   day=date
   return `${heading}<div class="log-entry"><span class="log-badge ${['error','interrupted'].includes(l.level)?'error':l.level==='success'?'success':''}">${esc(labels[l.level]||({info:'Info',warning:'Warning',error:'Error'}[l.level])||l.level)}</span>
@@ -498,6 +504,14 @@ document.addEventListener('click',async e=>{
   }else localStorage.theme=localStorage.modernTheme||'dark'
   document.documentElement.dataset.theme=localStorage.theme
   theme()
+  void saveUserTheme()
+  if(panel())panel().innerHTML=settingsContent()
+  return
+ }
+ const appearance=e.target.closest('[data-appearance]')
+ if(appearance){
+  localStorage.theme=document.documentElement.dataset.theme=appearance.dataset.appearance
+  theme();void saveUserTheme()
   if(panel())panel().innerHTML=settingsContent()
   return
  }
@@ -536,8 +550,9 @@ document.addEventListener('click',async e=>{
  }
  if(b.dataset.palette){
   const [t,c]=b.dataset.palette.split(':')
+  if(c==='custom'&&!localStorage.getItem('custom-'+t))localStorage.setItem('custom-'+t,t==='dark'?'#54dcba':'#087961')
   if(c==='custom'&&localStorage.getItem('custom-'+t)?.toLowerCase()==='#454545')localStorage.setItem('windows95-unlocked','yes')
-  localStorage.setItem('palette-'+t,c);applyPalette();panel().innerHTML=settingsContent()
+  localStorage.setItem('palette-'+t,c);applyPalette();void saveUserTheme();panel().innerHTML=settingsContent()
  }
  if(b.dataset.testNotice){await api('settings/notifications/'+b.dataset.testNotice+'/test','POST');message('Test notification sent')}
  if(b.hasAttribute('data-log-refresh'))await loadLogs()
@@ -571,6 +586,7 @@ document.addEventListener('change',async e=>{
  if(e.target.dataset.customTheme&&e.target.value.toLowerCase()==='#454545'){
   localStorage.setItem('windows95-unlocked','yes')
  }
+ if(e.target.dataset.customTheme)void saveUserTheme()
  if(e.target.hasAttribute('data-critical-verification')){
   const enabled=e.target.checked
   e.target.checked=settingsData?.critical_verification!==false

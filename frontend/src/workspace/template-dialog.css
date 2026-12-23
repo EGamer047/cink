@@ -1,0 +1,31 @@
+.sync-editor-footer > button {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.template-dialog-form {
+  display: grid;
+  gap: 12px;
+}
+
+.template-dialog-form label {
+  display: grid;
+  gap: 5px;
+}
+
+.template-dialog-form p {
+  margin: 0;
+  color: var(--soft);
+}
+
+.template-dialog-form [role="alert"] {
+  color: var(--red);
+}
+
+.template-dialog-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+}

@@ -13,7 +13,7 @@ describe("role navigation",()=>{
  });
  it("never exposes administrative settings while the role is unknown or restricted",()=>{
   for(const role of [undefined,"general","network","unknown"]) {
-   expect(settingsTabsForRole(role)).toEqual(["Profile"]);
+   expect(settingsTabsForRole(role)).toEqual(role==="general"||role==="network"?["Profile","Theme"]:["Profile"]);
   }
   expect(settingsTabsForRole("admin")).toContain("Backups");
  });

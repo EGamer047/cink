@@ -1,4 +1,8 @@
 .directory-page { display: grid; gap: 16px; }
+.directory-empty { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 20px 8px 12px; color: var(--soft); }
+.directory-empty .directory-icon { color: var(--mint); background: color-mix(in srgb,var(--mint) 11%,transparent); }
+.directory-empty b { color: var(--ink); margin: 9px 0 3px; }
+.directory-empty small { color: var(--soft); }
 .directory-page article > header h2, .react-modal:has(.directory-form) > header h2 { font-weight: 700 !important; }
 .directory-row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--edge); padding: 14px 0; flex-wrap: wrap; }
 .directory-row > div { flex: 1; min-width: 130px; }

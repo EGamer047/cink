@@ -1,3 +1,4 @@
+import {RefreshButton} from "../RefreshButton";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Backup API returns heterogeneous settings. */
 import { useEffect, useState, useRef } from "react";
 import { Box, Button, Input, Stack, Text, NativeSelect } from "@chakra-ui/react";
@@ -5,6 +6,7 @@ import {stampRun} from "../workspace";
 import { apiRequest } from "../api";
 import {backupCredentialsValid, isLegacyBackup, promptForBackupAction, recoveryDownloadName} from "./backupFormat";
 import {BackupPasswordControls} from "./BackupPasswordControls";
+import {waitForOperation} from "../files/sourceRequest";
 
 type Data = Record<string, any>;
 export function RecoveryControls({critical=true,mfa=false,clock}:{critical?:boolean;onSaved?:()=>void;mfa?:boolean;clock?:{timezone?:string;clock_hours?:string;clock_date?:string}}) {
@@ -31,11 +33,22 @@ export function RecoveryControls({critical=true,mfa=false,clock}:{critical?:bool
   await apiRequest("settings/restore","POST",{...credentials(),key,archive_password:archivePassword,backup:btoa(binary)});try{sessionStorage.setItem("cink-restore-signin","yes")}catch{/* storage unavailable */}location.reload();
  }
  const [pending,setPending]=useState<{title:string;action:()=>Promise<void>;restore?:boolean}|null>(null);
+ const [working,setWorking]=useState(false);
  const [restoreConfirmed,setRestoreConfirmed]=useState(false);
  const needsVerification=critical || !!pending?.restore;
  const modal=useRef<HTMLDialogElement>(null);
- useEffect(()=>{if(pending)modal.current?.showModal()},[pending]);
- function close(){setRestoreConfirmed(false);setPending(null);setPassword("");setCode("");setKey("");setArchivePassword("");setFile(null)}
+ useEffect(()=>{if(pending&&!working&&!modal.current?.open)modal.current?.showModal()},[pending,working]);
+ function close(){if(working)return;setRestoreConfirmed(false);setPending(null);setPassword("");setCode("");setKey("");setArchivePassword("");setFile(null)}
+ async function perform(action:()=>Promise<void>){
+  setWorking(true);setMessage("");
+  try{await waitForOperation(action);setRestoreConfirmed(false);setPending(null);setPassword("");setCode("");setKey("");setArchivePassword("");setFile(null)}
+  catch(err){setMessage((err as Error).message)}finally{setWorking(false)}
+ }
+ function backupNow(){
+  const action=async()=>{await apiRequest("settings/backups/run","POST",credentials());await load();setMessage("Backup created.")};
+  ask("Create recovery archive",action);
+  if(!critical)void perform(action);
+ }
  function ask(title:string,action:()=>Promise<void>,isRestore=false) {
   setMessage("");setPending({title,action,restore:isRestore});
  }
@@ -72,15 +85,15 @@ export function RecoveryControls({critical=true,mfa=false,clock}:{critical?:bool
  <label>Archives to keep<Input type="number" required min={1} max={365} value={form.retention??7} onChange={e=>change("retention",Number(e.target.value))}/></label></Box>
  <small>Time zone · {data.timezone||"UTC"}</small><small>Older Cink-generated archives are removed after a successful backup.</small>
  <Button alignSelf="start" type="submit" disabled={data.encryption_configured!==true}>Save backup settings</Button></Stack></Box></form>
- <Box className="cink-backup-card"><Stack gap="3"><FlexFields><Text fontWeight="bold" as="h3">Recovery archives</Text><Button variant="outline" onClick={()=>void load()}>Refresh</Button><Button className="settings-backup-primary" disabled={data.encryption_configured!==true} onClick={()=>execute("Create recovery archive",async()=>{await apiRequest("settings/backups/run","POST",credentials());await load();setMessage("Backup created.")})}>Back up now</Button></FlexFields>
+ <Box className="cink-backup-card"><Stack gap="3"><FlexFields><Text fontWeight="bold" as="h3">Recovery archives</Text><RefreshButton onClick={()=>void load()}/><Button className="settings-backup-primary" disabled={data.encryption_configured!==true||working} onClick={backupNow}>Back up now</Button></FlexFields>
  {data.last&&<Text>Last attempt · {stamp(data.last.time)} · {data.last.status}</Text>}
  {(data.archives||[]).map((a:Data)=>{const legacy=String(a.name).endsWith(".zip");return <Box className="cink-backup-row" key={a.name}><FlexFields><Box flex="1" minWidth="0"><Text fontWeight="semibold">{a.name}</Text><small>{stamp(a.time)} · {formatArchiveSize(a.size)}</small>{legacy&&<Box className="cink-backup-notice" role="note"><Text fontWeight="bold">Legacy plaintext archive</Text><Text>The server copy contains an unencrypted credential key. {data.encryption_configured===false?"Set up a backup password to enable encrypted downloads.":"Downloads are encrypted."}</Text></Box>}</Box><Button variant="outline" disabled={data.encryption_configured!==true} onClick={()=>execute("Download recovery archive",()=>download("settings/backups/download?name="+encodeURIComponent(a.name),a.name))}>Download</Button></FlexFields></Box>})}
  {!data.archives?.length&&<Box borderWidth="1px" borderStyle="dashed" rounded="lg" p="4" textAlign="center"><Text fontWeight="bold">No recovery archives yet</Text><Text>Create an archive now or enable an automatic schedule above.</Text></Box>}
  </Stack></Box></>
- {pending&&<dialog className="settings-recovery-dialog" ref={modal} onCancel={close}>
+ {pending&&!working&&<dialog className="settings-recovery-dialog" ref={modal} onCancel={e=>{e.preventDefault();close()}}>
  <header className="settings-recovery-dialog-header"><Text fontSize="xl" fontWeight="bold">{restoreConfirmed?"Restore this backup?":pending.title}</Text>
  <Button variant="outline" size="sm" aria-label="Close dialog" onClick={close}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></Button></header>
- <form onSubmit={async e=>{e.preventDefault();if(pending.restore&&!restoreConfirmed){const f=current.current.file;if(!f||(legacyBackup?!key:!archivePassword)){setMessage("Choose a backup and enter its original password or legacy credential key.");return}if(f.size>64*1024*1024){setMessage("Backup exceeds 64 MiB.");return}setMessage("");setRestoreConfirmed(true);return}try{await pending.action();close()}catch(err){setMessage((err as Error).message)}}}><Stack gap="3" className="settings-recovery-dialog-body">
+ <form onSubmit={async e=>{e.preventDefault();if(working)return;if(pending.restore&&!restoreConfirmed){const f=current.current.file;if(!f||(legacyBackup?!key:!archivePassword)){setMessage("Choose a backup and enter its original password or legacy credential key.");return}if(f.size>64*1024*1024){setMessage("Backup exceeds 64 MiB.");return}setMessage("");setRestoreConfirmed(true);return}await perform(pending.action)}}><Stack gap="3" className="settings-recovery-dialog-body">
  {restoreConfirmed?<Text>Your current account will be replaced and you will be signed out. Make sure you know the backup account username, password and MFA method.</Text>:pending.restore&&<><Text>Only use this on a fresh installation.</Text>
  <Box className="settings-restore-warning" role="note"><Text fontWeight="bold">Keep the backup account credentials ready</Text><Text>The username, password and MFA settings from the backup will replace your current account. You will be signed out and must use the backup account to sign in again.</Text></Box>
  <label>Backup archive<input type="file" accept=".cink,.sqlite3,.sqlite,.db" required onChange={e=>{setFile(e.target.files?.[0]||null);setKey("");setArchivePassword("")}}/></label>

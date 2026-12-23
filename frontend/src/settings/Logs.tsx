@@ -1,5 +1,8 @@
+import {RefreshButton} from "../RefreshButton";
+import {Pagination} from "../Pagination";
+import {displayDate} from "../dateFormat";
 import {useEffect,useState} from "react";
-import {Box,Button,Flex,Input,Stack,Text} from "@chakra-ui/react";
+import {Box,Flex,Input,Stack,Text} from "@chakra-ui/react";
 import {apiRequest} from "../api";
 import {RunDetails,stampRun} from "../workspace";
 type Entry={ts?:number;start?:number;level?:string;message?:string;status?:string;job_id?:string;id?:string;[key:string]:unknown};
@@ -16,21 +19,19 @@ export function Logs() {
  const filtered=items.filter(e=>(kind==="all"||kind===e.type||kind==="errors"&&["error","interrupted"].includes(e.level))&&(e.text+" "+e.level).toLowerCase().includes(filter.toLowerCase())).sort((a,b)=>b.time-a.time);
  const pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(page,pages-1);
  let day="";
- return <Stack gap="3" className="settings-log-list"><Flex justify="space-between" align="center"><Text>Recent application events and completed sync logs.</Text><Button variant="outline" onClick={()=>void load()}>Refresh</Button></Flex>
+ return <Stack gap="3" className="settings-log-list"><Flex justify="space-between" align="center"><Text>Recent application events and completed sync logs.</Text><RefreshButton onClick={()=>void load()}/></Flex>
  <Box className="settings-log-filters"><Box><label>Search<Input placeholder="Search events or runs" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0)}}/></label></Box>
  <Box><label>Type<select value={kind} onChange={e=>{setKind(e.target.value);setPage(0)}}>{[["all","All activity"],["events","Application"],["runs","Sync runs"],["errors","Errors"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></Box></Box>
  <Text color="fg.muted" fontSize="sm">History is retained for 30 days, up to 2,000 application events and 2,000 completed runs. Lifetime usage totals are preserved.</Text>
  {error&&<Text role="alert">{error}</Text>}
  {filtered.slice(current*size,(current+1)*size).map((e,i)=>{
- const d=new Date(e.time*1000),date=d.toLocaleDateString(undefined,{timeZone:clock.timezone,weekday:"short",day:"numeric",month:"long",year:"numeric"}),heading=date!==day;day=date;
+ const d=new Date(e.time*1000),date=displayDate(d),heading=date!==day;day=date;
  return <Box key={i}>{heading&&<Text fontWeight="bold" mt="3" mb="2">{date}</Text>}
  <Flex align="center" gap="3" borderBottomWidth="1px" py="3"><span className={"settings-log-badge "+(["error","interrupted"].includes(e.level)?"error":e.level==="success"?"success":"")}>{({success:"Succeeded",error:"Failed",analyzed:"Analyzed",cancelled:"Cancelled",interrupted:"Interrupted",info:"Info",warning:"Warning"} as Record<string,string>)[e.level]||e.level}</span>
  <Box flex="1"><Text fontWeight="semibold">{e.text}</Text><Text color="fg.muted" fontSize="sm">{stampRun(e.time,clock.timezone,clock.clock_hours,clock.clock_date)} · {e.type==="runs"?"Sync run":"Application"}</Text></Box>
  {e.id&&<Box marginLeft="auto" className="settings-log-details"><RunDetails id={e.id} label="Details"/></Box>}</Flex></Box>
  })}
- {!filtered.length?<Text>No matching log entries.</Text>:<Flex justify="space-between" align="center" wrap="wrap" gap="2" borderTopWidth="1px" pt="3">
- <label>Records per page <select value={size} onChange={e=>{setSize(Number(e.target.value));setPage(0)}}>{[20,50,100].map(n=><option key={n}>{n}</option>)}</select></label>
- <Text>Page {current+1} of {pages} · {filtered.length} records</Text><Flex gap="2"><Button disabled={!current} onClick={()=>setPage(current-1)}>Previous</Button><Button disabled={current===pages-1} onClick={()=>setPage(current+1)}>Next</Button></Flex></Flex>}
+ {!filtered.length?<Text>No matching log entries.</Text>:<Pagination size={size} page={current} total={filtered.length} onSize={n=>{setSize(n);setPage(0)}} onPage={setPage}/>}
 
  </Stack>;
 }

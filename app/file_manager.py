@@ -209,6 +209,8 @@ class Local:
             raise HTTPException(400, "Choose a folder.")
         result = []
         for p in folder.iterdir():
+            if p.name.casefold() in {".cink-partials", ".cink-trash"}:
+                continue
             s = p.lstat()
             unsupported = linked(p) or not (stat.S_ISDIR(s.st_mode) or stat.S_ISREG(s.st_mode))
             result.append({"name": p.name, "is_directory": not unsupported and p.is_dir(),

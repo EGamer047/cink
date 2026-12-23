@@ -1,0 +1,93 @@
+/* Step numbers retain contrast in every state, including locked steps. */
+.sync-guide .guide-steps button > span {
+  background: color-mix(in srgb, var(--mint) 24%, var(--card));
+  border: 2px solid var(--mint);
+  color: var(--mint);
+  font-weight: 700;
+  width: 26px;
+  height: 26px;
+}
+.sync-guide .guide-steps button[aria-current="step"] > span {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--bg);
+}
+.sync-guide .guide-steps button:not([aria-current="step"]) > span {
+  background: var(--card);
+  border-color: var(--soft);
+  color: var(--soft);
+}
+.sync-guide .guide-steps button[data-completed] > span {
+  background: color-mix(in srgb, var(--mint) 12%, var(--card));
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.sync-guide .guide-steps button:disabled { opacity: 1; }
+.sync-guide .guide-steps button .guide-step-arrow {
+  color: var(--mint);
+  stroke-width: 2.5;
+  width: 20px;
+  height: 20px;
+  right: -23px;
+}
+.sync-guide .guide-steps { gap: 28px; }
+/* Primary actions retain their accent and use square corners. */
+html[data-cink-theme] .sync-guide .guide-footer button.primary {
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--cink-accent) 65%, var(--edge));
+  background-image: linear-gradient(155deg, #ffffff28, #0000000c);
+}
+@media (max-width: 520px) {
+  .sync-guide .guide-steps { gap: 18px; }
+  .sync-guide .guide-steps button .guide-step-arrow { width: 14px; height: 14px; right: -16px; }
+}
+
+/* Expandable job controls use the same surfaces and icon sizes as detail cards. */
+dialog.job-detail-dialog details.operations-tools {
+  margin: 8px 0;
+  border-radius: 6px;
+  background: var(--card);
+  padding: 12px;
+}
+dialog.job-detail-dialog details.operations-tools > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  list-style: none;
+}
+dialog.job-detail-dialog details.operations-tools > summary::-webkit-details-marker { display: none; }
+dialog.job-detail-dialog details.operations-tools > summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 18px;
+  line-height: 1;
+}
+dialog.job-detail-dialog details.operations-tools[open] > summary::after { transform: rotate(90deg); }
+dialog.job-detail-dialog details.operations-tools > summary svg {
+  width: 19px;
+  height: 19px;
+  color: var(--blue);
+  flex: none;
+}
+dialog.job-detail-dialog details.operations-tools > button { width: auto; }
+
+dialog.dashboard-dialog .monitor-health > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+dialog.dashboard-dialog .monitor-health small { color: var(--soft); }
+
+dialog.dashboard-dialog.job-detail-dialog .detail-actions button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.operations-tools .workspace-search-results li a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.workspace-search-results li a > span:last-child { min-width: 0; }

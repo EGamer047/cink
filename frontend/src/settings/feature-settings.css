@@ -1,0 +1,119 @@
+.react-settings-layout .automation-token-form button[type="submit"] {
+  width: fit-content !important;
+  min-width: 0;
+  justify-self: start;
+  align-self: start;
+}
+.react-settings-layout .diagnostic-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+}
+.react-settings-layout .diagnostic-grid .feature-status {
+  min-height: 86px;
+  align-items: flex-start;
+}
+.diagnostic-grid .feature-status > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.diagnostic-mounts {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 12px;
+}
+@media (max-width: 1000px) {
+  .react-settings-layout .diagnostic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .react-settings-layout .diagnostic-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* App details follows the Settings panels' compact headings and spacing. */
+.app-details-cards { container-type: inline-size; gap: 22px !important; }
+.app-details-cards .app-details-card {
+  border-radius: 6px;
+  border-color: var(--edge);
+  background: var(--card);
+}
+.app-details-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.app-details-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--card));
+}
+.app-details-icon svg { width: 19px; height: 19px; }
+.app-details-cards .app-resource-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.app-resource-grid .settings-resource-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+@container (max-width: 660px) {
+  .app-details-cards .app-resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 320px) {
+  .app-details-cards .app-resource-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.token-scope-help {color:var(--soft);font-size:13px;margin:4px 0;grid-column:1 / -1}
+.delivery-symbol.success {color:var(--mint);background:color-mix(in srgb,var(--mint) 13%,var(--card))}
+.delivery-symbol.error {color:var(--red);background:color-mix(in srgb,var(--red) 13%,var(--card))}
+@media(max-width:520px) {
+ .delivery-row {display:grid!important;grid-template-columns:32px minmax(0,1fr);gap:8px!important;align-items:start!important}
+ .delivery-row .settings-log-badge {grid-column:2;justify-self:start}
+ .delivery-description {overflow-wrap:anywhere}
+ .cink-backup-row {overflow-wrap:anywhere}
+}
+
+.app-details-cards {gap:10px !important}
+.app-details-cards .app-details-card {padding:12px 14px !important}
+.app-details-cards .app-details-card > .chakra-stack {gap:8px !important}
+.app-details-cards .app-resource-grid {margin:4px 0}
+.settings-sticky-nav {position:sticky;top:0;z-index:4;background:var(--bg);display:grid;gap:8px;padding:6px 0;border-bottom:1px solid var(--edge)}
+.settings-sticky-nav .react-settings-tabs {border:0}
+.avatar-settings {align-items:stretch}
+.avatar-settings .avatar-preview {align-self:stretch;display:flex;align-items:stretch}
+.avatar-settings .profile-avatar {width:100%;height:100%;min-height:72px;object-fit:cover}
+.platform-controls button {display:inline-flex;align-items:center;gap:7px}
+.shared-pagination {margin-top:12px}
+@media(max-width:600px){.settings-sticky-nav{gap:4px}.shared-pagination{justify-content:flex-start!important}}
+
+.settings-panel .avatar-settings .avatar-preview {width:auto;height:auto;aspect-ratio:1;max-height:128px;align-self:stretch;display:grid;place-items:center}
+.settings-panel .avatar-settings .profile-avatar {width:100%;height:100%;min-height:0;aspect-ratio:1;object-fit:cover}
+
+/* Keep the settings navigation directly below the measured workspace header. */
+.cink-react main > .workspace-header {z-index:8}
+.settings-sticky-nav {
+ top:var(--workspace-header-height,0px);z-index:7;
+ margin-inline:calc(-1 * var(--workspace-gutter,0px));
+ padding:6px var(--workspace-gutter,0px);
+}
+.settings-panel .avatar-settings {align-items:stretch;flex-wrap:nowrap}
+.settings-panel .avatar-settings .avatar-preview {
+ position:relative;align-self:stretch;flex:none;width:auto;height:auto;
+ aspect-ratio:1;max-width:112px;max-height:none;overflow:hidden
+}
+.settings-panel .avatar-settings .profile-avatar {
+ position:absolute;inset:0;width:100%;height:100%;min-height:0;object-fit:cover
+}
+.delivery-history-heading {margin-bottom:10px}
+.delivery-history .settings-log-list {gap:8px!important}
+@media(max-width:520px){
+ .settings-panel .avatar-settings {flex-wrap:wrap;align-items:center}
+ .settings-panel .avatar-settings .avatar-preview {width:72px;height:72px;align-self:auto}
+}

@@ -241,11 +241,17 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
             entry = ea or eb
             if entry.directory:
                 if not ea or not eb:
+                    if hasattr(progress, "decision"):
+                        progress.decision(path, "folder", "Folder is missing on one side.")
                     folders.append((path, 0 if not ea else 1))
                     counts["planned_folders"] += 1
                 continue
             if not any(file_rules.matches_rules(job["file_rules"], path, e.size, e.mtime, now)
                        for e in (ea, eb) if e):
+                if hasattr(progress, "decision"):
+                    reasons = dict.fromkeys(file_rules.exclusion_reason(job["file_rules"], path, e.size, e.mtime, now)
+                                            for e in (ea, eb) if e)
+                    progress.decision(path, "skip", " ".join(reason for reason in reasons if reason) or "Excluded by file rules.")
                 counts["skipped"] += 1
                 continue
             progress.discover(path, False, entry.size)
@@ -259,6 +265,8 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
                     hashes.append(None)
             ha, hb = hashes
             if ha == hb:
+                if hasattr(progress, "decision"):
+                    progress.decision(path, "skip", "Both versions match.")
                 equal.append((path, (ha, ea, eb)))
                 counts["skipped"] += 1
                 progress.finish_file(path, "Skipped")
@@ -270,6 +278,10 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
                 direction = 1
             if conflict:
                 counts["conflicts"] += 1
+            if hasattr(progress, "decision"):
+                progress.decision(path, "conflict" if conflict else "copy",
+                                  "Both sides changed. Source wins; the destination version is preserved on the destination side." if conflict else
+                                  "Copy source to destination." if direction == 0 else "Copy destination to source.")
             actions.append((path, direction, (ea, eb), hashes, conflict))
             progress.plan_file((ea, eb)[direction].size or 0)
         if retry_path and not any(p == retry_path for p, *_ in actions + equal):

@@ -40,3 +40,76 @@ html[data-cink-theme] #file-manager .fm-name .link:hover {
 
 #file-manager > header h2 { font-size:17px; font-weight:700; letter-spacing:-.3px; }
 html[data-cink-theme] #file-manager .fm-crumbs button { color:var(--cink-accent); }
+
+/* File browser surfaces and compact property sheet */
+#file-manager {gap:12px}
+#file-manager > header {padding-bottom:2px}
+#file-manager .fm-toolbar {padding:10px 0;gap:10px}
+#file-manager .fm-navigation {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-block:1px solid var(--edge)}
+#file-manager .fm-crumbs {flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+#file-manager .fm-selection {display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--hover)}
+.fm-selection-count {display:inline-flex;align-items:center;gap:4px;color:var(--mint);padding:0 4px}
+#file-manager .fm-row {min-width:0}
+#file-manager .fm-name {min-width:0}
+#file-manager .fm-name .link {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
+#file-manager .fm-grid .fm-row {align-content:start;gap:8px;min-width:0;border-radius:7px;background:var(--card)}
+#file-manager .fm-grid .fm-name .link {white-space:normal;overflow-wrap:anywhere;text-align:left}
+.fm-property-panel {display:grid;gap:12px}
+.fm-property-heading {display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--edge);border-radius:7px;background:var(--hover)}
+.fm-property-heading > div {min-width:0;overflow-wrap:anywhere}
+.fm-property-heading small {display:block;color:var(--soft);margin-top:3px}
+.fm-properties {display:grid;grid-template-columns:minmax(90px, .32fr) minmax(0,1fr);gap:0;margin:0;border:1px solid var(--edge);border-radius:7px;overflow:hidden}
+.fm-properties :is(dt,dd) {margin:0;padding:9px 12px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+.fm-properties dt {color:var(--soft);font-size:13px;background:var(--hover)}
+@media(max-width:600px){
+ #file-manager .fm-navigation {gap:5px}
+ #file-manager .fm-selection {gap:4px;padding:6px;flex-wrap:nowrap}
+ #file-manager .fm-selection button {padding:5px;gap:3px}
+ #file-manager .fm-selection button svg {width:17px;height:17px}
+ #file-manager .fm-table:not(.fm-grid) .fm-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:10px 6px}
+ #file-manager .fm-table:not(.fm-grid) .fm-row .fm-name {grid-column:1;grid-row:1}
+ #file-manager .fm-table:not(.fm-grid) .fm-row .fm-actions {grid-column:2;grid-row:1 / 3}
+ #file-manager .fm-table:not(.fm-grid) .fm-row > small {grid-column:1}
+ #file-manager .fm-table:not(.fm-grid) .fm-name .link {white-space:normal;overflow-wrap:anywhere}
+ .fm-properties {grid-template-columns:minmax(75px,.4fr) minmax(0,1fr)}
+}
+
+@media(max-width:520px){
+ #file-manager .fm-selection .fm-action-label {display:none}
+ #file-manager .fm-selection button {min-width:32px;justify-content:center}
+}
+
+/* Cards share the same structure at every grid width. */
+#file-manager .fm-table.fm-grid {
+ display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr));
+ gap:10px;align-items:stretch
+}
+#file-manager .fm-grid .fm-table-head {grid-column:1/-1;padding:4px 2px;background:transparent!important}
+#file-manager .fm-grid .fm-row {
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto 1fr auto;
+ align-items:start;align-content:stretch;gap:6px 8px;padding:12px;
+ border:1px solid var(--edge);border-radius:8px;min-height:142px;background:var(--card)
+}
+#file-manager .fm-grid .fm-name {
+ display:grid;grid-template-columns:18px 34px minmax(0,1fr);align-items:start;
+ grid-column:1/-1;gap:8px;min-width:0
+}
+#file-manager .fm-grid .fm-select {align-self:center;margin:0}
+#file-manager .fm-grid .fm-name .link {
+ padding:4px 0;line-height:1.4;overflow-wrap:anywhere;white-space:normal;min-width:0
+}
+#file-manager .fm-grid .fm-size {grid-column:1/-1;grid-row:2}
+#file-manager .fm-grid .fm-modified {grid-column:1/-1;grid-row:3;align-self:start}
+#file-manager .fm-grid .fm-actions {grid-column:2;grid-row:4;display:flex;justify-content:flex-end;margin:0}
+#file-manager .fm-grid .fm-row:has(input:checked) {border-color:var(--blue)}
+#file-manager .fm-selection {width:max-content;max-width:calc(100vw - 20px);white-space:nowrap;flex-wrap:nowrap}
+.react-modal:has(.fm-property-panel) > button {margin-top:12px}
+@media(max-width:800px){
+ #file-manager .fm-selection .fm-action-label {display:none}
+ #file-manager .fm-selection button {min-width:36px;min-height:36px;padding:6px;justify-content:center}
+}
+@media(max-width:520px){
+ #file-manager .fm-grid .fm-row {padding:10px;min-height:128px}
+ #file-manager .fm-grid .fm-name {grid-template-columns:16px 28px minmax(0,1fr);gap:5px}
+ #file-manager .fm-grid .fm-type {width:28px;height:28px}
+}

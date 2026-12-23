@@ -25,6 +25,7 @@ const empty=(k,t,d='')=>`<div class="empty">${tile(k)}<b>${t}</b>${d}</div>`
 const btn=(label,action,cls='',symbol='')=>`<button type="button" class="${cls}" data-do="${esc(action)}">${symbol?icon(symbol):''}${esc(label)}</button>`
 let traffic=[],sampleTime=0
 let signedIn=false
+let legacyThemeUser=null
 let liveProgress={},progressDialog=null
 let dashboardShowManual=false
 let clockHours='24',clockDate='short'
@@ -63,7 +64,7 @@ function readRoute(){
  return {page:pageIndex<0?0:pageIndex,section:routeSections.indexOf(section)}
 }
 function setRoute(index,section=null){
- if(index===4&&authState?.role&&authState.role!=='admin')section=1
+ if(index===4&&authState?.role&&authState.role!=='admin'&&![1,4].includes(section))section=1
  page=index
  if(index===4&&section!==null)settingsTab=section
  const hash='#'+routePages[index]+(index===4?'/'+routeSections[settingsTab]:'')
@@ -154,8 +155,8 @@ function showNotices(){
    const label=document.createElement('b');label.textContent={success:'Success',error:'Failed',warning:'Warning',info:'Information'}[kind]
    const time=document.createElement('time');time.dateTime=new Date(n.time).toISOString()
    const minutes=Math.max(0,Math.floor((Date.now()-n.time)/60000))
-   time.textContent=minutes<1?'Now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':new Date(n.time).toLocaleDateString()
-   time.title=new Date(n.time).toLocaleString()
+   time.textContent=minutes<1?'Now':minutes<60?minutes+'m ago':minutes<1440?Math.floor(minutes/60)+'h ago':formatAppDay(new Date(n.time))
+   time.title=formatAppDate(new Date(n.time))
    head.append(label,time)
    const title=document.createElement('p');title.textContent=n.text
    content.append(head,title)
@@ -289,6 +290,7 @@ async function api(route,method='GET',body){
 }
 async function refresh(){
  if(!signedIn)return
+ if(legacyThemeUser!==authState?.username)await loadUserTheme()
  const seq=++revision
  try{
   const data=await Promise.all(['jobs','connections','mounts','runs','status','directories','settings'].map(r=>api(r)))
@@ -327,9 +329,45 @@ function theme(){
  $('#theme').ariaLabel='Switch to '+label
  $('#theme').title='Switch to '+label
 }
+async function loadUserTheme(){
+ const username=authState?.username
+ if(!username)return
+ try{
+  const value=await api('settings/theme')
+  if(!signedIn||authState?.username!==username)return
+  localStorage.setItem('theme',value.theme)
+  for(const mode of ['dark','light']){
+   localStorage.setItem('palette-'+mode,value[mode+'_palette'])
+   const custom=value[mode+'_custom']
+   if(custom)localStorage.setItem('custom-'+mode,custom);else localStorage.removeItem('custom-'+mode)
+  }
+  if(value.windows95_unlocked)localStorage.setItem('windows95-unlocked','yes');else localStorage.removeItem('windows95-unlocked')
+  localStorage.removeItem('modernTheme')
+  document.documentElement.dataset.theme=value.theme
+  applyPalette();theme();legacyThemeUser=username
+ }catch{/* Retry on the next refresh. */}
+}
+let pendingUserTheme, savingUserTheme=false
+async function saveUserTheme(){
+ if(!signedIn||legacyThemeUser!==authState?.username)return
+ pendingUserTheme={username:legacyThemeUser,value:{theme:localStorage.getItem('theme')||'dark',
+  dark_palette:localStorage.getItem('palette-dark')||'mint',light_palette:localStorage.getItem('palette-light')||'mint',
+  dark_custom:localStorage.getItem('custom-dark'),light_custom:localStorage.getItem('custom-light'),
+  windows95_unlocked:localStorage.getItem('windows95-unlocked')==='yes'}}
+ if(savingUserTheme)return
+ savingUserTheme=true
+ try{
+  while(pendingUserTheme){
+   const next=pendingUserTheme;pendingUserTheme=null
+   if(signedIn&&next.username===authState?.username)await api('settings/theme','PUT',next.value)
+  }
+ }catch(e){message(e.message,'error')}
+ finally{savingUserTheme=false}
+}
 $('#theme').onclick=()=>{
  localStorage.theme=document.documentElement.dataset.theme=localStorage.theme==='light'?'dark':'light'
  theme()
+ void saveUserTheme()
 }
 theme()
 function drawer(open){
@@ -377,6 +415,11 @@ function formatAppDate(date){
   return day+' '+time
  }
  return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:clockDate==='long'?'long':'short',day:'numeric',month:clockDate==='long'?'long':'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle}).format(date)
+}
+function formatAppDay(date){
+ const full=formatAppDate(date)
+ const time=new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:clockHours==='12'?'h12':'h23'}).format(date)
+ return full.replace(time,'').replace(/[,\s]+$/,'')
 }
 function updateClock(){
  const el=$('#app-clock')

@@ -1,3 +1,4 @@
+import {waitForOperation} from "../files/sourceRequest";
 import {useEffect, useRef, useState} from "react";
 import {Box, Button, Input, Stack, Text} from "@chakra-ui/react";
 import {apiRequest} from "../api";
@@ -22,7 +23,7 @@ export function BackupPasswordControls({configured,mfa,critical,onSaved}:{config
   if(password.length<12||password.length>1024){setError("Use a backup password of 12–1024 characters.");return}
   setBusy(true);setError("");
   try {
-   await apiRequest("settings/backup-password","PUT",{...(critical?{password:owner,code}:{}),new_password:password,...(mode==="change"?{old_password:old}:{})});
+   await waitForOperation(()=>apiRequest("settings/backup-password","PUT",{...(critical?{password:owner,code}:{}),new_password:password,...(mode==="change"?{old_password:old}:{})}));
    await onSaved();setBusy(false);setMode(null);setOwner("");setCode("");setOld("");setPassword("");setConfirm("");
   }catch(e){setError((e as Error).message);setBusy(false)}
  }

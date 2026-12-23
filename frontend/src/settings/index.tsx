@@ -21,7 +21,8 @@ export function SettingsPage({section}:{section?:string} = {}) {
  const currentSession=useWorkspaceSession();
  const restricted=currentSession?.role!=="admin";
  const initialTab=()=>({general:"General",profile:"Profile",security:"Profile",notifications:"Notifications",logs:"Logs",theme:"Theme",backups:"Backups","app-details":"App details",changelog:"Changelog",all:"All settings"} as Record<string,string>)[location.hash.slice(1)]||"All settings";
- const [tab,setTab]=useState(()=>restricted?"Profile":section||initialTab()),[search,setSearch]=useState(""),[data,setData]=useState<Data>({}),[session,setSession]=useState<Data>(currentSession||{}),[error,setError]=useState("");
+ const restrictedTab=()=>initialTab()==="Theme"?"Theme":"Profile";
+ const [tab,setTab]=useState(()=>restricted?restrictedTab():section||initialTab()),[search,setSearch]=useState(""),[data,setData]=useState<Data>({}),[session,setSession]=useState<Data>(currentSession||{}),[error,setError]=useState("");
  const [releaseNotice,setReleaseNotice]=useState<{version:string;unread:boolean}|null>(null);
  useEffect(()=>{if(!section&&!restricted)void apiRequest<{version:string;unread:boolean}>("changelog").then(setReleaseNotice).catch(()=>{})},[section,restricted]);
  useEffect(()=>{if(!section&&tab==="Changelog"&&releaseNotice?.unread){void apiRequest("changelog/seen","POST",{version:releaseNotice.version}).then(()=>setReleaseNotice(n=>n?{...n,unread:false}:n)).catch(e=>setError(e.message))}},[tab,releaseNotice,section]);
@@ -51,28 +52,29 @@ export function SettingsPage({section}:{section?:string} = {}) {
 
  const tabs=settingsTabsForRole(currentSession?.role);
  function selectTab(tab:string) {
-  if(restricted&&tab!=="Profile")return;
+  if(restricted&&!["Profile","Theme"].includes(tab))return;
   setTab(tab);
   const slug=tab.toLowerCase().replaceAll(" ","-");
   if(location.hash!=="#"+slug)history.pushState(null,"","#"+slug);
  }
  useEffect(()=>{
-  const restore=()=>{if(!section)setTab(restricted?"Profile":initialTab())};
+  const restore=()=>{if(!section)setTab(restricted?restrictedTab():initialTab())};
   window.addEventListener("popstate",restore);window.addEventListener("hashchange",restore);
   return()=>{window.removeEventListener("popstate",restore);window.removeEventListener("hashchange",restore)};
  },[restricted,section]);
  const reload=()=>Promise.all([apiRequest<Data>("settings"),apiRequest<Data>("auth/session")]).then(([d,s])=>{setData(d);setSession(s);}).catch(e=>setError(e.message));
  useEffect(()=>{void reload()},[]);
  if(data.critical_verification===undefined&& !restricted) return <Box role={error?"alert":"status"}>{error||"Loading settings…"}</Box>;
- return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&!restricted&&<Box className="settings-search-field"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
- {!section&&<Box className="react-settings-mobile"><label>Settings section <select aria-label="Settings section" value={tab} onChange={e=>selectTab(e.target.value)}>{tabs.map(t=><option key={t} value={t}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t==="Changelog"&&releaseNotice?.unread?"Changelog (New)":t}</option>)}</select></label></Box>}
- {!section&&<Flex className="react-settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>}
+ return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&<div data-tour="settings-nav" className="settings-sticky-nav">{!restricted&&<Box className="settings-search-field" data-tour="settings-search"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
+ <Box className="react-settings-mobile" data-tour="settings-mobile-tabs"><label>Settings section <select data-tour={!restricted?"settings-all-mobile":undefined} aria-label="Settings section" value={tab} onChange={e=>selectTab(e.target.value)}>{tabs.map(t=><option key={t} value={t}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t==="Changelog"&&releaseNotice?.unread?"Changelog (New)":t}</option>)}</select></label></Box>
+ <Flex className="react-settings-tabs" data-tour="settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} data-tour={t==="All settings"?"settings-all":undefined} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>
+ </div>}
  {error&&<Text role="alert" color="fg.error">{error}</Text>}
- {tab==="All settings" ? <article ref={panelRef} id="settings-panel" className="settings-panel all-settings"><h2>All Settings</h2><p>Browse settings by section.</p><Stack className="settings-groups" gap="3">
+ {tab==="All settings" ? <article data-tour="settings-panel" ref={panelRef} id="settings-panel" className="settings-panel all-settings"><h2>All Settings</h2><p>Browse settings by section.</p><Stack className="settings-groups" gap="3">
  {["General","Profile","Notifications","Logs","Theme","App details","Backups"].map(t=><details key={t} className="settings-group" open>
  <summary style={{cursor:"pointer",padding:"12px",fontWeight:600}}>{t==="Profile"?"User Profile":t}</summary>
  <LazySection section={t}/>
- </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
+ </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box data-tour="settings-panel" id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
  {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled} onSaved={()=>void reload()}/>}
  {tab==="Profile"&&<div className="profile-intro"><Text color="fg.muted">Manage your Cink account and sign-in security.</Text>
   <span className="profile-role">Role · {({admin:"Admin user",network:"Network user",general:"General user"} as Record<string,string>)[currentSession?.role||""]||"Unknown"}</span></div>}

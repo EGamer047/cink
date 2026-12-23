@@ -28,6 +28,97 @@ html[data-cink-theme] button[data-variant="solid"] { background: var(--cink-acce
 
 /* Shared legacy layout and theme tokens for the React workspace. */
 :root { --cink-accent:#54dcba; }
+.operations-tools {display:grid;gap:12px;min-width:0}
+.operations-tools header,.operations-tools footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.operations-tools label:not(.guide-mode):not(.switch) {display:grid;gap:5px}
+.operations-tools input:not([type=radio]):not([type=checkbox]),.operations-tools select {width:100%;min-width:0;padding:9px;border:1px solid var(--edge);border-radius:6px}
+.operations-tools ul {list-style:none;padding:0;margin:0;display:grid;gap:8px;max-height:45vh;overflow:auto}
+.operations-tools li {min-width:0;overflow-wrap:anywhere}
+.operations-tools li a {display:block;padding:12px;border:1px solid var(--edge);border-radius:8px;text-decoration:none}
+.operations-tools li a:hover {background:var(--hover)}
+.operations-tools small {display:block;color:var(--soft)}
+.operations-tools .guide-mode {display:flex;align-items:center;gap:9px;margin:8px 0}
+.operations-tools fieldset,.automation-token-form fieldset {border:1px solid var(--edge);padding:12px;border-radius:8px}
+.react-modal .operations-tools {gap:14px}
+.react-modal .operations-tools :is(h3,p) {margin:0}
+.react-modal .operations-tools h3 {font-size:16px}
+.react-modal .operations-tools p {color:var(--soft);line-height:1.5}
+.react-modal .operations-tools [role=alert] {color:var(--red)}
+.react-modal .operations-tools li:not(:has(a)) {padding:10px;border:1px solid var(--edge);border-radius:8px}
+.react-modal .operations-tools footer {justify-content:flex-end}
+.dashboard-operations {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.automation-token-form {display:grid;gap:14px;min-width:0}
+.automation-token-form > label {display:grid;gap:5px}
+.automation-token-form input:not([type=checkbox]) {width:100%}
+.automation-token-form fieldset {display:flex;flex-wrap:wrap;gap:12px}
+.guide-steps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-bottom:1px solid var(--edge);padding-bottom:14px}
+.guide-steps button {justify-content:flex-start;gap:8px;padding:9px;border-radius:6px;text-align:left}
+.guide-steps button span {display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--edge);border-radius:50%;flex:none}
+.guide-steps [aria-current=step] {color:var(--mint);border-color:var(--mint);background:color-mix(in srgb,var(--mint) 9%,var(--card))}
+.guide-mode-grid {display:grid;gap:8px}
+.operations-tools .guide-mode {margin:0;padding:12px;border:1px solid var(--edge);border-radius:8px;align-items:flex-start}
+.guide-mode:has(input:checked) {border-color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,var(--card))}
+.operations-tools .guide-mode input[type=radio] {display:block;width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;margin:3px 0 0;padding:0;accent-color:var(--mint)}
+.operations-tools .guide-mode > span {flex:1;min-width:0;overflow-wrap:normal;white-space:normal}
+.operations-tools .guide-mode small {margin-top:3px;line-height:1.45}
+.guide-folder {display:grid;gap:8px}
+.guide-folder button {justify-self:start}
+.sync-guide .guide-warning {display:flex!important;align-items:flex-start;gap:8px;color:var(--gold)}
+.guide-warning input {flex:none}
+.guide-footer {justify-content:flex-end!important;border-top:1px solid var(--edge);padding-top:14px}
+.guide-advanced {margin-right:auto}
+.attention-job .attention-action {display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);text-decoration:none;font-weight:600;white-space:nowrap}
+.attention-action:hover {background:var(--hover)}
+.attention-action svg,.button-icon svg {width:18px;height:18px}
+.button-icon {display:inline-flex}
+.diagnostic-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
+.feature-status {display:flex;align-items:center;gap:12px;min-width:0}
+.diagnostic-grid .feature-status,.token-row,.token-secret {padding:12px;border:1px solid var(--edge);border-radius:8px;background:color-mix(in srgb,var(--hover) 45%,var(--card))}
+.feature-symbol {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:8px;color:var(--blue);background:color-mix(in srgb,currentColor 13%,transparent)}
+.feature-symbol[data-kind=scheduler] {color:var(--purple)}
+.feature-symbol[data-kind=backup],.feature-symbol[data-kind=token] {color:var(--mint)}
+.feature-symbol[data-kind=storage] {color:var(--gold)}
+.feature-symbol svg {width:20px;height:20px}
+.token-row details {margin:10px 0 0 48px}
+.token-row summary {cursor:pointer;color:var(--soft)}
+.token-row details button {margin-top:8px}
+.token-secret {flex-wrap:wrap}
+.backup-working {display:grid;justify-items:center;text-align:center;padding:22px;gap:8px}
+.backup-spinner {width:28px;height:28px;border:3px solid var(--edge);border-top-color:var(--mint);border-radius:50%;animation:backup-spin .8s linear infinite}
+@keyframes backup-spin {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.backup-spinner{animation:none}}
+/* Text actions use the same corner shape throughout the React workspace and dialogs. */
+html[data-cink-theme] :is(.cink-react,dialog) :is(button.chakra-button,button.primary,.guide-footer button,.operations-tools button:not([aria-label])) {border-radius:6px}
+html[data-cink-theme] :is(.cink-react,dialog) button.primary,
+html[data-cink-theme] :is(.cink-react,dialog) .settings-backup-primary,
+html[data-cink-theme] :is(.cink-react,dialog) .settings-recovery-primary {background:var(--mint)!important;color:var(--bg)!important;border-color:transparent}
+html[data-cink-theme] :is(.cink-react,dialog) button.primary:disabled,
+html[data-cink-theme] :is(.cink-react,dialog) .settings-backup-primary:disabled {opacity:.55}
+@media(max-width:520px){.guide-steps button{flex-direction:column;text-align:center;justify-content:center}.guide-advanced{margin-right:0}.attention-job{flex-wrap:wrap}}
+article:has(> .recent-activity-header) {container-type:inline-size}
+.recent-activity-header {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.recent-activity-header .dashboard-operations {display:flex;align-items:center;gap:6px;margin:0;flex-wrap:wrap}
+.compact-tool {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:6px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--card);color:var(--ink);font-size:12px;font-weight:600}
+.compact-tool svg {width:18px;height:18px;flex:none;color:var(--mint)}
+.compact-tool:hover {background:var(--hover)}
+@container (max-width:560px) {
+ .recent-activity-header .tool-label {display:none}
+ .recent-activity-header .compact-tool {width:34px;padding:6px}
+}
+.tool-status {display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--edge);border-radius:8px;background:color-mix(in srgb,var(--hover) 35%,var(--card))}
+.tool-status-content {display:grid;gap:8px;flex:1;min-width:0}
+.tool-status h3 {margin:0;font-size:15px}
+.tool-item {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--edge)}
+.tool-action {display:inline-flex;align-items:center;border:1px solid var(--edge);border-radius:6px;padding:6px 10px;color:var(--ink);text-decoration:none;font-weight:600;font-size:12px}
+.tool-action:hover {background:var(--hover)}
+.tool-list button {width:100%;display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:10px;padding:10px;border-radius:8px}
+.tool-list button small {font-weight:400}
+.job-detail-dialog details.operations-tools,.sync-editor-dialog details.operations-tools {display:block;border:1px solid var(--edge);border-radius:8px;padding:12px;margin:10px 0}
+details.operations-tools > summary {cursor:pointer;font-weight:600}
+details.operations-tools[open] > :not(summary) {margin-top:10px}
+details.operations-tools > button {width:auto;justify-self:start}
+.workspace-header button[aria-label="Global search"] svg {width:19px;height:19px}
+[id^="directory-"]:target,[id^="source-"]:target {outline:2px solid var(--mint)}
 html[data-cink-theme] .cink-react nav a {display:flex;align-items:center;gap:13px;width:100%;padding:13px;border-radius:10px;margin-bottom:5px;color:var(--soft);text-decoration:none;font-weight:600}
 html[data-cink-theme] .cink-react nav a[aria-current] {color:var(--mint);background:color-mix(in srgb,var(--mint) 11%,transparent)}
 .cink-react nav a:hover {background:var(--hover)}
@@ -124,3 +215,5 @@ html[data-cink-theme] :is(input:not([type]), input[type="text"], input[type="pas
 
 /* Align navigation row rhythm with the legacy workspace. */
 html[data-cink-theme] .cink-react nav a { margin-bottom:2px; }
+html[data-cink-theme] .cink-react nav a {border-radius:5px}
+html[data-cink-theme] .cink-react .workspace-header #menu {border-radius:5px}

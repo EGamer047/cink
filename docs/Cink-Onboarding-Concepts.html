@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cink tutorial concepts</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1019;--card:#141a26;--edge:#263043;--ink:#f0f4fc;--soft:#a2aec4;--accent:#54dcba;--hover:#20293b}
+[data-theme=light]{color-scheme:light;--bg:#f3f6fb;--card:#fff;--edge:#dce3ef;--ink:#172039;--soft:#54647c;--accent:#087961;--hover:#edf2fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}button,select,input{font:inherit;color:inherit}button,select,input{border:1px solid var(--edge);background:var(--card);border-radius:7px;padding:9px 13px}button{cursor:pointer;font-weight:600}button:hover{background:var(--hover)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #75b2ff;outline-offset:3px}.primary{background:var(--accent);color:#0c1019;border-color:transparent}.primary:hover{background:var(--accent);filter:brightness(1.08)}.muted,small{color:var(--soft)}h1,h2,h3,p{margin:0}h2{font-size:23px}h3{font-size:17px}.concept{padding:20px;border-bottom:1px solid var(--edge)}.toolbar,.actions,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.toolbar{margin-top:12px}.toolbar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}.shell{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:600px}.side{background:var(--card);border-right:1px solid var(--edge);padding:20px 12px}.brand{font-size:25px;font-weight:750;padding:0 10px 22px}.brand b{color:var(--accent)}.nav{display:block;width:100%;text-align:left;border:0;margin:4px 0;background:transparent}.active{background:var(--hover);color:var(--accent)}.main{padding:24px;min-width:0}.header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:22px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}.stat,.panel{border:1px solid var(--edge);background:var(--card);border-radius:11px;padding:16px}.stat b{display:block;font-size:28px}.panel{margin:12px 0}.line{border-top:1px solid var(--edge);padding:12px 0}.layout{position:relative}.target{outline:3px solid var(--accent);outline-offset:3px;position:relative;z-index:2;border-radius:8px}.tour{border:1px solid var(--accent);background:var(--card);border-radius:12px;padding:18px;box-shadow:0 8px 28px #0003;z-index:4}.tour h3{margin:5px 0}.tour p{margin-bottom:12px}.tour .actions{justify-content:space-between}.progress{height:4px;background:var(--edge);border-radius:4px;margin:9px 0 12px;overflow:hidden}.progress i{display:block;height:100%;background:var(--accent)}.overlay{position:absolute;inset:0;background:#0008;z-index:3;display:grid;place-items:center;padding:16px}.overlay .tour{width:min(480px,100%)}.spot .tour{margin:12px 0;max-width:510px}.spot .target{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 18%,transparent)}.rail-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,300px);gap:16px}.rail-layout .tour{align-self:start;position:sticky;top:12px}.steps{padding:0;list-style:none;margin:12px 0}.steps li{padding:6px 0;color:var(--soft)}.steps .current{color:var(--accent);font-weight:700}.tag{font-size:12px;font-weight:700;color:var(--accent)}.fake-field{padding:9px;border:1px solid var(--edge);border-radius:6px;color:var(--soft);margin-top:5px}.field{margin:12px 0}.hidden{display:none!important}.mobile-nav{display:none}
+@media(max-width:700px){.shell{display:block;min-height:0}.side{display:none}.main{padding:14px}.cards{grid-template-columns:repeat(2,1fr)}.rail-layout{display:block}.rail-layout .tour{position:static;margin:12px 0}.mobile-nav{display:inline-block}.header h1{font-size:22px}.concept{padding:12px}.toolbar button{padding:7px}.overlay{align-items:start;padding-top:36px}}
+.overlay{position:fixed;inset:0;z-index:10}
+
+.rail-layout{display:block}
+.tour.floating{position:fixed;right:auto;bottom:auto;width:min(380px,calc(100vw - 24px));margin:0;z-index:22;box-shadow:0 12px 42px #0005}
+.tour-shade{position:fixed;inset:0;z-index:19;pointer-events:none;backdrop-filter:blur(5px);background:#10182780}
+.tour-focus{position:fixed;z-index:20;border:2px solid var(--accent);border-radius:9px;pointer-events:none}
+.nav-icons{display:flex;gap:8px}
+.icon-nav{width:40px;height:40px;display:grid;place-items:center;padding:0}
+.icon-nav svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon-nav:disabled{opacity:.4}
+
+.tour.floating .tour-actions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin-top:14px}
+.tour.floating .tour-actions .nav-icons{margin-left:auto;gap:5px}
+.tour.floating .tour-actions button{padding:6px 8px;font-size:12px;white-space:nowrap}
+.tour.floating .tour-actions .icon-nav{padding:0;width:34px;height:34px}
+@media(max-width:700px){.tour.floating{width:calc(100vw - 24px);padding:14px}}
+
+</style>
+<body>
+<section class="concept"><h2>Cink onboarding concepts</h2><p class="muted">Interactive design preview · no changes are saved to Cink.</p>
+<div class="toolbar" aria-label="Concept selection"><button data-variant="spot" aria-pressed="false">A · Guided spotlight ★</button><button data-variant="rail" aria-pressed="true">B · Side guide</button><button data-variant="modal" aria-pressed="false">C · Welcome dialog</button><button id="theme">Switch theme</button></div>
+<p class="muted" id="recommend">B · Floating guide over the existing workspace.</p></section>
+<div class="shell"><aside class="side"><div class="brand"><b>◈</b> Cink</div><button class="nav active" data-page="overview">▦ Dashboard</button><button class="nav" data-page="sync">⇄ Sync operations</button><button class="nav">▱ Directories</button><button class="nav">◎ Sync sources</button><button class="nav">▤ File manager</button><button class="nav">⚙ Settings</button><p class="muted">● Server online</p></aside>
+<main class="main"><div class="header"><button class="mobile-nav" id="mobileSwitch">☰ Page</button><h1 id="heading">Dashboard</h1><button id="help">Tutorial</button></div><div id="layout" class="layout"><div id="screen"></div><div id="guide"></div></div></main></div>
+<script>
+const overview=[
+ {title:'Welcome to Cink',desc:'Get familiar with your workspace. You can reopen this guide at any time.',target:'overview'},
+ {title:'Sync overview',desc:'These cards show your jobs and recent outcomes. Select a reporting period to change the view.',target:'stats'},
+ {title:'Recent activity',desc:'Open Activity center to review runs and jobs that need attention.',target:'activity'}];
+const sync=[
+ {title:'Create a sync job',desc:'Start a new job from Sync operations.',target:'newjob'},
+ {title:'Job details',desc:'Name the job and choose Copy, Mirror or Two-way.',target:'mode'},
+ {title:'Choose directories',desc:'Select the source and destination. Mirror can remove destination-only files.',target:'folders'},
+ {title:'Review and save',desc:'Check your selections before saving. Advanced form offers scheduling and filters.',target:'review'}];
+let variant='rail',page='overview',step=0,running=true,focusBefore=null;
+const screen=document.querySelector('#screen'),guide=document.querySelector('#guide'),layout=document.querySelector('#layout');
+function steps(){return page==='overview'?overview:sync}
+function render(){
+ const list=steps(),current=list[Math.min(step,list.length-1)];
+ document.querySelector('#heading').textContent=page==='overview'?'Dashboard':'Sync operations';
+ document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+ screen.innerHTML=page==='overview'?
+ '<section class="panel" data-target="overview"><h3>Sync overview</h3><small>Asia/Colombo · By start time</small><div class="cards" data-target="stats">'+['Sync jobs','In progress','Succeeded','Failed'].map((x,i)=>'<div class="stat"><small>'+x+'</small><b>'+[3,0,2,1][i]+'</b></div>').join('')+'</div></section><section class="panel" data-target="activity"><h3>Recent activity</h3><div class="line">Activity center · Recovery browser · Conflict browser</div><div class="line">Weekly media backup <small> · Succeeded</small></div></section>':
+ '<div class="row" data-target="newjob"><button class="primary" id="newjob">＋ New sync job</button></div><section class="panel"><div class="field" data-target="mode"><h3>Job details</h3><div class="fake-field">Weekly media backup</div><p class="muted">◉ Copy　○ Mirror　○ Two-way</p></div><div class="field" data-target="folders"><h3>Destinations</h3><div class="fake-field">Source · Media</div><div class="fake-field">Destination · Downloads</div></div><div class="field" data-target="review"><h3>Review</h3><small>Copy · Media → Downloads</small><div class="actions"><button>Advanced form</button><button class="primary">Save job</button></div></div></section>';
+ guide.innerHTML='';layout.className='layout '+variant+('');
+ if(!running)return;
+ const el=screen.querySelector('[data-target="'+current.target+'"]');if(el)el.classList.add('target');
+ const card=document.createElement('section');card.className='tour';card.setAttribute('aria-label','Tutorial step');
+ card.innerHTML='<div class="tag">Step '+(step+1)+' of '+list.length+'</div><div class="progress"><i style="width:'+((step+1)/list.length*100)+'%"></i></div><h3>'+current.title+'</h3><p class="muted">'+current.desc+'</p>'+
+ (false?'<ol class="steps">'+list.map((s,i)=>'<li class="'+(i===step?'current':'')+'">'+(i+1)+'. '+s.title+'</li>').join('')+'</ol>':'')+
+ '<div class="actions"><button id="back" '+(step===0?'disabled':'')+'>Back</button><button class="primary" id="next">'+(step===list.length-1?'Finish':'Next')+'</button></div><div class="actions" style="margin-top:10px"><button id="skip">Skip section</button><button id="all">Skip all</button></div>';
+ if(variant==='modal'){card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-label',current.title);const overlay=document.createElement('div');overlay.className='overlay';overlay.append(card);guide.append(overlay);card.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const buttons=[...card.querySelectorAll('button:not(:disabled)')];if(e.shiftKey&&document.activeElement===buttons[0]){e.preventDefault();buttons.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===buttons.at(-1)){e.preventDefault();buttons[0].focus()}})}else if(variant==='spot'&&el){el.after(card)}else guide.append(card);
+ card.querySelector('#back').onclick=()=>{if(step>0){step--;render();document.querySelector('#next')?.focus()}};
+ card.querySelector('#next').onclick=()=>{if(step<list.length-1)step++;else if(page==='overview'){page='sync';step=0}else running=false;render();(document.querySelector('#next')||document.querySelector('#help')).focus()};
+ card.querySelector('#skip').onclick=()=>{if(page==='overview'){page='sync';step=0}else running=false;render();(document.querySelector('#next')||document.querySelector('#help')).focus()};
+ card.querySelector('#all').onclick=()=>{running=false;render();document.querySelector('#help').focus()};
+ document.querySelector('#newjob')?.addEventListener('click',()=>{step=1;running=true;render()});
+}
+document.querySelectorAll('[data-variant]').forEach(b=>b.onclick=()=>{variant=b.dataset.variant;document.querySelectorAll('[data-variant]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));document.querySelector('#recommend').textContent={spot:'B · Floating guide over the existing workspace.',rail:'B · Persistent step list provides orientation on wider screens.',modal:'C · Focused welcome experience with a compact dialog.'}[variant];render();if(variant==='modal')document.querySelector('#next')?.focus()});
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;step=0;running=true;render()});
+document.querySelector('#mobileSwitch').onclick=()=>{page=page==='overview'?'sync':'overview';step=0;running=true;render()};
+document.querySelector('#theme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'};
+document.querySelector('#help').onclick=()=>{step=0;running=true;render();document.querySelector('#next')?.focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&running){running=false;render();document.querySelector('#help').focus()}});
+
+const originalRender=render;
+render=function(){
+ originalRender();
+ if(window.clearTourOverlay)window.clearTourOverlay();
+ if(variant!=='rail'||!running)return;
+ const card=guide.querySelector('.tour'),target=screen.querySelector('[data-target="'+steps()[step].target+'"]');
+ if(!card||!target)return;
+ card.classList.add('floating');
+ const back=card.querySelector('#back'),next=card.querySelector('#next');
+ const nav=document.createElement('div');nav.className='nav-icons';
+ for(const [b,label,path] of [[back,'Back','m15 18-6-6 6-6'],[next,step===steps().length-1?'Finish':'Next',step===steps().length-1?'m5 12 4 4L19 6':'m9 18 6-6-6-6']]){
+ b.classList.add('icon-nav');b.setAttribute('aria-label',label);b.title=label;
+ b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';nav.append(b);
+ }
+ const skip=card.querySelector('#skip'),all=card.querySelector('#all');
+ const oldRows=[...card.querySelectorAll('.actions')];
+ const actions=document.createElement('div');actions.className='tour-actions';actions.append(skip,all,nav);
+ oldRows.forEach(row=>row.remove());card.append(actions);
+ const shade=document.createElement('div'),focus=document.createElement('div');
+ shade.className='tour-shade';focus.className='tour-focus';shade.setAttribute('aria-hidden','true');focus.setAttribute('aria-hidden','true');
+ guide.prepend(shade,focus);
+ const position=()=>{
+ const r=target.getBoundingClientRect(),l=Math.max(0,r.left-5),t=Math.max(0,r.top-5),rr=Math.min(innerWidth,r.right+5),bb=Math.min(innerHeight,r.bottom+5);
+ const margin=12,gap=14,w=card.offsetWidth,h=card.offsetHeight;
+ let x=r.right+gap,y=r.top;
+ if(x+w>innerWidth-margin){x=r.left-w-gap}
+ if(x<margin){x=Math.max(margin,Math.min(r.left,innerWidth-w-margin));y=r.bottom+gap;
+ if(y+h>innerHeight-margin && r.top-h-gap>=margin)y=r.top-h-gap;}
+ x=Math.max(margin,Math.min(x,innerWidth-w-margin));
+ y=Math.max(margin,Math.min(y,innerHeight-h-margin));
+ card.style.left=x+'px';card.style.top=y+'px';
+ focus.style.cssText='left:'+l+'px;top:'+t+'px;width:'+Math.max(0,rr-l)+'px;height:'+Math.max(0,bb-t)+'px';
+ shade.style.clipPath='polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,'+l+'px '+t+'px,'+l+'px '+bb+'px,'+rr+'px '+bb+'px,'+rr+'px '+t+'px,'+l+'px '+t+'px)';
+ };
+ window.addEventListener('resize',position);window.addEventListener('scroll',position,true);
+ const bounds=target.getBoundingClientRect();
+ if(bounds.top<0||bounds.bottom>innerHeight)target.scrollIntoView({block:'center',behavior:'instant'});
+ position();
+ window.clearTourOverlay=()=>{window.removeEventListener('resize',position);window.removeEventListener('scroll',position,true);window.clearTourOverlay=null};
+};
+render();
+</script></body></html>

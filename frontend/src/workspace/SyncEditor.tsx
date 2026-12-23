@@ -7,32 +7,58 @@ import { DirectoryModal, type Mount, type Connection, type Directory } from "../
 import { schedule } from "./schedule";
 import { CloseIcon } from "../CloseIcon";
 import {useWorkspaceSession} from "../sessionContext";
+import type { GuideValues } from "./SyncGuide";
+import { FilterTester } from "./FilterTester";
+import {DirectoryPicker} from "./DirectoryPicker";
+import {Modal} from "../Modal";
+import {notify} from "../notifications";
+import "./template-dialog.css";
 
 type Row = Record<string, any>;
 const days = ["mon","tue","wed","thu","fri","sat","sun"];
 const ruleKeys = ["min_size_mib","max_size_mib","min_age_minutes","max_age_minutes"];
 function Select({label,value,options,onChange}:{label:string;value:string;options:[string,string][];onChange:(v:string)=>void}) {
-  return <Box><Text mb="1">{label}</Text><select aria-label={label} required={["From · Source directory","To · Destination directory","Left folder","Right folder"].includes(label)} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Box>;
+  return <Box><Text mb="1">{label}</Text><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></Box>;
 }
-export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;onClose:()=>void;onSaved:()=>void;timezone?:string}) {
+export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row|null;initial?:GuideValues;onClose:()=>void;onSaved:()=>void;timezone?:string}) {
   const role=useWorkspaceSession()?.role;
   const canAddDirectory=role==="admin"||role==="network";
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close()},[]);
   const [dirs,setDirs]=useState<Directory[]>([]),[mounts,setMounts]=useState<Mount[]>([]),[sources,setSources]=useState<Connection[]>([]);
   const [form,setForm]=useState<Row>(()=>({
-    name:"",sync_mode:"one_way",automatic:true,priority:1,parallel_transfers:1,
+    automatic:true,priority:1,parallel_transfers:1,
     verify_transfers:true,verify_contents:false,watch_enabled:false,watch_delay:60,retry_attempts:3,retry_delay:1,
-    reserve_mib:0,trash_retention_days:0,delete_extras:false,include_patterns:"",exclude_patterns:"",
+    reserve_mib:0,trash_retention_days:0,include_patterns:"",exclude_patterns:"",
+    ...initial?.settings,name:initial?.name||"",sync_mode:initial?.mode==="two_way"?"two_way":"one_way",delete_extras:initial?.mode==="mirror",
     ...job, enabled:!!(job&&(job.cron||job.interval)), scheduleMode:job?.schedule_ui?.mode|| (job?.cron?"cron":job?.interval?"minutes":"monthly"),
     every:job?.schedule_ui?.every||1,time:job?.schedule_ui?.time||"02:00",
     monthday:job?.schedule_ui?.monthday||1,cronInput:job?.schedule_ui?.cron||job?.cron||"",
     days:job?.schedule_ui?.days||days.map(()=>true),file_rules:job?.file_rules||{},bandwidth:job?.bandwidth||{}
   }));
-  const [from,setFrom]=useState(job?.source_directory?"dir:"+job.source_directory:job?"existing:source":"");
-  const [to,setTo]=useState(job?.dest_directory?"dir:"+job.dest_directory:job?"existing:dest":"");
+  const [from,setFrom]=useState(job?.source_directory?"dir:"+job.source_directory:job?"existing:source":initial?.from||"");
+  const [to,setTo]=useState(job?.dest_directory?"dir:"+job.dest_directory:job?"existing:dest":initial?.to||"");
   const [newDir,setNewDir]=useState<"source"|"dest"|null>(null);
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [templateName,setTemplateName]=useState(""),[templateOpen,setTemplateOpen]=useState(false);
+ const [templateError,setTemplateError]=useState(""),[templateBusy,setTemplateBusy]=useState(false);
+ function openTemplate(){setTemplateName(form.name||"");setTemplateError("");setTemplateOpen(true)}
+ function closeTemplate(){if(!templateBusy){setTemplateOpen(false);setTemplateError("")}}
+ function reference(value:string,side:"source"|"dest"){
+  if(value.startsWith("dir:")||value.startsWith("local:"))return value;
+  if(value!=="existing:"+side)return null;
+  const mount=side==="source"?job?.source_mount:job?.dest_mount;
+  const path=side==="source"?job?.source_path:job?.dest_path;
+  return mount&&!String(path||"").split("/").filter(Boolean).length?"local:"+mount:null;
+ }
+  async function saveTemplate(){
+  if(!templateName.trim())return;
+  setTemplateBusy(true);setTemplateError("");
+  try{await apiRequest("operations/templates","POST",{name:templateName.trim(),settings:{...form,
+    source_ref:reference(from,"source"),dest_ref:reference(to,"dest")}});
+    setTemplateOpen(false);setTemplateName("");notify("Template saved.");
+  }catch(e){setTemplateError((e as Error).message)}finally{setTemplateBusy(false)}
+  }
   const [confirmation,setConfirmation]=useState<{title:string;message:string;resolve:(v:boolean)=>void}|null>(null);
   function confirmChange(title:string,message:string){return new Promise<boolean>(resolve=>setConfirmation({title,message,resolve}))}
   function finishConfirmation(value:boolean){confirmation?.resolve(value);setConfirmation(null)}
@@ -50,14 +76,24 @@ export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;on
     if(kind==="dir"){const d=dirs.find(x=>x.id===id);if(!d)throw Error("Directory is unavailable.");return {id:d.id,mount:d.mount,remote:d.connection_id,path:d.path}}
     return {mount:kind==="local"?id:null,remote:kind==="remote"?id:null,path:""};
   }
+  function directoryOptions(side:"source"|"dest"){
+    return options.filter(([value])=>value&&(!value.startsWith("existing:")||value==="existing:"+side)).map(([value])=>{
+      const loc=location(value),mount=mounts.find(m=>m.id===loc.mount),source=sources.find(s=>s.id===loc.remote);
+      const path=String(loc.path||"/"),base=mount?.path.replace(/[\\/]+$/,"");
+      const fullPath=base?base+(path==="/"?"":"/"+path.replace(/^\/+/, "")):source?source.name+" · "+path:path;
+      return {value,label:dirs.find(d=>"dir:"+d.id===value)?.name||(value.startsWith("existing:")?"Current "+(side==="source"?"source":"destination"):mount?.id||"Local"),
+        endpoint:loc.remote?"remote:"+loc.remote:"local:"+loc.mount,path,fullPath,
+        protocol:source?.protocol.toUpperCase()||"Local",writable:!loc.remote||["sftp","smb","webdav"].includes(source?.protocol||"")};
+    }).filter(o=>side==="source"||o.writable);
+  }
   async function save(e:FormEvent) {
     e.preventDefault();setError("");
     try {
-      if(!from||!to)throw Error("Choose both folders.");
+      if(!from||!to)throw Error("Choose both directories.");
       const a=location(from),b=location(to),two=form.sync_mode==="two_way";
       const clean=(p:string)=>String(p||"").split("/").filter(Boolean).join("/");
       const ap=clean(a.path),bp=clean(b.path);
-      if((a.remote||a.mount)===(b.remote||b.mount)&&(!ap||!bp||ap===bp||ap.startsWith(bp+"/")||bp.startsWith(ap+"/")))throw Error("Choose separate folders that do not contain each other.");
+      if((a.remote||a.mount)===(b.remote||b.mount)&&(!ap||!bp||ap===bp||ap.startsWith(bp+"/")||bp.startsWith(ap+"/")))throw Error("Choose separate directories that do not contain each other.");
       if(b.remote&&!sources.some(s=>s.id===b.remote&&["sftp","smb","webdav"].includes(s.protocol)))throw Error("This source cannot be used as a destination.");
       if(two&&a.remote&&!sources.some(s=>s.id===a.remote&&["sftp","smb","webdav"].includes(s.protocol)))throw Error("Two-way sync requires a writable source.");
       if(b.remote&&!two&&(form.delete_extras||form.trash_retention_days))throw Error("Mirror and Trash retention require a local destination.");
@@ -87,12 +123,12 @@ export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;on
     {error&&<Text role="alert" color="fg.error">{error}</Text>}
     <section className="sync-mode-options"><h3>Sync direction</h3>{[["one_way","One-way sync","Copy changes from source to destination.","M5 12h14m-6-6 6 6-6 6"],["two_way","Two-way sync","Share changes between both folders.","M4 7h13l-3-3m3 3-3 3M20 17H7l3 3m-3-3 3-3"]].map(([value,title,description,path])=><label className="sync-mode-card" key={value}><input type="radio" name="sync_mode" checked={form.sync_mode===value} onChange={()=>update("sync_mode",value)}/><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d={path}/></svg><span><b>{title}</b><small>{description}</small></span></label>)}</section>
     <Box><Text mb="1">Sync job name</Text><Input aria-label="Sync job name" required placeholder="Weekly media backup" value={form.name} onChange={e=>update("name",e.target.value)}/></Box>
-    {form.sync_mode==="two_way"&&<small>Two-way sync restores missing files from the other folder. When both sides change, the left folder wins and the right folder’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
-    <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Left folder":"From · Source directory"} value={from} options={options} onChange={setFrom}/>
+    {form.sync_mode==="two_way"&&<small>Two-way sync restores missing files from the other directory. When both sides change, the left directory wins and the right directory’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
+    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"?"Left directory":"Source directory"} value={from} options={directoryOptions("source")} onChange={setFrom}/>
     {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("source")}>＋ Add directory</button>}</div>
-    <div className="box directory-choice"><Select label={form.sync_mode==="two_way"?"Right folder":"To · Destination directory"} value={to} options={options.filter(([v])=>{const d=available.find(d=>"dir:"+d.id===v);return !d?.connection_id||sources.some(s=>s.id===d.connection_id&&["sftp","smb","webdav"].includes(s.protocol))})} onChange={setTo}/>
+    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"?"Right directory":"Destination directory"} value={to} options={directoryOptions("dest")} onChange={setTo}/>
     {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("dest")}>＋ Add directory</button>}</div>
-    <small>{form.sync_mode==="two_way"?"Both folders can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
+    <small>{form.sync_mode==="two_way"?"Both directories can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
     <section className="box sync-settings-box"><h3>Sync settings</h3>
     <Select label="Queue priority" value={String(form.priority)} options={[["0","Low"],["1","Normal"],["2","High"]]} onChange={v=>update("priority",Number(v))}/>
     <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
@@ -101,9 +137,9 @@ export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;on
       <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
       {check("Compare local file contents","verify_contents")}
       <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
-      {check("Monitor local source folder","watch_enabled")}
+      {check("Monitor local source directory","watch_enabled")}
       {field("Quiet period in seconds","watch_delay","number",10,86400)}
-      <small>Local folders are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
+      <small>Local directories are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
     </>}
     <h3>Transfer safety</h3>
     {check("Verify transferred files","verify_transfers")}
@@ -139,9 +175,15 @@ export function SyncEditor({job,onClose,onSaved,timezone="UTC"}:{job:Row|null;on
       {["include","exclude"].map(k=><Box key={k}><Text>{k==="include"?"Include":"Exclude"}</Text><textarea aria-label={k==="include"?"Include":"Exclude"} value={form[k+"_patterns"]??""} onChange={e=>update(k+"_patterns",e.target.value)}/></Box>)}
       {["extensions",...ruleKeys].map((k,i)=><Box key={k}><Text>{["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]}</Text><Input aria-label={["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]} placeholder={i===0?"mp4, mkv":undefined} type={i===0?"text":"number"} min="0" step="any" value={form.file_rules[k]??""} onChange={e=>update("file_rules",{...form.file_rules,[k]:i===0?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
       <small>Leave limits blank to include all sizes or ages. Files with unknown required metadata are skipped. Mirror applies these rules to destination-only files too.</small>
+      <FilterTester rules={form.file_rules} include={form.include_patterns||""} exclude={form.exclude_patterns||""}/>
     </Stack></details>
-    <footer className="sync-editor-footer"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button className="primary" type="submit" disabled={busy}>Save sync job</Button></footer>
-  </Stack>{newDir&&<DirectoryModal existing={null} initialSource={mounts.find(m=>m.available)?"local:"+mounts.find(m=>m.available)!.id:sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))?"remote:"+sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))!.id:""} mounts={mounts} connections={sources.filter(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))} onClose={()=>setNewDir(null)} onReload={()=>{void apiRequest<Connection[]>("connections").then(setSources)}} onSaved={id=>{if(id)(newDir==="source"?setFrom:setTo)("dir:"+id);void apiRequest<Directory[]>("directories").then(setDirs)}}/>}{confirmation&&<ConfirmChange title={confirmation.title} message={confirmation.message} onResult={finishConfirmation}/>}</dialog>,document.body);
+    <footer className="sync-editor-footer"><Button type="button" variant="outline" onClick={openTemplate}>Save as template</Button><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button className="primary" type="submit" disabled={busy}>Save sync job</Button></footer>
+  </Stack>{templateOpen&&<Modal title="Save as template" onClose={closeTemplate}><form className="template-dialog-form" onSubmit={e=>{e.preventDefault();e.stopPropagation();void saveTemplate()}}>
+    <label>Template name<input autoFocus required maxLength={100} value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label>
+    <p>Save these sync settings and selected directories for future jobs.</p>
+    {templateError&&<p role="alert">{templateError}</p>}
+    <footer><Button type="button" variant="outline" disabled={templateBusy} onClick={closeTemplate}>Cancel</Button><Button className="primary" type="submit" disabled={templateBusy||!templateName.trim()}>{templateBusy?"Saving…":"Save template"}</Button></footer>
+  </form></Modal>}{newDir&&<DirectoryModal existing={null} initialSource={mounts.find(m=>m.available)?"local:"+mounts.find(m=>m.available)!.id:sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))?"remote:"+sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))!.id:""} mounts={mounts} connections={sources.filter(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))} onClose={()=>setNewDir(null)} onReload={()=>{void apiRequest<Connection[]>("connections").then(setSources)}} onSaved={id=>{if(id)(newDir==="source"?setFrom:setTo)("dir:"+id);void apiRequest<Directory[]>("directories").then(setDirs)}}/>}{confirmation&&<ConfirmChange title={confirmation.title} message={confirmation.message} onResult={finishConfirmation}/>}</dialog>,document.body);
 }
 
 function expression(form:Row){

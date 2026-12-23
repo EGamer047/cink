@@ -16,3 +16,8 @@ compose.override.yaml
 frontend/node_modules/
 frontend/.pnpm-store/
 app/react-static/
+
+.ui-audit/phase2-isolated-*/
+
+# Local UI evidence and isolated test installations
+.ui-audit/

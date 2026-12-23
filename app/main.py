@@ -50,6 +50,9 @@ from .maintenance import copy_database, stamp_backup, prepare_recovery, activate
 from . import auth
 from . import security_audit
 from . import ui_rollout
+from . import operations_insights
+from . import automation
+from . import notice_delivery
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -112,7 +115,9 @@ class RunProgress:
                          start=time.time(), phase="Waiting", files=0, folders=0,
                          completed=0, bytes_total=0, bytes_done=0, bytes_planned=0, transfer_seconds=0, unknown_sizes=0,
                          planned_files=0, transferred_files=0, skipped_files=0, failed_files=0, analyzed_files=0, rechecked_skips=0,
-                         current=None, items=[], speed=0, samples=[0] * 60)
+                         current=None, items=[], speed=0, samples=[0] * 60,
+                         phase_events=[{"phase": "Waiting", "at": time.time()}],
+                         decisions=[], decisions_omitted=0)
         self.data["_transfer_starts"]=self.transfer_starts
         self.data["_currents"]=self.currents
         with PROGRESS_LOCK:
@@ -120,7 +125,16 @@ class RunProgress:
 
     def update(self, **values):
         with PROGRESS_LOCK:
+            if "phase" in values:
+                self._phase(values["phase"])
             self.data.update(values)
+
+    def _phase(self, phase):
+        # Caller holds PROGRESS_LOCK. Bound history for long-running transfers.
+        if self.data["phase"] != phase:
+            self.data["phase_events"].append({"phase": phase, "at": time.time()})
+            del self.data["phase_events"][:-200]
+            self.data["phase"] = phase
 
     def discover(self, name, directory, size):
         with PROGRESS_LOCK:
@@ -149,6 +163,29 @@ class RunProgress:
         with PROGRESS_LOCK:
             self.data["bytes_planned"] += size or 0
             self.data["planned_files"] += 1
+
+    def decision(self, path, kind, reason):
+        if self.data["mode"] != "analysis":
+            return
+        with PROGRESS_LOCK:
+            if len(self.data["decisions"]) < 2000:
+                self.data["decisions"].append({"kind": kind, "detail": path, "reason": reason})
+            else:
+                self.data["decisions_omitted"] += 1
+
+    def retry_wait(self, attempt, seconds):
+        with PROGRESS_LOCK:
+            current = self.currents.get(threading.get_ident())
+            if current:
+                current.update(status="Waiting to retry", retry_attempt=attempt, retry_at=time.time() + seconds)
+
+    def retry_resume(self):
+        with PROGRESS_LOCK:
+            current = self.currents.get(threading.get_ident())
+            if current and "retry_at" in current:
+                current.pop("retry_at", None)
+                current.pop("retry_attempt", None)
+                current["status"] = "Transferring"
 
     def finish_file(self, name, status, planned=False):
         with PROGRESS_LOCK:
@@ -198,7 +235,7 @@ class RunProgress:
             current = self.currents.setdefault(ident, dict(path=name, size=size, done=0))
             current.update(status=status, work_phase=phase, verify_done=0, verify_total=size)
             old_phase = self.data["phase"]
-            self.data["phase"] = phase
+            self._phase(phase)
             return previous, old_phase
 
     def verification_read(self, size):
@@ -215,7 +252,7 @@ class RunProgress:
                 self.currents.pop(ident, None)
             else:
                 self.currents[ident] = previous
-            self.data["phase"] = old_phase
+            self._phase(old_phase)
             self.data["current"] = next(iter(self.currents.values()), None)
 
     def cancel_active_files(self):
@@ -244,7 +281,7 @@ class RunProgress:
                 self.data["transfer_seconds"]+=time.monotonic()-self.data.pop("_active_since")
 
 
-def progress_snapshot(data):
+def progress_snapshot(data, include_decisions=False):
     snapshot = dict(data, items=[dict(item) for item in data["items"]],
                     current=dict(data["current"]) if data["current"] else None,
                     samples=list(data["samples"]))
@@ -263,6 +300,13 @@ def progress_snapshot(data):
                                  if snapshot["transfer_seconds"] > 0 else 0)
     snapshot["overall_speed"] = data["bytes_done"] / max(0.001, snapshot["elapsed"])
     snapshot.pop("_second", None)
+    if "phase_events" in data:
+        snapshot["phase_events"] = [dict(event) for event in data["phase_events"]]
+    if include_decisions and "decisions" in data:
+        snapshot["decisions"] = [dict(item) for item in data["decisions"]]
+    else:
+        snapshot.pop("decisions", None)
+        snapshot.pop("decisions_omitted", None)
     return snapshot
 
 
@@ -302,6 +346,8 @@ class ProgressWriter:
         if self.space_path and time.monotonic() >= self.next_space_check:
             check_free_space(self.space_path, self.reserve, len(block))
             self.next_space_check = time.monotonic() + 1
+            if self.limiter:
+                self.progress.update(bandwidth_kib=self.limiter.current_rate())
         written = self.output.write(block)
         self.digest.update(block[:written])
         self.progress.transferred(written)
@@ -371,8 +417,13 @@ def download_with_retry(remote, path, writer, cancel, attempts=3, delay=1):
                 raise
             writer.rewind()
             remote.close()
-            if cancel.wait(min(60, delay * (attempt + 1))):
+            seconds = min(60, delay * (attempt + 1))
+            if hasattr(getattr(writer, "progress", None), "retry_wait"):
+                writer.progress.retry_wait(attempt + 1, seconds)
+            if cancel.wait(seconds):
                 raise InterruptedError("Transfer cancelled") from None
+            if hasattr(getattr(writer, "progress", None), "retry_resume"):
+                writer.progress.retry_resume()
 
 
 def sftp_identity(remote, path):
@@ -494,8 +545,13 @@ def download_resumable(remote, source, path, writer, cancel, identity, attempts,
                 requests.exceptions.ChunkedEncodingError):
             if attempt == attempts - 1:
                 raise
-            if cancel.wait(min(60, delay * (attempt + 1))):
+            seconds = min(60, delay * (attempt + 1))
+            if hasattr(getattr(writer, "progress", None), "retry_wait"):
+                writer.progress.retry_wait(attempt + 1, seconds)
+            if cancel.wait(seconds):
                 raise InterruptedError("Transfer cancelled") from None
+            if hasattr(getattr(writer, "progress", None), "retry_resume"):
+                writer.progress.retry_resume()
 
 
 def same_local_content(source, destination, cancel):
@@ -581,7 +637,7 @@ async def lifespan(app):
         EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.3", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.4", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -603,8 +659,9 @@ def get_security_audit():
         rows = c.execute("SELECT ts,action,status FROM security_audit ORDER BY id DESC LIMIT 500").fetchall() if exists else []
     return [dict(row) for row in rows]
 app.include_router(auth_router(db, lambda: CIPHER, lambda: app.version))
-from . import user_routes
+from . import user_routes, onboarding
 app.include_router(user_routes.router(db))
+app.include_router(onboarding.router(db))
 
 
 @app.exception_handler(RequestValidationError)
@@ -654,11 +711,18 @@ async def protect_browser(request, call_next):
         if (request.headers.get("sec-fetch-site") == "cross-site"
                 or (origin and origin != f"{request.url.scheme}://{request.headers.get('host')}")):
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request denied"})
-        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-cink-request") != "1":
+        integration = request.url.path.startswith("/api/integrations/")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not integration and request.headers.get("x-cink-request") != "1":
             return JSONResponse(status_code=403, content={"detail": "Request header required"})
         path = request.url.path
+        if integration:
+            with db() as c:
+                credential = automation.authenticate(c, request.headers.get("authorization"))
+            if not credential:
+                return JSONResponse(status_code=401, content={"detail": "Valid automation token required."})
+            request.state.integration = credential
         public_paths = {"/api/auth/session", "/api/auth/login", "/api/auth/mfa", "/api/auth/logout"}
-        if path not in public_paths:
+        if path not in public_paths and not integration:
             with db() as c:
                 state = owner_state(c, request.cookies.get(COOKIE))
             if not state or state[1] != "session":
@@ -672,9 +736,13 @@ async def protect_browser(request, call_next):
             request.state.user = state[0]
             role = state[0]["role"]
             if role != "admin":
-                own = {"/api/settings", "/api/settings/profile", "/api/settings/avatar",
-                       "/api/dashboard", "/api/status", "/api/mounts", "/api/changelog"}
-                shared_prefixes = ("/api/auth/", "/api/jobs", "/api/runs", "/api/file-manager/")
+                own = {"/api/onboarding", "/api/settings", "/api/settings/profile", "/api/settings/avatar", "/api/settings/theme",
+                       "/api/dashboard", "/api/status", "/api/mounts", "/api/changelog",
+                       "/api/operations/search", "/api/operations/health", "/api/operations/activity",
+                       "/api/operations/recovery", "/api/operations/recovery/restore", "/api/operations/templates",
+                       "/api/operations/conflicts", "/api/operations/conflicts/restore", "/api/operations/filter-test",
+                       "/api/operations/monitoring", "/api/operations/availability"}
+                shared_prefixes = ("/api/auth/", "/api/jobs", "/api/runs", "/api/file-manager/", "/api/operations/templates/")
                 allowed = path in own or any(path.startswith(p) for p in shared_prefixes)
                 # Existing resource metadata is needed when selecting endpoints for a sync.
                 if request.method == "GET" and path in {"/api/connections", "/api/directories", "/api/providers"}:
@@ -1095,16 +1163,18 @@ def format_run_notice(name,status,run):
 
 def notify_run(jid,status,rid=None):
     try:
-        if status not in preference('notification_types', ['success', 'error']): return
         with db() as c:
+            override = c.execute("SELECT types FROM job_notice_types WHERE job_id=?", (jid,)).fetchone()
             row=c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
             run=c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone() if rid else None
+        types = json.loads(override[0]) if override else preference('notification_types', ['success', 'error'])
+        if status not in types: return
         name=row['name'] if row else 'Sync job'
         message=format_run_notice(name,status,run)
         for provider,config in notification_config().items():
             if provider in ('telegram','gotify') and config.get('enabled'):
-                try: send_notice(provider,config,message)
-                except Exception: event('error',provider+' notification delivery failed')
+                if not notice_delivery.deliver(provider, config, message, status, jid, send_notice, db):
+                    event('error',provider+' notification delivery failed')
     except Exception: event('error','Notification configuration could not be read')
 
 def run_job(jid,analyze=False,retry_path=None):
@@ -1165,6 +1235,7 @@ def run_job(jid,analyze=False,retry_path=None):
                 rules = j["file_rules"]
                 rules_now = time.time()
                 limiter = bandwidth.BandwidthLimiter(**j["bandwidth"], zone=app_timezone())
+                progress.update(bandwidth_kib=limiter.current_rate())
                 def plan_item(relative, directory, size, mtime):
                     plan_file.write(json.dumps([relative, directory, size, mtime]) + "\n")
 
@@ -1195,6 +1266,8 @@ def run_job(jid,analyze=False,retry_path=None):
                             if retry_path == relative and isdir:
                                 raise ValueError("Failed file is now a directory")
                             if not storage.selected(j, relative, isdir):
+                                if not isdir:
+                                    progress.decision(relative, "skip", "Excluded by path patterns or hidden-file rules.")
                                 continue
                             destination = destination_path(relative)
                             progress.discover(relative, isdir, size)
@@ -1206,11 +1279,14 @@ def run_job(jid,analyze=False,retry_path=None):
                                 if localroot and contained(localroot, relative).samefile(root):
                                     raise ValueError("Source contains destination alias")
                                 if not destination.exists():
+                                    progress.decision(relative, "folder", "Destination folder is missing.")
                                     counts["planned_folders"] += 1
                                     plan_item(relative, True, size, mtime)
                                 scan(relative)
                             else:
-                                if not file_rules.matches_rules(rules, relative, size, mtime, rules_now):
+                                reason = file_rules.exclusion_reason(rules, relative, size, mtime, rules_now)
+                                if reason:
+                                    progress.decision(relative, "skip", reason)
                                     counts["skipped"] += 1
                                     progress.finish_file(relative, "Skipped")
                                     continue
@@ -1219,10 +1295,13 @@ def run_job(jid,analyze=False,retry_path=None):
                                     retry_found = True
                                 source = contained(localroot, relative) if localroot else None
                                 if file_needs_transfer(destination, size, mtime, source, cancel, j["verify_contents"]):
+                                    progress.decision(relative, "update" if destination.exists() else "create",
+                                                      "Destination differs." if destination.exists() else "Destination file is missing.")
                                     space_plan.add(destination, size)
                                     progress.plan_file(size)
                                     plan_item(relative, False, size, mtime)
                                 else:
+                                    progress.decision(relative, "skip", "Destination already matches.")
                                     counts["skipped"] += 1
                                     progress.finish_file(relative, "Skipped")
                                     if not analyze:
@@ -1438,6 +1517,7 @@ def run_job(jid,analyze=False,retry_path=None):
                     if cancel.is_set():
                         break
                     if analyze:
+                        progress.decision(rel, "remove", "Destination-only file in Mirror mode.")
                         logs.append(f"Would remove: {rel}")
                         continue
                     if localroot and contained(localroot, rel, False).exists():
@@ -1454,6 +1534,10 @@ def run_job(jid,analyze=False,retry_path=None):
         status='cancelled'
     except remote_write.RemoteSyncError as e:
         status='error'; counts['errors']+=1; logs.append(str(e))
+    except HTTPException as e:
+        status='error'; counts['errors']+=1
+        logs.append(e.detail if isinstance(e.detail, str) and e.detail.startswith("Source directory or mount not found.")
+                    else 'Operation failed. Check paths, permissions and connection settings.')
     except Exception as e: status='error'; counts['errors']+=1; logs.append('Operation failed. Check paths, permissions and connection settings.')
     finally:
         if acquired:
@@ -1462,7 +1546,8 @@ def run_job(jid,analyze=False,retry_path=None):
         if status == "cancelled":
             progress.cancel_active_files()
         progress.update(phase="Cancelled" if status == "cancelled" else "Finished")
-        counts["progress"] = progress.snapshot()
+        with PROGRESS_LOCK:
+            counts["progress"] = progress_snapshot(progress.data, include_decisions=True)
     try:
         summary=json.dumps(counts)
         with db() as c:
@@ -1478,6 +1563,17 @@ def run_job(jid,analyze=False,retry_path=None):
     event('error' if status=='error' else 'info',
           f'{"Analysis" if analyze else "Sync"} for “{job_name}” {outcome}.')
     notify_run(jid,status,rid)
+    if status == "success" and not analyze and not retry_path:
+        with db() as c:
+            children = c.execute("""SELECT d.job_id FROM job_dependencies d JOIN jobs j ON j.id=d.job_id
+                WHERE d.parent_id=? AND j.enabled=1""", (jid,)).fetchall()
+        for child in children:
+            with GUARD:
+                busy = child["job_id"] in LOCKS
+            if busy:
+                event("info", "Dependent sync skipped because it is already active.")
+            else:
+                threading.Thread(target=run_job, args=(child["job_id"],), daemon=True).start()
     return {'run_id':rid,'status':status,'counts':counts,'logs':logs}
 
 def scheduled(jid):
@@ -1949,7 +2045,12 @@ def validate_job(job):
         if not dest.is_dir():
             raise HTTPException(400, "Destination must be a directory")
     if job.source_type == "local":
-        source = safe_path(job.source_mount, job.source_path)
+        try:
+            source = safe_path(job.source_mount, job.source_path)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise HTTPException(404, "Source directory or mount not found. Check the saved source path.") from None
+            raise
         if not source.is_dir() or (dest and storage.overlaps(source, dest)):
             raise HTTPException(400, "Choose separate, non-overlapping directories")
     else:
@@ -2037,6 +2138,8 @@ def update_job(jid,x:Job):
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
         c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (x.sync_mode, jid))
         save_directory_refs(c, jid, x)
+        current = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        operations_insights.record_revision(c, jid, dict(previous), dict(current))
     refresh_schedule();event('info',f'“{x.name}” was updated.');return {'status':'saved'}
 @app.get('/api/jobs/{jid}/failed-files')
 def failed_files(jid):
@@ -2105,6 +2208,9 @@ def duplicate_job(jid):
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid):
     with editable_job(jid) as c:
+        c.execute("DELETE FROM job_dependencies WHERE job_id=? OR parent_id=?", (jid, jid))
+        c.execute("DELETE FROM job_notice_types WHERE job_id=?", (jid,))
+        c.execute("DELETE FROM job_revisions WHERE job_id=?", (jid,))
         c.execute('delete from jobs where id=?',(jid,))
         c.execute('delete from state where job_id=?',(jid,))
         c.execute('delete from failed_files where job_id=?',(jid,))
@@ -2125,7 +2231,20 @@ def reset_job(jid):
 def runs(job_id:str|None=None):
     with db() as c:
         rows=c.execute('select * from runs where (? is null or job_id=?) order by start desc limit 100',(job_id,job_id)).fetchall()
-    return [dict(x) for x in rows]
+    return [public_run(x) for x in rows]
+
+
+def public_run(row):
+    result = dict(row)
+    # Decisions have their own paginated endpoint.
+    try:
+        summary = json.loads(result.get("summary") or "{}")
+        if isinstance(summary.get("progress"), dict) and "decisions" in summary["progress"]:
+            summary["progress"].pop("decisions")
+            result["summary"] = json.dumps(summary)
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return result
 
 @app.get('/api/runs/{rid}')
 def run_detail(rid: str):
@@ -2133,7 +2252,8 @@ def run_detail(rid: str):
         row = c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
     if row is None:
         raise HTTPException(404, "Run not found")
-    return dict(row)
+    return public_run(row)
+
 
 @app.get('/api/status')
 def status():
@@ -2153,6 +2273,7 @@ def status():
 def dashboard_overview(period: Literal["today", "week"] = "today"):
     with db() as c:
         return dashboard.overview(c, app_timezone(), period)
+
 
 @app.get('/api/settings')
 def settings(request: Request):
@@ -2254,6 +2375,31 @@ def profile_settings(data:ProfileSettings, request: Request):
     uid = request.state.user["id"]
     save_preference('profile' if uid == 1 else f'profile:{uid}',data.model_dump())
     event('info','User profile updated')
+    return {'status':'saved'}
+
+
+class UserTheme(BaseModel):
+    theme: Literal['dark', 'light', 'windows95'] = 'dark'
+    dark_palette: Literal['mint','ocean','violet','amber','rose','teal','indigo','lime','custom'] = 'mint'
+    light_palette: Literal['mint','ocean','violet','amber','rose','teal','indigo','lime','custom'] = 'mint'
+    dark_custom: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    light_custom: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    windows95_unlocked: bool = False
+
+
+@app.get('/api/settings/theme')
+def user_theme(request: Request):
+    uid = request.state.user['id']
+    return preference(f'theme:{uid}', UserTheme().model_dump())
+
+
+@app.put('/api/settings/theme')
+def save_user_theme(data: UserTheme, request: Request):
+    if data.theme == 'windows95' and not data.windows95_unlocked:
+        raise HTTPException(400, 'Unlock Windows 95 before selecting it.')
+    if (data.dark_palette == 'custom' and not data.dark_custom) or (data.light_palette == 'custom' and not data.light_custom):
+        raise HTTPException(400, 'Choose a custom accent color.')
+    save_preference(f"theme:{request.state.user['id']}", data.model_dump())
     return {'status':'saved'}
 
 @app.put('/api/settings/notifications/{provider}')
@@ -2441,9 +2587,7 @@ def notify_backup(status, trigger, archive=None):
             lines.append("🔴 Check backup folder permissions and available space.")
         for provider, config in notification_config().items():
             if provider in ("telegram", "gotify") and config.get("enabled"):
-                try:
-                    send_notice(provider, config, "\n".join(lines))
-                except Exception:
+                if not notice_delivery.deliver(provider, config, "\n".join(lines), status, None, send_notice, db):
                     event("error", provider + " backup notification delivery failed")
     except Exception:
         event("error", "Backup notification could not be prepared")
@@ -2671,7 +2815,7 @@ def check_updates():
 def list_files(mount:str,path:str=''):
     f=safe_path(mount,path)
     if not f.is_dir():raise HTTPException(400,'Not a folder')
-    return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold()))]}
+    return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold())) if x.name.casefold() not in {'.cink-partials','.cink-trash'}]}
 @app.get('/api/properties')
 def properties(mount:str,path:str):
     p=safe_path(mount,path);s=p.stat();return {'name':p.name or mount,'type':'folder' if p.is_dir() else 'file','size':s.st_size,'modified':s.st_mtime,'readable':os.access(p,os.R_OK),'writable':os.access(p,os.W_OK)}
@@ -3059,3 +3203,8 @@ def index(request: Request):
         return HTMLResponse(legacy.replace("</head>", '<script defer src="/static/ui-bridge.js"></script></head>'),
                             headers={"Cache-Control": "no-store"})
     return FileResponse(Path(__file__).parent/'static'/'index.html', headers={"Cache-Control": "no-store"})
+
+
+# Register operational routes after core services are defined.
+from .operations_routes import router as operations_router
+app.include_router(operations_router)

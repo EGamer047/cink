@@ -10,7 +10,7 @@ function guardUserRoute(){
  const role=authState?.role
  if(!role||role==='admin')return
  const section=location.hash.slice(1).split('/')[1]
- if(page===6||(role==='general'&&[2,3].includes(page))||(page===4&&section&&!['profile','security'].includes(section))){
+ if(page===6||(role==='general'&&[2,3].includes(page))||(page===4&&section&&!['profile','security','theme'].includes(section))){
   setRoute(0)
  }
 }
@@ -38,7 +38,7 @@ function usersPage(){
  return '<section class="users-page"><header><div><h2>User management</h2><p>Manage accounts, access and sign-in security.</p></div><button class="primary users-button" data-do="user-create">'+userIcon('plus')+'Add user</button></header>'+
  (usersError?'<p role="alert">'+esc(usersError)+'</p>':'')+(usersLoading?'<p>Loading users…</p>':'')+'<div class="users-list">'+
  managedUsers.map(u=>'<article><header><span class="users-avatar">'+avatarMarkup(u.avatar,u.username)+'</span><div><h3>'+esc(u.username)+'</h3><div class="users-badges">'+userBadge(userRoleLabels[u.role],u.role)+userBadge(u.enabled?'Enabled':'Disabled',u.enabled?'good':'muted')+'</div></div></header>'+
- '<dl>'+[['clock','Last login',u.last_login?new Date(u.last_login*1000).toLocaleString():'Never'],['alert','Failed password attempts',u.failed_attempts],['shield','MFA',userBadge(u.mfa_enabled?'Configured':u.force_mfa?'Required':'Not configured',u.mfa_enabled?'good':u.force_mfa?'warn':'muted')],['lock','Password change',userBadge(u.must_change?'Required':'Not required',u.must_change?'warn':'muted')]].map(([i,l,v])=>'<div><dt>'+userIcon(i)+l+'</dt><dd>'+v+'</dd></div>').join('')+'</dl><div class="users-actions">'+
+ '<dl>'+[['clock','Last login',u.last_login?formatAppDate(new Date(u.last_login*1000)):'Never'],['alert','Failed password attempts',u.failed_attempts],['shield','MFA',userBadge(u.mfa_enabled?'Configured':u.force_mfa?'Required':'Not configured',u.mfa_enabled?'good':u.force_mfa?'warn':'muted')],['lock','Password change',userBadge(u.must_change?'Required':'Not required',u.must_change?'warn':'muted')]].map(([i,l,v])=>'<div><dt>'+userIcon(i)+l+'</dt><dd>'+v+'</dd></div>').join('')+'</dl><div class="users-actions">'+
  [['edit','Edit access','edit'],['password','Reset password','key'],['mfa','Reset MFA','shield'],['delete','Delete','trash']].filter(([a])=>a!=='mfa'||u.mfa_enabled).map(([a,l,i])=>'<button class="users-button '+(a==='delete'?'danger':'')+'" data-do="user-'+a+' '+u.id+'">'+userIcon(i)+l+'</button>').join('')+'</div></article>').join('')+'</div></section>'
 }
 document.addEventListener('click',e=>{

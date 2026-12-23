@@ -175,7 +175,7 @@ dialog.dashboard-dialog .run-status-link[data-status="Analyzed"]{color:var(--pur
 .sync-editor-dialog .sync-mode-card input{grid-column:1;grid-row:1}
 .sync-editor-dialog .sync-mode-card svg{grid-column:1;grid-row:2;width:26px;height:26px}
 .sync-editor-dialog .sync-mode-card span{grid-column:2;grid-row:2}
-.sync-editor-dialog .directory-choice{display:grid;gap:8px;margin:0;padding:18px}
+.sync-editor-dialog .directory-choice{display:grid;gap:8px;margin:0;padding:0}
 .sync-editor-dialog .directory-choice .link{justify-self:start;color:var(--mint)}
 .sync-editor-dialog .sync-settings-box{margin:0;padding:18px;display:grid;gap:10px}
 .sync-editor-dialog .job-editor details{padding:8px 0}
@@ -370,4 +370,39 @@ html[data-cink-theme] .cink-react .jobs-table .icon-action[data-action="edit"] s
  .cink-react .dashboard-cards #network-chart > header > div > p {white-space:nowrap}
  .cink-react .dashboard-cards #network-chart > header > :last-child {flex:none;white-space:nowrap;font-size:14px}
  .cink-react .dashboard-cards .stat {padding:12px;min-height:95px}
+}
+
+/* Keep the sync and management controls in separate, non-overlapping tracks. */
+html .cink-react .jobs-table .grouped-actions,
+html .cink-react .jobs-table .action-headings {
+ grid-template-columns:132px 166px;
+ gap:8px;
+}
+html .cink-react .jobs-table .action-group>div {
+ display:flex;
+ gap:4px;
+ flex-wrap:nowrap;
+}
+html .cink-react .jobs-table .action-group .icon-action {
+ flex:0 0 30px;
+ width:30px;
+ min-width:30px;
+ height:32px;
+ min-height:32px;
+ padding:5px;
+}
+@media(max-width:870px) {
+ html .cink-react .jobs-table .grouped-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+ }
+ html .cink-react .jobs-table .action-group>div {flex-wrap:wrap;gap:6px}
+ html .cink-react .jobs-table .action-group .icon-action {
+  flex:0 0 40px;
+  width:40px;
+  min-width:40px;
+  height:40px;
+  min-height:40px;
+ }
 }

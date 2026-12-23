@@ -2,6 +2,8 @@ let authState=null
 let idleMinutes=5,lastActivity=0,activitySent=0,activityTimer
 function lockSession(){
  signedIn=false
+ legacyThemeUser=null
+ pendingUserTheme=null
  authState=null
  jobs=[];sources=[];mounts=[];runs=[];active=[];liveProgress={};dashboardData=null
  seenRunStates=null

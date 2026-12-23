@@ -1,3 +1,4 @@
+import {displayTimestamp} from "../dateFormat";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest } from "../api";
 import { Modal } from "../Modal";
@@ -30,7 +31,7 @@ const paths:Record<string,React.ReactNode> = {
 };
 function Icon({name}:{name:string}) {return <svg className="users-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>}
 function Badge({children,tone="muted"}:{children:React.ReactNode;tone?:string}){return <span className={"users-badge "+(["general","network","admin"].includes(tone)?"role-":"")+tone}>{children}</span>}
-function stamp(value:number|null){return value?new Date(value*1000).toLocaleString():"Never"}
+function stamp(value:number|null){return value?displayTimestamp(new Date(value*1000)):"Never"}
 function Secret({label,value,onChange,minLength=12}:{label:string;value:string;onChange:(s:string)=>void;minLength?:number}){
  const [visible,setVisible]=useState(false);
  return <label>{label}<span className="password-wrap"><input type={visible?"text":"password"} autoComplete="new-password" value={value} required minLength={minLength} onChange={e=>onChange(e.target.value)}/><button type="button" className="password-preview" aria-label={(visible?"Hide ":"Show ")+label} onClick={()=>setVisible(!visible)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{visible&&<path d="m3 3 18 18"/>}</svg></button></span></label>;
@@ -40,6 +41,17 @@ export function UsersPage(){
  const [users,setUsers]=useState<User[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [action,setAction]=useState<Action|null>(null),[username,setUsername]=useState(""),[role,setRole]=useState<Role>("general"),[enabled,setEnabled]=useState(true),[force,setForce]=useState(false),[password,setPassword]=useState(""),[confirm,setConfirm]=useState(""),[busy,setBusy]=useState(false),[formError,setFormError]=useState("");
  const [usernameError,setUsernameError]=useState("");
+ const [resetUser,setResetUser]=useState<User|null>(null);
+ async function resetOnboarding(){
+  if(!resetUser)return;
+  setBusy(true);
+  try{
+   await apiRequest("users/"+resetUser.id+"/onboarding/reset","POST");
+   setNotice("Onboarding reset for "+resetUser.username+".");setResetUser(null);
+   window.dispatchEvent(new Event("cink-onboarding-reset"));
+  }catch(e){setNotice("");setError(e instanceof Error?e.message:String(e));setResetUser(null)}
+  finally{setBusy(false)}
+ }
  const load=()=>apiRequest<{users:User[]}>("users").then(d=>{setUsers(d.users);setError("")}).catch(e=>setError(e.message)).finally(()=>setLoading(false));
  useEffect(()=>{void load()},[]);
  function open(a:Action){setAction(a);setUsername(a.user?.username||"");setRole(a.user?.role||"general");setEnabled(a.user?.enabled??true);setForce(a.user?.force_mfa||false);setPassword("");setConfirm("");setFormError("");setUsernameError("")}
@@ -59,11 +71,12 @@ export function UsersPage(){
   }catch(e){const message=(e as Error).message;if(action.kind==="create"&&message.toLowerCase().includes("username"))setUsernameError(message);else setFormError(message)}finally{setBusy(false)}
  }
  const confirmOnly=action?.kind==="mfa"||action?.kind==="delete";
- return <section className="users-page"><header><div><h2>User management</h2><p>Manage accounts, access and sign-in security.</p></div><button className="primary users-button" onClick={()=>open({kind:"create"})}><Icon name="plus"/>Add user</button></header>
+ return <section data-tour="users-list" data-tour-ready={!loading} className="users-page"><header><div><h2>User management</h2><p>Manage accounts, access and sign-in security.</p></div><button className="primary users-button" onClick={()=>open({kind:"create"})}><Icon name="plus"/>Add user</button></header>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {loading?<p role="status">Loading users…</p>:!users.length?<p>No users found.</p>:<div className="users-list">{users.map(u=><article key={u.id}><header><span className="users-avatar"><ProfileAvatar avatar={u.avatar||null} username={u.username}/></span><div><h3>{u.username}</h3><div className="users-badges"><Badge tone={u.role}><Icon name="shield"/>{labels[u.role]}</Badge><Badge tone={u.enabled?"good":"muted"}>{u.enabled?"Enabled":"Disabled"}</Badge></div></div></header>
  <dl><div><dt><Icon name="clock"/>Last login</dt><dd>{stamp(u.last_login)}</dd></div><div><dt><Icon name="alert"/>Failed password attempts</dt><dd>{u.failed_attempts}</dd></div><div><dt><Icon name="shield"/>MFA</dt><dd><Badge tone={u.mfa_enabled?"good":u.force_mfa?"warn":"muted"}>{u.mfa_enabled?"Configured":u.force_mfa?"Required":"Not configured"}</Badge></dd></div><div><dt><Icon name="lock"/>Password change</dt><dd><Badge tone={u.must_change?"warn":"muted"}>{u.must_change?"Required":"Not required"}</Badge></dd></div></dl>
- <div className="users-actions">{([["edit","Edit access","edit"],["password","Reset password","key"],["mfa","Reset MFA","shield"],["delete","Delete","trash"]] as const).filter(([kind])=>kind!=="mfa"||u.mfa_enabled).map(([kind,label,icon])=><button key={kind} className={"users-button "+(kind==="delete"?"danger":"")} onClick={()=>open({kind,user:u})}><Icon name={icon}/>{label}</button>)}</div></article>)}</div>}
+ <div className="users-actions">{([["edit","Edit access","edit"],["password","Reset password","key"],["mfa","Reset MFA","shield"],["delete","Delete","trash"]] as const).filter(([kind])=>kind!=="mfa"||u.mfa_enabled).map(([kind,label,icon])=><button key={kind} className={"users-button "+(kind==="delete"?"danger":"")} onClick={()=>open({kind,user:u})}><Icon name={icon}/>{label}</button>)}<button className="users-button" onClick={()=>{setError("");setNotice("");setResetUser(u)}}><Icon name="clock"/>Reset onboarding</button></div></article>)}</div>}
+ {resetUser&&<Modal title="Reset onboarding" onClose={()=>{if(!busy)setResetUser(null)}}><div className="users-form users-confirm"><p>Reset guided tour progress for {resetUser.username}? Their tours will be available again from the beginning.</p><footer><button disabled={busy} onClick={()=>setResetUser(null)}>Cancel</button><button className="primary" disabled={busy} onClick={()=>void resetOnboarding()}>Reset onboarding</button></footer></div></Modal>}
  {action&&<Modal title={({create:"Add user",edit:"Edit user access",password:"Reset user password",mfa:"Reset user MFA",delete:"Delete user"})[action.kind]} onClose={()=>{if(!busy)setAction(null)}}>
  <form className={"users-form "+(confirmOnly?"users-confirm":"")} onSubmit={submit}>
  {action.kind==="create"&&<label>Username<input value={username} onChange={e=>{setUsername(e.target.value);setUsernameError("")}} autoComplete="off" required aria-invalid={!!usernameError||undefined}/>{usernameError&&<small className="field-error" role="alert">{usernameError}</small>}</label>}

@@ -16,7 +16,7 @@ Batch 09 covers cron, intervals, next runs, timezone changes, overlap and restar
 
 ### What the next agent inherits
 
-- **Foundation and deployment.** FastAPI, SQLite schema 2, a separate credential key and single-worker Docker Compose deployment. The Batch 03 suite passed all 18 tests in Linux AMD64 Docker and emulated Linux ARM64. Physical Pi validation remains open. See the [README](README.md) for build and test commands.
+- **Foundation and deployment.** FastAPI, SQLite schema 2, a separate credential key and single-worker Docker Compose deployment. The Batch 03 suite passed all 18 tests in Linux AMD64 Docker and emulated Linux ARM64. Physical Pi validation remains open. See the [README](../../../README.md) for build and test commands.
 - **One-way jobs.** Copy is the default for new and migrated jobs. Opt-in Mirror (`delete_extras`) moves eligible destination-only files into `.cink-trash/<run-id>/` under the destination. Analyze previews removals. Hidden paths, conflict copies and excluded files are retained. Two-way sync is future work.
 - **Latest live fix.** The local UI showed Mirror while an older backend on port 8080 silently ignored it. The backend was restarted and the editor now checks server support before saving Mirror. Temporary paused jobs verified persistence on create and edit through the live API. All three existing job IDs were preserved. Browser interaction was not retested end to end.
 - **Windows development instance.** The active database for the local server at `http://localhost:8080` is `data/cink-state/sync.sqlite3`. Use `data/cink-state` for its `APP_DATA_DIR`. The original database remains at `data/sync.sqlite3`. Docker uses its own `app_data` volume. Use isolated storage for development tests.

@@ -230,12 +230,16 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
                     if retry_path and rel != retry_path and not retry_path.startswith(rel + "/"):
                         continue
                     if not storage.selected(job, rel, directory):
+                        if not directory and hasattr(progress, "decision"):
+                            progress.decision(rel, "skip", "Excluded by path patterns or hidden-file rules.")
                         continue
                     existing = dest_entries.get(name)
                     if existing and existing[0] != directory:
                         raise remote_write.RemoteSyncError("File and folder collision.")
                     if directory:
                         if not existing:
+                            if hasattr(progress, "decision"):
+                                progress.decision(rel, "folder", "Destination folder is missing.")
                             plan.write(json.dumps([rel, True, size, mtime]) + "\n")
                             counts["planned_folders"] += 1
                         scan(rel, bool(existing))
@@ -244,13 +248,19 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
                             found = True
                         progress.discover(rel, False, size)
                         if unchanged(size, mtime, existing, states.get(rel), history.get(rel)):
+                            if hasattr(progress, "decision"):
+                                progress.decision(rel, "skip", "Destination already matches.")
                             counts["skipped"] += 1
                             progress.finish_file(rel, "Skipped")
                             if not analyze:
                                 remember(api, job["id"], rel, size, mtime, existing)
                             continue
                         progress.plan_file(size)
+                        if hasattr(progress, "decision"):
+                            progress.decision(rel, "update" if existing else "create", "Destination differs." if existing else "Destination file is missing.")
                         plan.write(json.dumps([rel, False, size, mtime]) + "\n")
+                    elif hasattr(progress, "decision"):
+                        progress.decision(rel, "skip", file_rules.exclusion_reason(rules, rel, size, mtime, now) or "Excluded by file rules.")
             scan()
             if retry_path and not found:
                 raise remote_write.RemoteSyncError("The selected source file was not found.")

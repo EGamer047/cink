@@ -5,6 +5,7 @@ import "./controls-parity.css";
 import {useEffect,useState,useRef} from "react";
 import {Button,Box,Text,Stack} from "@chakra-ui/react";
 import {apiRequest} from "../api";
+import {waitForOperation} from "../files/sourceRequest";
 export function GeneralControls({data,onSaved,mfa=false}:{data:Record<string,any>;onSaved:()=>void;mfa?:boolean}) {
  const [form,setForm]=useState(data),[error,setError]=useState(""),[usage,setUsage]=useState<{bytes:number;files:number;runs:number}|null>(null);
  useEffect(()=>setForm(data),[data]);
@@ -13,7 +14,7 @@ export function GeneralControls({data,onSaved,mfa=false}:{data:Record<string,any
  const set=(k:string,v:unknown)=>setForm(f=>({...f,[k]:v}));
  const zones=Array.from(new Set([form.timezone||"UTC","UTC",...(Intl.supportedValuesOf?.("timeZone")||["Asia/Colombo","Europe/London","America/New_York"])])).sort();
  const dates=[["short","Localized short"],["long","Localized long"],["iso","YYYY-MM-DD · 2026-12-20"],["dmy","DD/MM/YYYY · 20/12/2026"],["mdy","MM/DD/YYYY · 12/20/2026"],["dmy-dash","DD-MM-YYYY · 20-12-2026"],["day-month","20 Dec 2026"],["month-day","Dec 20, 2026"]];
- async function save(){try{await apiRequest("settings/general","PUT",{timezone:form.timezone,idle_minutes:Number(form.idle_minutes),clock_hours:form.clock_hours,clock_date:form.clock_date,dashboard_show_manual:!!form.dashboard_show_manual});onSaved();window.dispatchEvent(new Event("cink-settings-change"));setError("");notify("General settings saved.")}catch(e){setError((e as Error).message)}}
+ async function save(){try{await waitForOperation(()=>apiRequest("settings/general","PUT",{timezone:form.timezone,idle_minutes:Number(form.idle_minutes),clock_hours:form.clock_hours,clock_date:form.clock_date,dashboard_show_manual:!!form.dashboard_show_manual}));onSaved();window.dispatchEvent(new Event("cink-settings-change"));setError("");notify("General settings saved.")}catch(e){setError((e as Error).message)}}
  return <Stack className="general-controls" gap="4"><Text color="fg.muted">Configure the time zone used by schedules and activity.</Text>
  <form className="settings-form" onSubmit={e=>{e.preventDefault();void save()}}><Stack gap="3">
  <label>Application time zone<select aria-label="Application time zone" value={form.timezone||"UTC"} onChange={e=>set("timezone",e.target.value)}>{zones.map(z=><option key={z} value={z}>{z.replaceAll("_"," ")}</option>)}</select></label>
@@ -27,7 +28,7 @@ export function GeneralControls({data,onSaved,mfa=false}:{data:Record<string,any
  <Button className="primary" type="submit" alignSelf="start">Save general settings</Button></Stack></form>
  <Box className="box controls-box"><Text fontWeight="bold">Critical-action verification</Text><Switch checked={data.critical_verification!==false} onChange={setPending}>Require verification for critical actions</Switch><small>When enabled, creating or downloading backups, saving backup settings, and setting up or changing the backup password require your Cink login password and an MFA code if configured. Restoring a backup and changing this setting always require verification.</small></Box>
  <Box className="box controls-box"><Text fontWeight="bold">Lifetime sync usage</Text><small>Across all sync jobs. Transfer size includes partial transfers.</small>{usage?<div className="usage-grid">{[["Data transferred",formatBytes(usage.bytes),"blue"],["Files copied",String(usage.files),"purple"],["Sync runs",String(usage.runs),"mint"]].map(([label,value,color],i)=><div className="metric-card" key={label} style={{"--metric-color":"var(--"+color+")"} as React.CSSProperties}><div className="metric-title">{label}</div><div className="metric-value"><span className="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d={["M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4","M6 3h8l4 4v14H6zM14 3v5h4","M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6"][i]}/></svg></span><strong>{value}</strong></div></div>)}</div>:<Text>Loading usage statistics</Text>}</Box>
- {pending!==null&&<CriticalDialog enabled={pending} mfa={mfa} onClose={()=>setPending(null)} onConfirm={async(password,code)=>{await apiRequest("settings/critical-verification","PUT",{enabled:pending,password,code});setPending(null);onSaved()}}/>}
+ {pending!==null&&<CriticalDialog enabled={pending} mfa={mfa} onClose={()=>setPending(null)} onConfirm={async(password,code)=>{await waitForOperation(()=>apiRequest("settings/critical-verification","PUT",{enabled:pending,password,code}));setPending(null);onSaved()}}/>}
  {error&&<Text role="alert">{error}</Text>}</Stack>
 }
 

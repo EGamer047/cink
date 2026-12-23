@@ -65,3 +65,13 @@ html[data-theme="windows95"] .toast-item{border:2px outset #fff;border-left:4px 
 .notice-menu.react-notice .notice-entry.error .notice-kind-icon {color:var(--red)}
 .notice-menu.react-notice .notice-entry.warning .notice-kind-icon {color:var(--gold)}
 .notice-menu.react-notice .notice-entry.info {border-left-color:var(--blue)}
+
+.notice-menu.react-notice {display:flex;flex-direction:column;overflow:hidden}
+.react-notice .notice-list {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;scrollbar-gutter:stable}
+.react-notice .notice-entry.is-unread {background:color-mix(in srgb,var(--blue) 9%,var(--card))}
+.notice-unread-dot {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);margin-right:6px;vertical-align:middle}
+.notice-read-state {font-size:11px;color:var(--soft)}
+.notice-read-state button {padding:0;border:0;background:none;color:var(--blue);font-size:11px;text-decoration:underline}
+
+.react-notice .notice-list {scrollbar-gutter:auto;padding:8px 12px;box-sizing:border-box}
+.react-notice .notice-entry {box-sizing:border-box;min-width:0}

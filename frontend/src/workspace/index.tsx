@@ -1,21 +1,33 @@
+import {useTourSample} from "../onboarding/tourSample";
+import { Onboarding } from "../onboarding/Onboarding";
+import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
 import CloseIcon from "../CloseIcon";
+import { FeatureIcon } from "../FeatureIcon";
 import { Modal } from "../Modal";
-import { formatDate as formatWorkspaceDate } from "../dateFormat";
+import { formatDate } from "../dateFormat";
 import {readClockPreferences,saveClockPreferences,type ClockPreferences} from "../clockPreferences";
 import type { Directory, Mount, Connection } from "../files/Directories";
 import { createPortal } from "react-dom";
-const displayClock=readClockPreferences()||{timezone:"UTC",clock_hours:"24",clock_date:"short"};
+const getDisplayClock=()=>readClockPreferences()||{timezone:"UTC",clock_hours:"24",clock_date:"short"};
 import "./parity.css";
+import "./parity-overrides.css";
+import "./search-storage.css";
 import { schedule } from "./schedule";
 import { apiRequest } from "../api"
 import {useWorkspaceSession} from "../sessionContext"
 import { setThemePreference } from "../theme"
 import { SyncEditor } from "./SyncEditor"
+import { SyncGuide, type GuideValues } from "./SyncGuide";
+import { DependencyControl } from "./DependencyControl";
+import { JobNoticeControl } from "./JobNoticeControl";
+import { JobRevisions } from "./JobRevisions";
 import { requestPageAction, listenPageAction } from "../pageActions"
 import { NotificationHistory, notify } from "../notifications"
 import { ProfileAvatar } from "../settings/AvatarControls"
 import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
+import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
+import { ConflictOutcomes } from "./ConflictOutcomes"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
 
@@ -55,6 +67,14 @@ function Icon({path,color}:{path:string;color?:string}) {
 export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;enabledPages?:string[]}) {
  const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(()=>localStorage.getItem("nav-collapsed")==="true");
  const [mobile,setMobile]=useState(()=>matchMedia("(max-width:870px)").matches);
+ const headerRef=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  const header=headerRef.current,main=header?.parentElement;
+  if(!header||!main)return;
+  const measure=()=>main.style.setProperty("--workspace-header-height",header.getBoundingClientRect().height+"px");
+  measure();const observer=new ResizeObserver(measure);observer.observe(header);
+  return()=>{observer.disconnect();main.style.removeProperty("--workspace-header-height")};
+ },[]);
  const menuButton=useRef<HTMLButtonElement>(null), closeButton=useRef<HTMLButtonElement>(null);
  const wasOpen=useRef(false);
  const [clock,setClock]=useState(new Date()),[theme,setTheme]=useState(()=>localStorage.getItem("theme")||"dark");
@@ -81,7 +101,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
  },[]);
  useEffect(()=>{
   let live=true;
-  const load=()=>{void request<ClockPreferences>("settings").then(v=>{if(live&&v.timezone){const next={timezone:v.timezone,clock_hours:v.clock_hours,clock_date:v.clock_date};setClockConfig(next);Object.assign(displayClock,next);saveClockPreferences(next)}}).catch(()=>{})};
+  const load=()=>{void request<ClockPreferences>("settings").then(v=>{if(live&&v.timezone){const next={timezone:v.timezone,clock_hours:v.clock_hours,clock_date:v.clock_date};setClockConfig(next);saveClockPreferences(next)}}).catch(()=>{})};
   load();window.addEventListener("focus",load);window.addEventListener("cink-settings-change",load);
   return()=>{live=false;window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
  },[])
@@ -128,15 +148,15 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   </aside>
   {open&&<div id="shade" onClick={()=>{setOpen(false);menuButton.current?.focus()}}/>}
   {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
-  <ChartTooltips/><main inert={open&&mobile}><header className="workspace-header"><button ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
-   <h1>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatWorkspaceDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
-   <NotificationHistory/>
+  <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
+   <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
+   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role}/><NotificationHistory/>
    <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
    <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
    <button id="logout-button" aria-label="Sign out" title="Sign out" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><Icon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></button>
-   {current==="sync"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
-   {current==="directories"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
-   {current==="sources"&&<Button className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}
+   {current==="sync"&&<Button data-tour="sync-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
+   {current==="directories"&&<Button data-tour="directory-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
+   {current==="sources"&&<Button data-tour="source-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}
   </header><div id="view">{children}</div></main>
  </div>
 }
@@ -165,16 +185,28 @@ export function Dashboard() {
  const [progressView,setProgressView]=useState<{job:Job;progress?:Record<string,unknown>}|null>(null);
  const openProgress=(job:Job)=>setProgressView({job,progress:status.progress[job.id]});
  const [showManual,setShowManual]=useState(false)
+ const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState("");
+ const [available,setAvailable]=useState({recovery:false,conflicts:false});
+ useEffect(()=>{let live=true;const load=()=>void request<typeof available>("operations/availability")
+  .then(v=>{if(live)setAvailable(v)}).catch(()=>{if(live)setAvailable({recovery:false,conflicts:false})});
+  load();const timer=setInterval(load,30000);return()=>{live=false;clearInterval(timer)}},[]);
+ useEffect(()=>{let live=true;const load=()=>{void request<JobHealth[]>("operations/health").then(h=>{if(live){setHealth(h);setHealthError("")}}).catch(e=>{if(live)setHealthError(e.message)})};load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer)}},[]);
  const [clockConfig,setClockConfig]=useState({clock_hours:"24",clock_date:"short"})
  useEffect(()=>{void request<{dashboard_show_manual?:boolean;clock_hours:string;clock_date:string}>("settings").then(v=>{setShowManual(!!v.dashboard_show_manual);setClockConfig(v)}).catch(()=>{})},[])
  const [period,setPeriod]=useState<"today"|"week">("today"),[data,setData]=useState<DashboardData|null>(null),[failure,setFailure]=useState("")
  useEffect(()=>{let live=true;const load=()=>request<DashboardData>("dashboard?period="+period).then(d=>{if(live){setData(d);setFailure("")}}).catch(e=>{if(live)setFailure(e.message)});void load();const t=setInterval(()=>void load(),10000);return()=>{live=false;clearInterval(t)}},[period])
  return <div className="stack dashboard-cards">
   {(error||failure)&&<Text color="fg.error" role="alert">{error||failure}</Text>}
-  <Flex justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
+  <section data-tour="dashboard-intro" className="stack dashboard-intro" aria-label="Dashboard overview">
+  <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
   <div className="tabs" aria-label="Dashboard period">{(["today","week"] as const).map(p=><button key={p} type="button" aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</button>)}</div></Flex>
-  <div className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{n}</strong></div></article>)}</div>
+  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{n}</strong></div></article>)}</div>
+  </section>
 
+  {health.some(h=>h.state==="attention")&&<article><header><h2>Jobs needing attention</h2></header>
+   {health.filter(h=>h.state==="attention").map(h=><div className="line attention-job" key={h.id}><span className="tint" style={{color:"var(--red)"}}><Icon path={statusIcons.error[1]}/></span><div className="grow"><b>{h.name}</b><small>{h.consecutive_failures} consecutive failed or interrupted run(s)</small></div><a className="attention-action" href={"/ui/sync?job="+encodeURIComponent(h.id)}><Icon path={infoIcon}/>View job</a></div>)}
+  </article>}
+  {healthError&&<Text color="fg.error" role="alert">{healthError}</Text>}
   {!!status.active.length&&<article className="dashboard-active"><header><h2>In progress</h2></header>{jobs.filter(j=>status.active.includes(j.id)).sort((a,b)=>Number(status.progress[a.id]?.start||0)-Number(status.progress[b.id]?.start||0)).map((j,i)=>{
    const p=status.progress[j.id],total=Number(p?.bytes_planned||0),done=Number(p?.bytes_done||0),percent=total?Math.min(100,100*done/total):0;
    const elapsed=p?.start?Math.max(0,Date.now()/1000-Number(p.start)):p?.elapsed;
@@ -189,7 +221,10 @@ export function Dashboard() {
    <DashboardCharts buckets={data?.buckets??[]} totals={data?.totals??{}} files={data?.files??0} skipped={data?.skipped??0} weekly={period==="week"}/>
 </div>
   <div className="grid">
-   <Card><header><h2>Recent activity</h2><HistoryButton/></header>
+   <Card><header data-tour="dashboard-activity" className="recent-activity-header"><h2>Recent activity</h2><div className="dashboard-operations">
+    <OperationsCenter/>
+    {available.recovery&&<RecoveryBrowser/>}{available.conflicts&&<ConflictBrowser/>}
+   </div></header>
    {data?.recent?.slice(0,5).map(r=><div className="line" key={r.id}><span className="tint" style={{color:r.status==="error"?"var(--red)":r.status==="interrupted"?"var(--blue)":r.status==="success"?"var(--mint)":r.status==="analyzed"?"var(--purple)":"var(--gold)"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow"><b>{jobs.find(j=>j.id===r.job_id)?.name??r.job_id}</b><small>{stampRun(r.start,status.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}
    {!data?.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
    <Card><header><h2>{showManual?"Sync Jobs":"Schedules"}</h2><a className="link" href="/ui/sync">View jobs</a></header>
@@ -205,6 +240,7 @@ export function Dashboard() {
  </div>
 }
 export function SyncPage() {
+ const tourSample=useTourSample();
  const {jobs,status,error,action,refresh}=useWorkspace()
  const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
  const [locationError,setLocationError]=useState("");
@@ -213,20 +249,28 @@ export function SyncPage() {
   if(live){setLocations({directories,mounts,sources});setLocationError("")}
  }).catch(e=>{if(live)setLocationError(e.message||"Sync folder information could not be loaded.")});return()=>{live=false}},[jobs.length]);
  const [editor,setEditor]=useState<Job|null|undefined>(undefined)
+ const [guiding,setGuiding]=useState(false),[initial,setInitial]=useState<GuideValues|undefined>();
  const [detail,setDetail]=useState(()=>new URLSearchParams(location.search).get("job"))
+ const [selectedRun,setSelectedRun]=useState(()=>new URLSearchParams(location.search).get("run"))
  function closeDetail(){setDetail(null);if(location.search){history.replaceState(null,"",location.pathname)}}
- useEffect(()=>listenPageAction("cink-new-sync",()=>setEditor(null)),[])
- return <div className="stack">{(error||locationError)&&<Text role="alert" color="fg.error">{error||locationError}</Text>}
-
- {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} timezone={displayClock.timezone} onClose={()=>setEditor(undefined)} onSaved={()=>void refresh()}/>}
- {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
- <article><header><Heading size="lg">Sync jobs</Heading><HistoryButton/></header>
- {jobs.length?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
- {jobs.map(j=><div key={j.id} className="jobs-row"><div className="job-overview"><b>{j.name}</b><small>{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"} · {status.active.includes(j.id)?"In progress":"Idle"}</small>
+ useEffect(()=>listenPageAction("cink-new-sync",()=>setGuiding(true)),[])
+ const exampleJob:Job={id:"tour-job",name:"Weekly media backup",enabled:false,sync_mode:"one_way",source_directory:"tour-src",dest_directory:"tour-dst",source_mount:"media",dest_mount:"downloads",source_path:"archive",dest_path:"backup"};
+ const exampleLocations:Locations={directories:[{id:"tour-src",name:"Media archive",mount:"media",connection_id:null,path:"archive"},{id:"tour-dst",name:"Backup folder",mount:"downloads",connection_id:null,path:"backup"}],mounts:[],sources:[]};
+ const showExample=tourSample==="sync-row"&&!jobs.length;
+ const renderJob=(j:Job,example=false)=><div key={j.id} className="jobs-row" data-tour-example={example||undefined} inert={example||undefined}><div className="job-overview"><b>{j.name}</b><small>{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"} · {!example&&status.active.includes(j.id)?"In progress":"Idle"}</small>
  <div className="job-schedule"><Icon path={clockIcon}/><span>{j.cron||j.interval?scheduleLabel(j):"Manual run"}</span></div>
- {j.next_run&&<small>Next · {stampRun(j.next_run,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small>}</div>
- <div className="job-path folder-pair"><JobFolder job={j} side="source" locations={locations}/><span className="folder-direction" role="img" aria-label={j.sync_mode==="two_way"?"Both directions":"To"}><Icon path={j.sync_mode==="two_way"?modeIcon:"M5 12h14m-6-6 6 6-6 6"}/></span><JobFolder job={j} side="dest" locations={locations}/></div>
- <div className="job-actions grouped-actions"><JobActionGroup job={j} active={status.active.includes(j.id)} action={action} progress={status.progress[j.id]} onEdit={()=>setEditor(j)} onDetails={()=>setDetail(j.id)}/></div></div>)}</div>:<div className="empty"><b>No sync jobs yet</b><p>Choose New sync job to connect two directories.</p></div>}</article></div>
+ {j.next_run&&<small>Next · {stampRun(j.next_run,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small>}</div>
+ <div className="job-path folder-pair"><JobFolder job={j} side="source" locations={example?exampleLocations:locations}/><span className="folder-direction" role="img" aria-label={j.sync_mode==="two_way"?"Both directions":"To"}><Icon path={j.sync_mode==="two_way"?modeIcon:"M5 12h14m-6-6 6 6-6 6"}/></span><JobFolder job={j} side="dest" locations={example?exampleLocations:locations}/></div>
+ <div className="job-actions grouped-actions"><JobActionGroup job={j} active={!example&&status.active.includes(j.id)} action={example?async()=>false:action} progress={status.progress[j.id]} onEdit={()=>{if(!example)setEditor(j)}} onDetails={()=>{if(!example)setDetail(j.id)}}/></div></div>;
+ return <div className="stack">{(error||locationError)&&<Text role="alert" color="fg.error">{error||locationError}</Text>}
+ {selectedRun&&<RunDetails id={selectedRun} label="Run details" autoOpen onClose={()=>{setSelectedRun(null);history.replaceState(null,"",location.pathname)}}/>}
+
+ {guiding&&<SyncGuide onClose={()=>setGuiding(false)} onSaved={()=>void refresh()} onDirect={()=>{setGuiding(false);setInitial(undefined);setEditor(null)}} onContinue={v=>{setInitial(v);setGuiding(false);setEditor(null)}}/>}
+ {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} initial={editor?undefined:initial} timezone={getDisplayClock().timezone} onClose={()=>{setEditor(undefined);setInitial(undefined)}} onSaved={()=>void refresh()}/>}
+ {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
+ <article data-tour="sync-jobs"><header><Heading size="lg">Sync jobs</Heading><HistoryButton/></header>
+ {(jobs.length||showExample)?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
+ {showExample?renderJob(exampleJob,true):jobs.map(j=>renderJob(j))}</div>:<div className="empty"><b>No sync jobs yet</b><p>Choose New sync job to connect two directories.</p></div>}</article></div>
 }
 
 
@@ -243,31 +287,74 @@ function ResourceMetrics({traffic}:{traffic:number[]}) {
  const path=smoothPath(rates.map((v,i)=>[100*i/Math.max(1,rates.length-1),95-85*v/max]))
  const unit=max>=1048576?1048576:1024,unitLabel=unit===1024?"KiB/s":"MiB/s";
  return <Stack gap="4"><Card id="network-chart"><Flex justify="space-between" align="center"><Box><Heading size="md">Transfer speed</Heading><Text color="fg.muted">All active sync payloads · 5-second average</Text></Box><Text fontWeight="bold">{((rates[rates.length-1]||0)/unit).toFixed(2)} {unitLabel}</Text></Flex>
- <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={path+" L100 95 L0 95 Z"} fill="url(#react-network-fill)"/><path d={path} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={new Date(Date.now()-(rates.length-1-i)*1000).toLocaleTimeString()+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
+ <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={path+" L100 95 L0 95 Z"} fill="url(#react-network-fill)"/><path d={path} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={displayTime(new Date(Date.now()-(rates.length-1-i)*1000))+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
 </Stack>
 }
 
 
-export function RunDetails({id,label,onOpen,onClose}:{id:string;label:string;onOpen?:()=>void;onClose?:()=>void}) {
+function RunLogDialog({runId,jobId,onClose}:{runId?:string;jobId?:string;onClose:()=>void}){
+ const [runs,setRuns]=useState<Run[]>([]),[selected,setSelected]=useState(runId||"");
+ const [run,setRun]=useState<Record<string,unknown>|null>(null),[error,setError]=useState(""),[loadingRuns,setLoadingRuns]=useState(!!jobId);
+ useEffect(()=>{if(!jobId)return;let live=true;void request<Run[]>("runs?job_id="+encodeURIComponent(jobId)).then(r=>{
+  if(live){setRuns(r);setSelected(r[0]?.id||"")}
+ }).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setLoadingRuns(false)});return()=>{live=false}},[jobId]);
+ useEffect(()=>{if(!jobId||!runs.some(r=>["running","queued","pending"].includes(r.status)))return;
+  let live=true,inFlight=false;
+  const timer=setInterval(()=>{if(inFlight)return;inFlight=true;
+   void request<Run[]>("runs?job_id="+encodeURIComponent(jobId)).then(rows=>{if(live)setRuns(rows)})
+    .catch(()=>{/* selected run reports request errors */}).finally(()=>{inFlight=false});
+  },2000);
+  return()=>{live=false;clearInterval(timer)};
+ },[jobId,runs]);
+ useEffect(()=>{if(!selected)return;let live=true,inFlight=false;setRun(null);setError("");
+  const refresh=async()=>{if(inFlight)return;inFlight=true;
+   try{const r=await request<Record<string,unknown>>("runs/"+encodeURIComponent(selected));if(!live)return;
+    setRun(r);setRuns(rows=>rows.map(row=>row.id===selected?{...row,status:String(r.status)}:row));
+    if(!["running","queued","pending"].includes(String(r.status)))clearInterval(timer);
+   }catch(e){if(live)setError((e as Error).message)}finally{inFlight=false}
+  };
+  const timer=setInterval(()=>void refresh(),2000);void refresh();
+  return()=>{live=false;clearInterval(timer)};
+ },[selected]);
+ let summary:Record<string,unknown>={};
+ try{if(run?.summary)summary=typeof run.summary==="string"?JSON.parse(run.summary):run.summary as Record<string,unknown>}catch{/* unavailable summary */}
+ const progress=summary.progress as Record<string,unknown>|undefined;
+ return <Modal title="Run log" wide onClose={onClose}><div className="run-log-dialog-content">
+  {jobId&&runs.length>0&&<label>Run<select value={selected} onChange={e=>setSelected(e.target.value)}>{runs.map(r=><option key={r.id} value={r.id}>{runLabel(r.status)} · {stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</option>)}</select></label>}
+  {error?<p role="alert">{error}</p>:loadingRuns?<p role="status">Loading runs…</p>:!selected&&jobId?<p>No runs recorded.</p>:!run?<p role="status">Loading log…</p>:<>
+   <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</p>
+   {progress?.mode==="analysis"&&<AnalysisResults id={selected}/>}
+   <ConflictOutcomes logs={String(run.logs||"")}/>
+   <details open={progress?.mode!=="analysis"}><summary>Raw run log</summary><pre>{String(run.logs||"No log entries")}</pre></details>
+  </>}
+ </div></Modal>
+}
+
+export function RunDetails({id,label,onOpen,onClose,autoOpen=false}:{id:string;label:string;onOpen?:()=>void;onClose?:()=>void;autoOpen?:boolean}) {
  const dialog=useRef<HTMLDialogElement>(null);
  const [run,setRun]=useState<Record<string,unknown>|null>(null);
  const [jobName,setJobName]=useState("Run details");
  const [error,setError]=useState("");
+ const [logOpen,setLogOpen]=useState(false);
  async function open(){
   setRun(null);setError("");onOpen?.();dialog.current?.showModal();
   try{const r=await request<Record<string,unknown>>("runs/"+encodeURIComponent(id));setRun(r);const jobs=await request<Job[]>("jobs");setJobName(jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job")}catch(e){setError((e as Error).message)}
  }
+ useEffect(()=>{if(autoOpen)void open()},[autoOpen]);
  let summary:Record<string,unknown>={};
  try{if(run?.summary)summary=typeof run.summary==="string"?JSON.parse(run.summary):run.summary as Record<string,unknown>}catch{/* unavailable summary */}
  const progress=summary.progress as Record<string,unknown>|undefined;
- return <><button className="link run-status-link" data-status={label} onClick={()=>void open()}>{label}</button>
+ return <>{!autoOpen&&<button className="link run-status-link" data-status={label} onClick={()=>void open()}>{label}</button>}
  {createPortal(<dialog className="dashboard-dialog" ref={dialog} onClose={onClose}>
  <header><h2>{jobName}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body">{error?<p role="alert">{error}</p>:run?<>
- <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)} · {displayClock.timezone}</p>
+ <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
+ {run.status==="error"&&<FailureHelp id={id}/>}
  <RunMetrics progress={progress} summary={summary} run={run}/>
- <h2>Run log</h2><pre>{String(run.logs||"No log entries")}</pre></>:<p>Loading…</p>}</div>
- </dialog>,document.body)}</>
+ {Array.isArray(progress?.phase_events)&&<details><summary>Execution timeline</summary><ol>
+ {(progress.phase_events as Array<{phase:string;at:number}>).map((event,i)=><li key={i}>{displayTime(new Date(event.at*1000))} · {event.phase}</li>)}</ol></details>}
+ <button onClick={()=>setLogOpen(true)}><Icon path={actionIcons.log}/> View run log</button></>:<p>Loading…</p>}</div>
+ </dialog>,document.body)}{logOpen&&<RunLogDialog runId={id} onClose={()=>setLogOpen(false)}/>}</>
 }
 export function RunMetrics({progress,summary={},run={},live=false}:{progress?:Record<string,unknown>;summary?:Record<string,unknown>;run?:Record<string,unknown>;live?:boolean}){
  const currents=Array.isArray(progress?.currents)&&progress.currents.length?progress.currents:progress?.current?[progress.current]:[];
@@ -277,21 +364,24 @@ export function RunMetrics({progress,summary={},run={},live=false}:{progress?:Re
  if(!progress)return <><div className="box">Transferred or planned {String(summary.downloaded||0)} · Skipped {String(summary.skipped||0)} · Conflicts {String(summary.conflicts||0)} · Errors {String(summary.errors||0)}</div><p>Detailed measurements were unavailable for this run.</p></>;
  return <>
  <div className="box run-metrics">
- <div className="run-timing"><div><small>Started</small><b>{stampRun(Number(progress.start||run.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</b></div>
- <div><small>Time zone</small><b>{displayClock.timezone}</b></div><div><small>Elapsed time</small><b>{duration(progress.elapsed)}</b></div></div>
+ <div className="run-timing"><div><small>Started</small><b>{stampRun(Number(progress.start||run.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</b></div>
+ <div><small>Time zone</small><b>{getDisplayClock().timezone}</b></div><div><small>Elapsed time</small><b>{duration(progress.elapsed)}</b></div></div>
+ {!(run.status==="error"&&!Number(progress.bytes_done))&&<>
  <div className="speed-stats"><div><small>Current speed · 5s</small><strong>{bytes(Number(progress.speed??0))}/s</strong></div>
  <div><small>{progress.transfer_seconds==null||(progress.transfer_seconds===0&&Number(progress.bytes_done)>0)?"Overall average speed":"Average transfer speed"}</small><strong>{bytes(Number(progress.transfer_seconds===0&&Number(progress.bytes_done)>0?progress.overall_speed:progress.average_speed??0))}/s</strong></div></div>
  {Array.isArray(progress.samples)&&<RunSpeedGraph samples={progress.samples}/>}
+ </>}
  </div>
  <div className="box run-metrics"><h3>Full sync progress</h3><div className="progress-label"><span>Files processed</span><b>{String(progress.completed??0)} / {String(progress.files??0)}</b></div><TransferBar value={percent} moving={live&&!analysis} label="Files processed"/>
  <div className="progress-label"><span>Data transferred</span><b>{bytes(Number(progress.bytes_done??0))} / {progress.bytes_planned==null?"Calculating":bytes(Number(progress.bytes_planned))}</b></div><TransferBar value={dataPercent} moving={live&&!analysis} label="Data transferred"/>
  <small>📂 {String(progress.folders??0)} folders discovered · {String(progress.phase??"Scanning")}{progress.queue_position?" · Queue position "+String(progress.queue_position):""}</small>
+ {progress.bandwidth_kib!=null&&<small>Bandwidth limit · {Number(progress.bandwidth_kib)?String(progress.bandwidth_kib)+" KiB/s":"Unlimited"}</small>}
  {!!progress.verification_total&&<><div className="progress-label"><span>Verification reads</span><b>{bytes(Number(progress.verification_bytes||0))} / {bytes(Number(progress.verification_total))}</b></div><TransferBar value={100*Number(progress.verification_bytes||0)/Number(progress.verification_total)} moving={live} label="Verification reads"/></>}
  <small>{bytes(progress.bytes_total==null?null:Number(progress.bytes_total))} discovered in source. Planned transfer size grows during scanning.{progress.unknown_sizes?" Some file sizes are unknown.":""}</small></div>
- {Array.isArray((progress.storage as {volumes?:unknown[]}|undefined)?.volumes)&&(progress.storage as {volumes:unknown[]}).volumes.length>0&&<div className="box"><h3>Destination space check</h3><StorageDetails storage={progress.storage}/></div>}
+ {Array.isArray((progress.storage as {volumes?:unknown[]}|undefined)?.volumes)&&(progress.storage as {volumes:unknown[]}).volumes.length>0&&<div className="box destination-space-check"><h3>Destination space check</h3><StorageDetails storage={progress.storage}/></div>}
  {!!currents.length&&<div className="box"><h3>Active files · {currents.length}</h3>{currents.map((c,i)=>{
   const item=c as Record<string,unknown>,reading=item.status==="Verifying"||item.status==="Preparing",done=Number(reading?item.verify_done||0:item.done||0),total=reading?item.verify_total:item.size;
-  return <div className="active-transfer" key={i}><p className="job-path">{String(item.path||"")}</p><small>{item.status==="Verifying"?"Verifying":item.status==="Preparing"?"Preparing source":"Copying"}</small>
+  return <div className="active-transfer" key={i}><p className="job-path">{String(item.path||"")}</p><small>{item.retry_at?"Retry "+String(item.retry_attempt)+" in "+Math.max(0,Math.ceil(Number(item.retry_at)-Date.now()/1000))+"s":item.status==="Verifying"?"Verifying":item.status==="Preparing"?"Preparing source":"Copying"}</small>
   {!!total&&<TransferBar value={100*done/Number(total)} moving={live} label={reading?"File verification":"File copy"}/>}<small>{bytes(done)} / {total==null?"Unknown":bytes(Number(total))}</small></div>
  })}</div>}
  <div className="box"><h3>Sync summary</h3><div className="sync-summary-grid">
@@ -308,6 +398,7 @@ function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress
  const dialog=useRef<HTMLDialogElement>(null);
  const runId=useRef<unknown>(progress?.run_id);
  const [open,setOpen]=useState(false),[current,setCurrent]=useState(progress),[finished,setFinished]=useState<Record<string,unknown>|null>(null);
+ const [logOpen,setLogOpen]=useState(false);
  useEffect(()=>{if(autoOpen){dialog.current?.showModal();setOpen(true)}},[autoOpen]);
  useEffect(()=>{
   if(!open||finished)return;
@@ -339,22 +430,23 @@ function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress
  {createPortal(<dialog ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
  <header><h2>{job.name}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body progress-content">
- {finished?<><p>{runLabel(String(finished.status))} · {stampRun(Number(finished.end||finished.start),displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)} · {displayClock.timezone}</p>
+ {finished?<><p>{runLabel(String(finished.status))} · {stampRun(Number(finished.end||finished.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
+ {finished.status==="error"&&runId.current&&<FailureHelp id={String(runId.current)}/>}
  <RunMetrics progress={summary.progress as Record<string,unknown>|undefined} summary={summary} run={finished}/>
- <h2>Run log</h2><pre>{String(finished.logs||"No log entries")}</pre></>:
+ <button onClick={()=>setLogOpen(true)}><Icon path={actionIcons.log}/> View run log</button></>:
  current?<RunMetrics progress={current} live/>:<p>Waiting for sync progress…</p>}
- </div></dialog>,document.body)}</>
+ </div></dialog>,document.body)}{logOpen&&runId.current&&<RunLogDialog runId={String(runId.current)} onClose={()=>setLogOpen(false)}/>}</>
 }
 
 
-function HistoryButton(){
+function HistoryButton({compact=false}:{compact?:boolean}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [runs,setRuns]=useState<Run[]>([]),[error,setError]=useState("");
  const [jobs,setJobs]=useState<Job[]>([]);
  async function open(){dialog.current?.showModal();try{const [r,j]=await Promise.all([request<Run[]>("runs"),request<Job[]>("jobs")]);setRuns(r);setJobs(j)}catch(e){setError((e as Error).message)}}
- return <><button className="link history-link" onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/>History</button>
- <dialog ref={dialog} className="dashboard-dialog"><header><h2>Run history · {displayClock.timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
- <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
+ return <><button data-tour={!compact?"sync-history":undefined} className={compact?"compact-tool":"link history-link"} aria-label={compact?"History":undefined} title={compact?"History":undefined} onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/><span className={compact?"tool-label":undefined}>History</span></button>
+ <dialog ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
  {!runs.length&&<p>No recent activity</p>}</div></dialog></>
 }
 function runLabel(status:string){return ({success:"Succeeded",error:"Failed",cancelled:"Cancelled",analyzed:"Analyzed",interrupted:"Interrupted",running:"In progress"} as Record<string,string>)[status]??status}
@@ -368,7 +460,8 @@ const actionIcons:Record<string,string>={
  run:"M7 4l14 8-14 8z",analyze:"M4 19h16M6 15V9m6 6V4m6 11V7",
  cancel:"M6 6h12v12H6z",progress:infoIcon,toggle:"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6",
  edit:"M4 20l4-1L20 7l-3-3L5 16z",duplicate:"M8 8h12v12H8zM4 16V4h12",
- reset:"M4 11a8 8 0 1 1 2 7M4 4v7h7",delete:"M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13",details:infoIcon
+ reset:"M4 11a8 8 0 1 1 2 7M4 4v7h7",delete:"M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13",details:infoIcon,
+ log:"M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"
 };
 const scheduleIcon=(enabled:boolean)=>enabled?"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6":"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4";
 const folderIcon="M3 6h7l2 3h9v11H3z";
@@ -403,14 +496,16 @@ function JobFolder({job,side,locations}:{job:Job;side:"source"|"dest";locations:
  const {path,relative,name,provider,icon}=jobLocation(job,side,locations);
  return <div className="job-folder" title={path}><span className="job-folder-icon"><Icon path={icon}/></span><div><small>{two?(source?"Left":"Right"):(source?"Source":"Destination")} · {provider}</small><b>{name}</b><span className="job-folder-path">{relative}</span></div></div>;
 }
-function JobActionGroup({job,active,action,progress,onEdit,onDetails}:{job:Job;active:boolean;action:JobAction;progress?:Record<string,unknown>;onEdit:()=>void;onDetails:()=>void}){
- const sync=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[])];
+export function JobActionGroup({job,active,action,progress,onEdit,onDetails}:{job:Job;active:boolean;action:JobAction;progress?:Record<string,unknown>;onEdit:()=>void;onDetails:()=>void}){
+ const sync=active?[["Progress","progress"],["Cancel run","cancel"],["Run log","log"]]:[["Sync now","run"],["Analyze","analyze"],["Run log","log"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[])];
  const manage=active?[["Details","details"]]:[["Edit","edit"],["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"],["Details","details"]];
  const [showProgress,setShowProgress]=useState(false);
+ const [showLog,setShowLog]=useState(false);
  return <>{[[ "Sync",sync],["Manage",manage]].map(([label,items])=><div className="action-group" key={label as string}><small>{label as string}</small><div>{(items as string[][]).map(([text,key])=><button key={key} className={"icon-action"+(key==="delete"?" bad":"")} data-action={key} aria-label={text} title={text} onClick={()=>{
-  if(key==="edit")onEdit();else if(key==="details")onDetails();else if(key==="progress")setShowProgress(true);else void action(job,key);
+  if(key==="edit")onEdit();else if(key==="details")onDetails();else if(key==="progress")setShowProgress(true);else if(key==="log")setShowLog(true);else void action(job,key);
  }}><Icon path={key==="toggle"?scheduleIcon(!!job.enabled):actionIcons[key]}/></button>)}</div></div>)}
- {showProgress&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setShowProgress(false)}/>}</>
+ {showProgress&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setShowProgress(false)}/>}
+ {showLog&&<RunLogDialog jobId={job.id} onClose={()=>setShowLog(false)}/>}</>
 }
 function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{job:Job;locations:Locations;active:boolean;progress?:Record<string,unknown>;action:JobAction;onClose:()=>void;onEdit:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
@@ -422,18 +517,23 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  const mode=job.sync_mode==="two_way"?"Two-way":job.delete_extras?"Mirror":"One-way";
  const actions=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],["Edit","edit"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[]),["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"]];
  const [progressOpen,setProgressOpen]=useState(false);
+ const [logOpen,setLogOpen]=useState(false);
  const source=jobLocation(job,"source",locations),dest=jobLocation(job,"dest",locations);
  return createPortal(<dialog ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body"><div className="job-detail-info">
  {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
- ["Schedule",schedule(job),displayClock.timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],
+ ["Schedule",schedule(job),getDisplayClock().timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],
  [job.sync_mode==="two_way"?"Right folder":"Destination",dest.name,dest.path,"gold"],
  [job.sync_mode==="two_way"?"Left folder":"Source",source.name,source.path,source.remote?"mint":"blue"]].map(([label,value,desc,color],i)=><div key={label} className="detail-info-card"><span className="detail-icon" style={{"--detail-color":"var(--"+color+")"} as React.CSSProperties}><Icon path={[modeIcon,clockIcon,dest.icon,source.icon][i]}/></span><div><small>{label}</small><b>{value}</b><small>{desc}</small></div></div>)}
  </div><h2>Actions</h2><div className="detail-actions">{actions.map(([label,key])=><button key={key} data-action={key} className={key==="delete"?"bad":""} onClick={()=>{if(key==="edit")onEdit();else if(key==="progress")setProgressOpen(true);else void action(job,key).then(ok=>{if(ok)onClose()})}}><Icon color={key==="edit"?"var(--cink-accent)":undefined} path={key==="toggle"?(job.enabled?"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6": "M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4"):actionIcons[key]}/>{label}</button>)}
- <button onClick={()=>void failedFiles()}><Icon path={statusIcons.error[1]}/>Failed files</button></div>
+ <button onClick={()=>void failedFiles()}><Icon path={statusIcons.error[1]}/>Failed files</button>
+ <button onClick={()=>setLogOpen(true)}><Icon path={actionIcons.log}/>Run log</button></div>
+ {logOpen&&<RunLogDialog jobId={job.id} onClose={()=>setLogOpen(false)}/>}
  {progressOpen&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setProgressOpen(false)}/>}
  {failed&&<Modal title="Failed files" onClose={()=>setFailed(null)}><div className="notice-list">{failed.length?failed.map(f=><article key={f.path} className="notice-entry error"><b>{f.path}</b><small>{f.reason}</small><button onClick={()=>void retry(f.path)}>Retry file</button></article>):<p>No failed files recorded.</p>}</div></Modal>}
- {error&&<p role="alert">{error}</p>}<h2>Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,displayClock.timezone,displayClock.clock_hours,displayClock.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
+ <DependencyControl jobId={job.id}/><JobNoticeControl jobId={job.id}/><JobRevisions jobId={job.id}/>
+ {!!job.watch_enabled&&<MonitorHealth jobId={job.id}/>}
+ {error&&<p role="alert">{error}</p>}<h2>Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
  </div></dialog>,document.body);
 }
 
@@ -441,18 +541,6 @@ function scheduleLabel(j:Job){
  return schedule(j)+((j.cron||j.interval)&&!j.enabled?" · Paused":"");
 }
 
-function formatDate(value:Date,zone:string,hours:string,date:string){
- const hourCycle=hours==="12"?"h12":"h23";
- try{
- if(["iso","dmy","mdy","dmy-dash","day-month","month-day"].includes(date)){
-  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(value).map(x=>[x.type,x.value]));
-  const month=new Intl.DateTimeFormat("en",{timeZone:zone,month:"short"}).format(value);
-  const day:Record<string,string>={iso:parts.year+"-"+parts.month+"-"+parts.day,dmy:parts.day+"/"+parts.month+"/"+parts.year,mdy:parts.month+"/"+parts.day+"/"+parts.year,"dmy-dash":parts.day+"-"+parts.month+"-"+parts.year,"day-month":parts.day+" "+month+" "+parts.year,"month-day":month+" "+parts.day+", "+parts.year};
-  return day[date]+" "+new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle}).format(value);
- }
- return new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:date==="long"?"long":"short",day:"numeric",month:date==="long"?"long":"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle}).format(value);
- }catch{return value.toISOString()}
-}
 
 
 
@@ -471,10 +559,16 @@ function duration(value:unknown){
 function StorageDetails({storage}:{storage:unknown}){
  const data=storage as {volumes?:Array<Record<string,unknown>>}|null;
  if(!Array.isArray(data?.volumes)||!data.volumes.length)return <p>Destination space measurements unavailable.</p>;
- return <>{data.volumes.map((v,i)=><div key={i} className="react-storage-volume"><b>{String(v.path??"Destination")}</b>
- <p>Estimated writes · {bytes(v.required_bytes==null?null:Number(v.required_bytes))}</p>
- <p>Free · {bytes(v.available_bytes==null?null:Number(v.available_bytes))} · Reserve · {bytes(v.reserve_bytes==null?null:Number(v.reserve_bytes))}</p>
- <small>{v.sufficient===false?"Insufficient space":v.sufficient==null?"Some sizes unknown. Checked during transfer.":"Space available at preflight."}</small></div>)}</>
+ return <>{data.volumes.map((v,i)=>{
+  const path=String(v.path??"Destination");
+  const state=v.sufficient===false?"warning":v.sufficient==null?"unknown":"ok";
+  const metrics=[["Estimated writes",v.required_bytes],["Free space",v.available_bytes],["Reserved space",v.reserve_bytes]] as const;
+  return <section key={i} className="react-storage-volume">
+   <header><span className="feature-symbol"><FeatureIcon name="storage"/></span><b title={path}>{path}</b></header>
+   <div className="storage-metrics">{metrics.map(([label,value])=><div key={label}><small>{label}</small><strong>{bytes(value==null?null:Number(value))}</strong></div>)}</div>
+   <p className="storage-status" data-state={state}><FeatureIcon name={state==="ok"?"check":"alert"}/>{state==="warning"?"Insufficient space":state==="unknown"?"Some sizes unknown. Checked during transfer.":"Space available at preflight."}</p>
+  </section>
+ })}</>
 }
 function ScannedItems({items,cancelled=false}:{items:unknown;cancelled?:boolean}){
  if(!Array.isArray(items))return <p>Detailed measurements unavailable.</p>;
