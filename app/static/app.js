@@ -809,7 +809,8 @@ function details(j){
    ${card('Cink Source','mint',j.sync_mode==='two_way'?'Left folder':'Source',name(source),locationPath(source))}</div>
  ${j.cron&&schedule(j)==='Advanced schedule'?`<small>Schedule expression · ${esc(j.cron)}</small>`:''}
  <h2>Actions</h2><div class="detail-actions">${actions.map(([a,l])=>btn(l,a+' '+j.id,'detail-action '+(a==='delete'?'bad':''),symbols[a])).join('')}
- <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button></div>
+ <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button>
+ ${j.can_manage_access?'<button type="button" data-job-access="'+esc(j.id)+'">Access controls</button>':''}</div>
  <h2>Recent runs</h2>${runList(runs.filter(r=>r.job_id===j.id))}`)
 }
 document.addEventListener('click',async e=>{

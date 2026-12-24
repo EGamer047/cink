@@ -1,0 +1,22 @@
+dialog.job-access-dialog {
+  width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);
+  position:fixed;inset:0;margin:auto;overflow:hidden;padding:20px;background:var(--card);color:var(--ink);
+  border:1px solid var(--edge);border-radius:12px;box-shadow:0 20px 60px #0006;
+}
+.job-access-dialog::backdrop {background:#0008;backdrop-filter:none}
+.job-access-dialog header,.job-access-dialog footer {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.job-access-dialog h2 {font-size:20px;font-weight:700;margin:0}
+.job-access-dialog > header > button {display:grid;place-items:center;width:33px;height:33px;min-width:33px;padding:0}
+.job-access-dialog > header > button svg {width:19px;height:19px}
+.job-access-content {display:flex;flex-direction:column;gap:10px;margin-top:12px;min-height:0;overflow:auto}
+.job-access-dialog > header,.job-access-dialog > footer {flex:none}
+.job-access-content [hidden] {display:none!important}
+.job-access-content fieldset {border:1px solid var(--edge);border-radius:6px;margin:8px 0;padding:10px}
+.job-access-content .job-access-roles {display:flex;flex-wrap:wrap;gap:4px 14px}
+.job-access-roles small {flex-basis:100%}
+.job-access-content > div > small {display:block;color:var(--soft);line-height:1.4}
+.job-access-content label {display:flex;align-items:center;gap:8px;padding:4px 0}
+.job-access-content input {width:auto;margin:0}
+.job-access-content small {display:block;color:var(--soft)}
+.job-access-dialog > footer {justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--edge)}
+.job-access-content [role=alert] {color:var(--red)}

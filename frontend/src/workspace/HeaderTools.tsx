@@ -14,7 +14,7 @@ const paths:Record<string,string>={
  keys:"M2 6h20v12H2zM5 9h1m3 0h1m3 0h1m3 0h2M5 12h1m3 0h1m3 0h1m3 0h2M8 15h8"
 };
 function Icon({name}:{name:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>}
-export function HeaderTools({page,username,role,automaticEnabled,enabledPages,avatar,onConfigure,searchBinding}:{page:string;username?:string;role?:string;automaticEnabled:boolean;enabledPages:string[];theme:string;avatar:{png?:string;seed?:string}|null;onConfigure:()=>void;searchBinding:string}){
+export function HeaderTools({page,username,role,automaticEnabled,enabledPages,avatar,onConfigure}:{page:string;username?:string;role?:string;automaticEnabled:boolean;enabledPages:string[];theme:string;avatar:{png?:string;seed?:string}|null;onConfigure:()=>void;searchBinding:string}){
  const [open,setOpen]=useState(false);
  const wrap=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),first=useRef<HTMLButtonElement>(null);
  function close(){setOpen(false);trigger.current?.focus()}
@@ -32,7 +32,7 @@ export function HeaderTools({page,username,role,automaticEnabled,enabledPages,av
   <button type="button" ref={trigger} className="header-tools-trigger" data-tour="workspace-tools" aria-label="Workspace tools" title="Workspace tools" aria-expanded={open} aria-controls="workspace-tools-menu" onClick={()=>open?close():setOpen(true)}><Icon name="tools"/></button>
   <div id="workspace-tools-menu" className="header-tools-menu" hidden={!open} role="group" aria-label="Workspace tools"
    onKeyDown={e=>arrowFocus(e,":scope > button, :scope > .cink-tour-help > button, :scope > .notice-anchor > button")}>
-   <button ref={first} type="button" aria-label="Global search" className="header-tool-item" onClick={search}><Icon name="search"/><span className="tool-label">Global search</span>{searchBinding&&<kbd className="tool-key">{searchBinding}</kbd>}</button>
+   <button ref={first} type="button" aria-label="Global search" className="header-tool-item" onClick={search}><Icon name="search"/><span className="tool-label">Global search</span></button>
    <Onboarding page={page} username={username} role={role} automaticEnabled={automaticEnabled} menuItem onMenuOpen={()=>setOpen(false)} onMenuReturn={()=>trigger.current?.focus()}/>
    <div className="tool-separator"/>
    <button type="button" className="header-tool-item shortcut-config-action" onClick={()=>{close();onConfigure()}}><Icon name="keys"/><span>Configure shortcuts</span></button>

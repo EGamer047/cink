@@ -172,7 +172,7 @@ def job_health(connection, active=()):
     return result
 
 
-def search(connection, query, role, limit=30):
+def search(connection, query, role, limit=30, visible=None):
     # Escape LIKE wildcards so a search always means literal text.
     pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     kinds = [("job", "SELECT id,name AS title FROM jobs WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?")]
@@ -183,20 +183,28 @@ def search(connection, query, role, limit=30):
         ])
     results = []
     for kind, sql in kinds:
+        rows = connection.execute(sql, (pattern, 2147483647 if visible and kind == "job" else limit))
         results.extend({"kind": kind, "id": row["id"], "title": row["title"]}
-                       for row in connection.execute(sql, (pattern, limit)))
+                       for row in list(r for r in rows if kind != "job" or not visible or visible(connection, r["id"]))[:limit])
     results.extend({"kind": "run", "id": row["id"], "title": row["name"],
                     "status": row["status"], "job_id": row["job_id"], "start": row["start"]}
-                   for row in connection.execute(
+                   for row in list(r for r in connection.execute(
                        "SELECT r.id,r.job_id,r.status,r.start,j.name FROM runs r JOIN jobs j ON j.id=r.job_id "
                        "WHERE j.name LIKE ? ESCAPE '\\' OR r.status LIKE ? ESCAPE '\\' "
-                       "ORDER BY r.start DESC LIMIT ?", (pattern, pattern, limit)))
+                       "ORDER BY r.start DESC LIMIT ?", (pattern, pattern, 2147483647 if visible else limit))
+                       if not visible or visible(connection, r["job_id"]))[:limit])
     return results
 
 
-def activity(connection, offset=0, limit=50, status=None):
+def activity(connection, offset=0, limit=50, status=None, visible=None):
     where = "WHERE r.status=?" if status else ""
     args = (status,) if status else ()
+    if visible:
+        rows = [r for r in connection.execute(
+            "SELECT r.id,r.job_id,r.start,r.end,r.status,j.name FROM runs r "
+            "LEFT JOIN jobs j ON j.id=r.job_id " + where + " ORDER BY r.start DESC", args)
+            if visible(connection, r["job_id"])]
+        return {"items": [dict(row) for row in rows[offset:offset+limit]], "total": len(rows)}
     total = connection.execute("SELECT COUNT(*) FROM runs r " + where, args).fetchone()[0]
     rows = connection.execute(
         "SELECT r.id,r.job_id,r.start,r.end,r.status,j.name FROM runs r "

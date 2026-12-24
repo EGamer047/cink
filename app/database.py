@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -185,6 +185,12 @@ def initialize(path, cipher):
                 (SELECT count(*) FROM user_login_events e
                  WHERE e.user_id=owner.id AND e.status='failed'))""")
             connection.execute("PRAGMA user_version = 25")
+
+        if version < 26:
+            connection.execute("""CREATE TABLE IF NOT EXISTS job_access (
+                job_id TEXT PRIMARY KEY, roles TEXT NOT NULL, users TEXT NOT NULL,
+                authority TEXT NOT NULL CHECK(authority IN ('network','admin')))""")
+            connection.execute("PRAGMA user_version = 26")
 
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'

@@ -110,7 +110,7 @@
   else if(id==='upload'&&page===5)$('[data-fm-upload]:not(:disabled)')?.click();
   else if(id==='new_folder'&&page===5)$('[data-fm-new]:not(:disabled)')?.click();
  }
- function updateHint(){const hint=menu?.querySelector('[data-shortcut-hint]');if(hint)hint.textContent=bindings.search||''}
+ function updateHint(){}
  function dialog(title,content){
   const d=document.createElement('dialog');d.className='app-dialog legacy-shortcut-dialog';d.setAttribute('aria-label',title);
   d.innerHTML='<header><h2>'+esc(title)+'</h2><button type="button" aria-label="Close dialog">'+icon('close')+'</button></header>'+content;
@@ -204,7 +204,7 @@
   wrap.innerHTML='<button type="button" class="legacy-tools-trigger" aria-label="Workspace tools" aria-expanded="false" aria-controls="legacy-tools-menu">'+svg('tools')+'</button><div id="legacy-tools-menu" class="legacy-tools-menu" hidden></div>';
   header.insertBefore(wrap,$('#action'));header.insertBefore(notice,wrap);menu=wrap.querySelector('.legacy-tools-menu');trigger=wrap.querySelector('button');
   function item(label,k,fn){const b=document.createElement('button');b.type='button';b.innerHTML=svg(k)+'<span>'+esc(label)+'</span>';b.onclick=()=>{closeMenu(true);fn()};return b}
-  const search=item('Global search','search',searchDialog);search.innerHTML+='<kbd data-shortcut-hint></kbd>';
+  const search=item('Global search','search',searchDialog);
   const tutorial=item('Tutorial & onboarding','help',help);tutorial.dataset.shortcutTutorial='';
   menu.append(search,tutorial);theme.hidden=true;theme.style.display="none";
   notice.addEventListener('click',()=>closeMenu());

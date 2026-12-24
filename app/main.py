@@ -54,6 +54,7 @@ from . import operations_insights
 from . import automation
 from . import notice_delivery
 from . import shortcuts
+from . import job_access
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -644,7 +645,25 @@ app = FastAPI(title="Cink", version="1.0.7.6", lifespan=lifespan, docs_url=None,
 @app.middleware("http")
 async def audit_security_actions(request, call_next):
     event = security_audit.action(request.method, request.url.path)
-    response = await call_next(request)
+    user = getattr(request.state, "user", None)
+    if user:
+        parts = request.url.path.strip("/").split("/")
+        try:
+            with db() as c:
+                if len(parts) >= 3 and parts[:2] == ["api", "jobs"]:
+                    if not (len(parts) == 4 and parts[3] == "access"):
+                        job_access.require(c, parts[2], user)
+                if len(parts) >= 3 and parts[:2] == ["api", "runs"]:
+                    job_access.require_run(c, parts[2], user)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    token = job_access.current_user.set(user)
+    cache_token = job_access.policy_cache.set({})
+    try:
+        response = await call_next(request)
+    finally:
+        job_access.policy_cache.reset(cache_token)
+        job_access.current_user.reset(token)
     if event:
         try:
             await run_in_threadpool(security_audit.record, DB, event, response.status_code)
@@ -1958,17 +1977,39 @@ def remote_files(cid: str, path: str = ""):
 @app.get('/api/jobs')
 def jobs():
     with db() as c:
-        rows = c.execute('select * from jobs order by created desc').fetchall()
+        rows = [r for r in c.execute('select * from jobs order by created desc') if job_access.visible(c, r["id"])]
+        manageable = {r["id"] for r in rows if job_access.can_manage(c, r["id"], job_access.current_user.get())}
     result = []
     for row in rows:
         scheduled_job = sched.get_job(row["id"])
         next_run = scheduled_job.next_run_time if scheduled_job else None
-        result.append(dict(row) | {"schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
+        result.append(dict(row) | {"can_manage_access": row["id"] in manageable,
+                                   "schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
                                    "file_rules": json.loads(row["file_rules"]),
                                    "bandwidth": json.loads(row["bandwidth"]),
                                    "delete_extras": bool(row["delete_extras"]),
                                    "next_run": next_run.timestamp() if next_run else None})
     return result
+
+
+@app.get("/api/jobs/{jid}/access")
+def get_job_access(jid: str, request: Request):
+    user = request.state.user
+    with db() as c:
+        if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone() or not job_access.can_manage(c, jid, user):
+            raise HTTPException(404, "Job not found.")
+        accounts = [dict(r) for r in c.execute(
+            "SELECT id,username,role FROM owner WHERE enabled=1 ORDER BY username")
+            if user["role"] == "admin" or r["role"] != "admin"]
+        return {"policy": job_access.policy(c, jid), "accounts": accounts, "role": user["role"]}
+
+
+@app.put("/api/jobs/{jid}/access")
+def set_job_access(jid: str, data: job_access.Policy, request: Request):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        job_access.save(c, jid, request.state.user, data)
+    return {"status": "saved"}
 
 @contextmanager
 def editable_job(jid):
@@ -2205,6 +2246,8 @@ def duplicate_job(jid):
         c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (d["verify_transfers"], d["id"]))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (d["dest_connection"], d["id"]))
         c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (d["sync_mode"], d["id"]))
+        c.execute("INSERT INTO job_access SELECT ?,roles,users,authority FROM job_access WHERE job_id=?",
+                  (d["id"], jid))
     return {'id':d['id']}
 @app.delete('/api/jobs/{jid}')
 def delete_job(jid):
@@ -2231,7 +2274,10 @@ def reset_job(jid):
 @app.get('/api/runs')
 def runs(job_id:str|None=None):
     with db() as c:
-        rows=c.execute('select * from runs where (? is null or job_id=?) order by start desc limit 100',(job_id,job_id)).fetchall()
+        if job_id:
+            job_access.require(c, job_id)
+        rows=[r for r in c.execute('select * from runs where (? is null or job_id=?) order by start desc',(job_id,job_id))
+              if job_access.visible(c, r["job_id"])][:100]
     return [public_run(x) for x in rows]
 
 
@@ -2258,10 +2304,15 @@ def run_detail(rid: str):
 
 @app.get('/api/status')
 def status():
+    with db() as c:
+        with GUARD:
+            visible_active = [jid for jid in LOCKS if job_access.visible(c, jid)]
+            with PROGRESS_LOCK:
+                visible_progress = {jid:progress_snapshot(data) for jid,data in PROGRESS.items()
+                                    if job_access.visible(c, jid)}
     with GUARD:
-        active=list(LOCKS)
-        with PROGRESS_LOCK:
-            progress={jid:progress_snapshot(data) for jid,data in PROGRESS.items()}
+        active=visible_active
+        progress=visible_progress
     now=int(time.time())
     samples=[0]*60
     with TRAFFIC_LOCK:
@@ -2273,7 +2324,7 @@ def status():
 @app.get('/api/dashboard')
 def dashboard_overview(period: Literal["today", "week"] = "today"):
     with db() as c:
-        return dashboard.overview(c, app_timezone(), period)
+        return dashboard.overview(c, app_timezone(), period, visible=job_access.visible)
 
 
 @app.get('/api/settings')
@@ -2460,13 +2511,18 @@ def test_notice(provider:str):
 @app.get('/api/logs')
 def application_logs():
     with db() as c:
+        # Legacy application events have no job identifier. Suppress them when
+        # any job is hidden to avoid exposing names through free-text messages.
+        if any(not job_access.visible(c, r[0]) for r in c.execute("SELECT job_id FROM job_access")):
+            return []
         return [dict(r) for r in c.execute('select ts,level,message from app_events order by ts desc limit 2000')]
 
 @app.get('/api/logs/runs')
 def application_run_logs():
     with db() as c:
         return [dict(r) for r in c.execute(
-            "SELECT id,job_id,start,status FROM runs WHERE status != 'running' ORDER BY start DESC LIMIT 2000")]
+            "SELECT id,job_id,start,status FROM runs WHERE status != 'running' ORDER BY start DESC")
+            if job_access.visible(c, r["job_id"])][:2000]
 
 @app.get('/api/settings/details')
 def application_details():

@@ -1,12 +1,12 @@
 # SQLite database schema
 
-Reference for schema version 25. Generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
+Reference for schema version 26. The baseline was generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
 
 ## Relationships
 
 The schema does not declare foreign keys. The following are logical application relationships, so referential integrity is handled by application code.
 
-- `runs`, `state`, `failed_files`, `two_way_state`, `remote_sync_state`, `job_notice_types` and `job_revisions` refer to `jobs.id` through `job_id`. `job_dependencies.job_id` and `parent_id` refer to jobs.
+- `runs`, `state`, `failed_files`, `two_way_state`, `remote_sync_state`, `job_notice_types`, `job_revisions` and `job_access` refer to `jobs.id` through `job_id`. `job_dependencies.job_id` and `parent_id` refer to jobs. Access rules may remain after job deletion to protect historical runs.
 - `jobs.source_connection`, `dest_connection` and `directories.connection_id` identify connections. `jobs.source_directory` and `dest_directory` identify directories.
 - `sessions.user_id`, `trusted_devices.user_id` and `user_login_events.user_id` identify `owner.id`. Notification deliveries may refer to a job.
 
@@ -139,6 +139,28 @@ Per-job failed path records.
 CREATE TABLE failed_files (
                 job_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
                 PRIMARY KEY(job_id,path));
+```
+
+</details>
+
+### `job_access`
+
+Optional per-job access restrictions. No row means everyone has access.
+
+| Column | Type | Nullable | Default | Primary key position |
+| --- | --- | --- | --- | --- |
+| `job_id` | TEXT | Yes | — | 1 |
+| `roles` | TEXT | No | — | — |
+| `users` | TEXT | No | — | — |
+| `authority` | TEXT | No | — | — |
+
+<details><summary>Table definition</summary>
+
+```sql
+CREATE TABLE job_access (
+  job_id TEXT PRIMARY KEY, roles TEXT NOT NULL, users TEXT NOT NULL,
+  authority TEXT NOT NULL CHECK(authority IN ('network','admin'))
+);
 ```
 
 </details>
