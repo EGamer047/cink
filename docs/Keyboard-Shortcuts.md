@@ -2,6 +2,10 @@
 
 The editor records one combination at a time. Hold modifiers and press the final key, such as `Alt+Shift+N`. For navigation prefixes, hold the first key and press the second, such as `G+D`. Keep the prefix held to use another action. Previously saved sequences remain supported. Browser and operating-system shortcuts may be intercepted before Cink receives them.
 
+## Shortcut hints
+
+Hold a shortcut prefix for about 600 ms to show available actions at the bottom of the page. The compact hint separates action labels with commas. Release the prefix to dismiss it. Form hints show the actions available in the active form. Hints are hidden on mobile. Number-row shortcuts use the physical number key when Shift is held.
+
 ## Form actions
 
 The following shortcuts activate the corresponding visible, enabled button in the current dialog or focused form. Edit them under Configure shortcuts → Forms. Form shortcuts use a modifier combination.

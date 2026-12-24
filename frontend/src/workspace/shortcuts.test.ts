@@ -18,6 +18,9 @@ describe("keyboard shortcuts",()=>{
  it("normalizes modifiers and punctuation",()=>{
   expect(stroke("K",{ctrlKey:true,shiftKey:true})).toBe("Ctrl+Shift+K");
   expect(stroke("?",{shiftKey:true})).toBe("?");
+  expect(stroke("#",{shiftKey:true,code:"Digit3"})).toBe("Shift+3");
+  expect(stroke("£",{ctrlKey:true,shiftKey:true,code:"Digit3"})).toBe("Ctrl+Shift+3");
+  expect(stroke("#",{ctrlKey:true,shiftKey:true,code:"Digit3"})).toBe("Ctrl+Shift+3");
   expect(stroke("\\",{ctrlKey:true})).toBe("Ctrl+Backslash");
   expect(stroke("+",{shiftKey:true})).toBe("Shift+Plus");
   expect(stroke("Control",{ctrlKey:true})).toBe("");

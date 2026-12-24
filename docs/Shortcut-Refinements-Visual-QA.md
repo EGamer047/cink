@@ -24,3 +24,22 @@ The mockups are in [HTML](mockups/shortcut-helper.html) and [PNG](mockups/shortc
 - React and legacy browser smoke checks passed. Legacy held-prefix playback and capture replacement were checked separately.
 - Python passed 193 tests with 7 skipped. TypeScript, ESLint, 78 Vitest tests and the production build passed.
 - The latest revision has no measured 99% pixel similarity score. Latest visual review did not repeat the full responsive-width matrix.
+
+
+## Follow-up annotations
+
+| Annotation | Change |
+| --- | --- |
+| 1 | Reduced the space below the access dialog header and divider. |
+| 2 | Restored the local file comparison explanation below the Destinations switch. |
+| 3–4 | Aligned shortcut keycaps and separators on the same row. |
+| 5 | Captured shifted number-row keys by physical key, including Ctrl+Shift+3. |
+| 6 | Corrected shifted number capture so custom shortcuts pass server validation. |
+| Option A | Added the delayed inline contextual shortcut hint with commas between action labels. |
+
+## Follow-up verification
+
+- React and legacy were checked on disposable instances in light and dark themes at 900 px for the annotated controls. The React sync wizard showed the comparison explanation on Destinations.
+- Held-prefix hints and shifted number capture were tested in both interfaces and themes. Ctrl+Shift+3 saved successfully. The inline hint wraps without overlapping its prefix at approximately 780 px.
+- The active form supplies the hint actions. Commas separate the action labels. The full responsive matrix and 99% pixel similarity remain unmeasured for this revision.
+- TypeScript, ESLint, 78 Vitest tests, the production build, five targeted Python shortcut tests and React/legacy browser smoke passed.

@@ -3,7 +3,7 @@ import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
 import {setThemePreference} from "../theme";
-import {defaultShortcuts,extraActions,keyStroke,modifierTaps,heldCombinations,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+import {defaultShortcuts,extraActions,shortcutActions,keyStroke,modifierTaps,heldCombinations,ShortcutDialog,type ShortcutMap} from "./shortcuts";
 
 function runTarget(target:string,focus=false) {
  if(target==="theme-switch"){
@@ -50,6 +50,13 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
   ...extraAllowed.map(a=>a.id),
   ...(role!=="general"?["directories","sources"]:[]),...(role==="admin"?["users"]:[])];
  const state=useRef({bindings,allowed,role,enabledPages,current,toggleSidebar,loaded});
+ useEffect(()=>{
+  if(!loaded||!role)return;
+  const actions=shortcutActions.filter(a=>!a.id.startsWith("form_")&&allowed.includes(a.id)&&(!("context" in a)||!a.context||("route" in a&&a.route===current)))
+   .map(a=>({id:a.id,label:a.label,binding:bindings[a.id]}));
+  window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:actions}));
+  return()=>{window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:[]}))};
+ },[bindings,loaded,role,current]);
  state.current={bindings,allowed,role,enabledPages,current,toggleSidebar,loaded};
  useEffect(()=>{
   if(!role)return;

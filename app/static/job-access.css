@@ -51,3 +51,7 @@ dialog.job-access-dialog {
 .access-choice input[hidden] {display:none!important}
 
 .access-limits {border-top:1px solid var(--edge);padding-top:12px;margin-top:4px;gap:10px}
+
+.job-access-dialog > header {padding-bottom:5px}
+.job-access-content {margin-top:4px}
+.access-limits {padding-top:6px;margin-top:0;gap:7px}

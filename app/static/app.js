@@ -66,6 +66,7 @@ function readRoute(){
 function setRoute(index,section=null){
  if(index===4&&authState?.role&&authState.role!=='admin'&&![1,4].includes(section))section=1
  page=index
+ window.dispatchEvent(new Event('cink-legacy-route'))
  if(index===4&&section!==null)settingsTab=section
  const hash='#'+routePages[index]+(index===4?'/'+routeSections[settingsTab]:'')
  if(location.hash!==hash)history.pushState(null,'',hash)
@@ -73,6 +74,7 @@ function setRoute(index,section=null){
 function restoreRoute(){
  const route=readRoute()
  page=route.page
+ window.dispatchEvent(new Event('cink-legacy-route'))
  if(page===4)settingsTab=route.section<0?6:route.section
  if(signedIn)guardUserRoute()
  drawer(false);render()

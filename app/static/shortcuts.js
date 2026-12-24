@@ -16,6 +16,12 @@
   if(a&&authState?.role==='general'&&['directories','sources'].includes(a.route))return false;
   return authState?.role==='admin'||(!['users','directories','sources'].includes(id)||(authState?.role==='network'&&id!=='users'));
  };
+ function publishHelper(){
+  window.dispatchEvent(new CustomEvent('cink-shortcut-helper-bindings',{detail:actions.filter(([id])=>{
+   const a=extra.find(x=>x.id===id);
+   return !id.startsWith("form_")&&allowed(id)&&(!a?.context||a.route===routePages[page]);
+  }).map(([id,label])=>({id,label,binding:bindings[id]}))}));
+ }
  function closeMenu(focus=false){if(!menu)return;menu.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus()}
  function modifierTaps(){
   const names={Control:'Ctrl',Alt:'Alt',Shift:'Shift',Meta:'Meta'},pending=new Set();
@@ -36,7 +42,8 @@
   if(['Control','Alt','Shift','Meta','AltGraph','Dead','Unidentified'].includes(e.key))return '';
   let k=e.key==='\\'?'Backslash':e.key===' '?'Space':e.key==='+'?'Plus':e.key;
   const mods=[e.ctrlKey&&'Ctrl',e.altKey&&'Alt',e.shiftKey&&'Shift',e.metaKey&&'Meta'].filter(Boolean);
-  if(mods.length===1&&mods[0]==='Shift'&&k.length===1&&!/[a-z]/i.test(k))return k;
+  if(e.shiftKey&&/^Digit[0-9]$/.test(e.code||''))k=e.code.slice(-1);
+  if(mods.length===1&&mods[0]==='Shift'&&k.length===1&&!/[a-z0-9]/i.test(k))return k;
   k=k.length===1?(mods.length?k.toUpperCase():k.toLowerCase()):k;
   return [...mods,k].join('+');
  }
@@ -56,7 +63,7 @@
     extra=r.actions;Object.assign(defaults,r.defaults);
     actions.push(...extra.map(a=>[a.id,a.label,a.group]));
    }
-   bindings=r.shortcuts;loaded=true;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));
+   bindings=r.shortcuts;loaded=true;publishHelper();updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));
   }}catch{}
  }
  function navigate(id){
@@ -173,7 +180,7 @@
    else if(b.hasAttribute('data-reset')){draft={...defaults};editing='';err.textContent='';draw()}
    else if(b===save){
     const issue=conflict(draft);if(issue){err.textContent=issue;return}
-    save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
+    save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;publishHelper();updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
    }
   });
   const captureTaps=heldCombinations();
@@ -292,8 +299,9 @@
  });
  document.addEventListener('keyup',e=>{playbackHeld.up(e);const k=playbackTaps.up(e);if(k)playback(e,k)});
  window.addEventListener('blur',()=>{playbackTaps.reset();playbackHeld.reset();sequence='';clearTimeout(timer)});
+ window.addEventListener('cink-legacy-route',()=>{if(loaded)publishHelper()});
  window.addEventListener('cink-legacy-session',()=>{void load()});
- window.addEventListener('cink-legacy-lock',()=>{sessionVersion++;loaded=false;bindings={...defaults};closeMenu()});
+ window.addEventListener('cink-legacy-lock',()=>{sessionVersion++;loaded=false;bindings={...defaults};window.dispatchEvent(new CustomEvent('cink-shortcut-helper-bindings',{detail:[]}));closeMenu()});
  setup();
  if(signedIn)void load();
 })();

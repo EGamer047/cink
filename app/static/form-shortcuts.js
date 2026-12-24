@@ -53,7 +53,8 @@
     if (document.querySelector(".driver-active")) return;
     let key = e.key === " " ? "Space" : e.key === "+" ? "Plus" : e.key === "\\" ? "Backslash" : e.key;
     const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Meta"].filter(Boolean);
-    if (mods.length === 1 && mods[0] === "Shift" && key.length === 1 && !/[a-z]/i.test(key)) {}
+    if(e.shiftKey&&/^Digit[0-9]$/.test(e.code||""))key=e.code.slice(-1);
+    if (mods.length === 1 && mods[0] === "Shift" && key.length === 1 && !/[a-z0-9]/i.test(key)) {}
     else {
       if (key.length === 1) key = mods.length ? key.toUpperCase() : key.toLowerCase();
       key = [...mods, key].join("+");

@@ -150,3 +150,8 @@ html .cink-react.cink-react.cink-react .header-tools > .notice-anchor > #notific
 .shortcut-row .shortcut-keycaps {display:flex;align-items:center;justify-content:flex-start;gap:5px;min-width:0}
 .shortcut-step {display:inline-flex;align-items:center;gap:3px}
 .guide-verify {margin:8px 0 0;align-items:center}
+
+.shortcut-keycaps .shortcut-step, .shortcut-step > span {display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.shortcut-step > span > small {display:inline-flex;align-items:center;line-height:1;margin:0}
+.guide-verify {display:grid;gap:4px;margin:8px 0 0}
+.guide-verify small {color:var(--soft);font-size:12px;line-height:1.4}

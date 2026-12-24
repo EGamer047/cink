@@ -29,6 +29,8 @@ class ShortcutValidation(unittest.TestCase):
         self.assertEqual(validate_bindings({**DEFAULTS, "search": "Ctrl Shift O"})["search"], "Ctrl Shift o")
         self.assertEqual(validate_bindings(DEFAULTS), DEFAULTS)
         self.assertEqual(normalize_stroke("shift+control+k"), "Ctrl+Shift+K")
+        self.assertEqual(normalize_stroke("shift+control+3"), "Ctrl+Shift+3")
+        self.assertEqual(validate_bindings({**DEFAULTS, "search": "Ctrl+Shift+3"})["search"], "Ctrl+Shift+3")
         self.assertEqual(normalize_stroke(chr(92)), "Backslash")
         self.assertEqual(normalize_stroke("?"), "?")
         self.assertEqual(normalize_stroke("cmd+arrowleft"), "Meta+ArrowLeft")

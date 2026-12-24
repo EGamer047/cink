@@ -57,12 +57,13 @@ export function modifierTaps() {
   reset(){pending.clear()}
  };
 }
-export function keyStroke(e:Pick<KeyboardEvent,"key"|"ctrlKey"|"altKey"|"shiftKey"|"metaKey">):string {
+export function keyStroke(e:Pick<KeyboardEvent,"key"|"ctrlKey"|"altKey"|"shiftKey"|"metaKey"> & Partial<Pick<KeyboardEvent,"code">>):string {
  if(["Control","Alt","Shift","Meta","AltGraph","Dead","Unidentified"].includes(e.key))return "";
  let key=e.key==="\\"?"Backslash":e.key===" "?"Space":e.key==="+"?"Plus":e.key;
  const mods=[e.ctrlKey&&"Ctrl",e.altKey&&"Alt",e.shiftKey&&"Shift",e.metaKey&&"Meta"].filter(Boolean);
+ if(e.shiftKey&&/^Digit[0-9]$/.test(e.code||""))key=e.code!.slice(-1);
  // Shift-produced punctuation is represented by its resulting character.
- if(mods.length===1&&mods[0]==="Shift"&&key.length===1&&!/[a-z]/i.test(key))return key;
+ if(mods.length===1&&mods[0]==="Shift"&&key.length===1&&!/[a-z0-9]/i.test(key))return key;
  if(mods.length)key=key.length===1?key.toUpperCase():key;
  else if(key.length===1)key=key.toLowerCase();
  return [...mods,key].join("+");
