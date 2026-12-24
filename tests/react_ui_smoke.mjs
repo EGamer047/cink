@@ -121,6 +121,14 @@ try {
       }
       await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
       assert.equal(await evaluate("document.getElementById('root').inert"),true,"Workspace must be inert during tours");
+      assert.equal(await evaluate("getComputedStyle(document.documentElement).overflow"),"hidden","Workspace scrolling must be locked during tours");
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('.cink-tour-popover .driver-popover-arrow'),'::after').content"),'""',"Tour arrows must have an inner border fill");
+      if(width<=390){
+        const before=await evaluate("({x:scrollX,y:scrollY})");
+        await command("Input.dispatchMouseEvent",{type:"mouseWheel",x:10,y:10,deltaX:0,deltaY:600});
+        await sleep(150);
+        assert.deepEqual(await evaluate("({x:scrollX,y:scrollY})"),before,"Wheel must not move the workspace during tours");
+      }
       if(page==="sources"){
         const empty=await evaluate("(()=>{const e=document.querySelector('.source-empty');if(!e)return null;const p=e.getBoundingClientRect(),i=e.querySelector('.source-icon').getBoundingClientRect(),b=e.querySelector('b').getBoundingClientRect(),s=e.querySelector('small').getBoundingClientRect();return {center:Math.abs((i.left+i.right-p.left-p.right)/2),ordered:i.bottom<=b.top&&b.bottom<=s.top,display:getComputedStyle(e).display}})()");
         assert.ok(empty&&empty.center<2&&empty.ordered&&empty.display==="grid","Empty source state must be centered and stacked");

@@ -211,6 +211,16 @@ export function Onboarding({page,username,role,automaticEnabled}:{page:string;us
    const root=document.getElementById("root");
    const wasInert=root?.inert??false;
    if(root)root.inert=true;
+   // Keep the workspace fixed while the tour is open. Driver may still scroll
+   // targets into view programmatically when advancing to the next step.
+   const html=document.documentElement;
+   const oldOverflow=html.style.overflow;
+   html.style.overflow="hidden";
+   const guardScroll=(event:WheelEvent|TouchEvent)=>{
+    if(!(event.target instanceof Element)||!event.target.closest(".cink-tour-popover"))event.preventDefault();
+   };
+   window.addEventListener("wheel",guardScroll,{capture:true,passive:false});
+   window.addEventListener("touchmove",guardScroll,{capture:true,passive:false});
    const guardKeys=(event:KeyboardEvent)=>{
     const popover=document.querySelector(".cink-tour-popover");
     if(event.key==="Escape"||event.code==="Escape"||event.key==="Esc"){
@@ -233,6 +243,8 @@ export function Onboarding({page,username,role,automaticEnabled}:{page:string;us
    window.addEventListener("keyup",guardKeyUp,true);
    releaseInteraction.current=()=>{
     window.removeEventListener("keydown",guardKeys,true);window.removeEventListener("keyup",guardKeyUp,true);
+    window.removeEventListener("wheel",guardScroll,true);window.removeEventListener("touchmove",guardScroll,true);
+    html.style.overflow=oldOverflow;
     if(root)root.inert=wasInert;
     releaseInteraction.current=()=>{};
    };
