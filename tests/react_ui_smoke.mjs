@@ -255,15 +255,15 @@ try {
   await evaluate("document.querySelector('.shortcut-config-action').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
   await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
-  await wait(()=>evaluate("!!document.querySelector('.shortcut-capture input')"));
-  await evaluate("(()=>{const i=document.querySelector('.shortcut-capture input');for(const key of ['g','d'])i.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));})()");
-  await wait(()=>evaluate("document.querySelector('.shortcut-capture input')?.value==='g d'"));
-  await evaluate("document.querySelector('.shortcut-capture input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
+  await wait(()=>evaluate("!!document.querySelector('#shortcut-capture-input')"));
+  await evaluate("(()=>{const i=document.querySelector('#shortcut-capture-input');for(const key of ['g','d'])i.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));})()");
+  await wait(()=>evaluate("document.querySelector('#shortcut-capture-input')?.value==='g d'"));
+  await evaluate("document.querySelector('#shortcut-capture-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
   assert.ok(await evaluate("document.querySelector('.shortcut-error')?.textContent.includes('conflicts')"));
-  await evaluate("(()=>{const i=document.querySelector('.shortcut-capture input');i.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));})()");
-  await wait(()=>evaluate("document.querySelector('.shortcut-capture input')?.value==='Ctrl+Shift+J'"));
-  await evaluate("document.querySelector('.shortcut-capture input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
-  await wait(()=>evaluate("!document.querySelector('.shortcut-capture input')"));
+  await evaluate("(()=>{const i=document.querySelector('#shortcut-capture-input');i.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));})()");
+  await wait(()=>evaluate("document.querySelector('#shortcut-capture-input')?.value==='Ctrl+Shift+J'"));
+  await evaluate("document.querySelector('#shortcut-capture-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
+  await wait(()=>evaluate("!document.querySelector('#shortcut-capture-input')"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   assert.equal(await evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json()).then(r=>r.shortcuts.search)"),"Ctrl+Shift+J");
@@ -278,7 +278,7 @@ try {
   await evaluate("document.querySelector('.shortcut-config-action').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
-  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.textContent.includes('Global search'))?.querySelector('.shortcut-keycaps')?.textContent==='CtrlK'"));
+  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.textContent.includes('Global search'))?.querySelector('.shortcut-keycaps')?.textContent==='V/K'"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   // Real pointer events cover backdrop clicks and dragging out of a text field.

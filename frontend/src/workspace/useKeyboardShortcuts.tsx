@@ -2,7 +2,27 @@ import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from
 import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
-import {defaultShortcuts,keyStroke,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+import {defaultShortcuts,extraActions,keyStroke,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+
+function runTarget(target:string,focus=false) {
+ if(target.startsWith("job-")){
+  window.dispatchEvent(new CustomEvent("cink-job-shortcut",{detail:target.slice(4)}));
+  return;
+ }
+ if(["file-rename","file-info","file-select-all","file-clear"].includes(target)){
+  window.dispatchEvent(new CustomEvent("cink-file-shortcut",{detail:target.slice(5)}));
+  return;
+ }
+ let tries=0;
+ const attempt=()=>{
+  const element=document.querySelector<HTMLElement>(`[data-shortcut="${target}"]`);
+  if(element&&!element.hasAttribute("disabled")){
+   if(focus)element.focus();else element.click();
+  }else if(++tries<50)setTimeout(attempt,100);
+  else notify("This action is unavailable here.","error");
+ };
+ attempt();
+}
 
 export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{role?:string;enabledPages:string[];current:string;toggleSidebar:()=>void}) {
  const [bindings,setBindings]=useState<ShortcutMap>(defaultShortcuts),[dialog,setDialog]=useState(false);
@@ -15,10 +35,23 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    .catch(()=>{if(live)setLoaded(false)});
   return()=>{live=false};
  },[role,attempt]);
+ const extraAllowed=extraActions.filter(a=>(!("admin" in a)||!a.admin||role==="admin")&&
+  (role!=="general"||!["directories","sources"].includes(a.route||""))&&
+  (role==="admin"||!["recovery","conflicts"].includes(a.id)));
  const allowed=["dashboard","sync","files","settings","search","shortcuts","sidebar","refresh","new_job","upload","new_folder",
+  ...extraAllowed.map(a=>a.id),
   ...(role!=="general"?["directories","sources"]:[]),...(role==="admin"?["users"]:[])];
  const state=useRef({bindings,allowed,role,enabledPages,current,toggleSidebar,loaded});
  state.current={bindings,allowed,role,enabledPages,current,toggleSidebar,loaded};
+ useEffect(()=>{
+  if(!role)return;
+  const url=new URL(location.href),id=url.searchParams.get("shortcut-action");
+  const action=extraAllowed.find(a=>a.id===id);
+  if(!action||!action.target)return;
+  url.searchParams.delete("shortcut-action");history.replaceState(null,"",url);
+  runTarget(action.target,"focus" in action&&action.focus);
+  // The action is consumed once on arrival.
+ },[role]);
  function open(){
   if(matchMedia("(max-width: 600px)").matches)return;
   if(!state.current.loaded){notify("Shortcut preferences could not be loaded. Please try again.","error");setAttempt(n=>n+1);return}
@@ -35,7 +68,7 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    if(document.querySelector("dialog[open],.driver-active")){reset();return}
    if(target?.closest("input,textarea,select,[contenteditable=true]")){
     const search=s.bindings.search;
-    if(search&&search.includes("+")&&(key===search||(search==="Ctrl+K"&&["Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)))){
+    if(search&&((search.includes("+")&&key===search)||(["Ctrl+K","v k"].includes(search)&&["Ctrl+K","Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)))){
      e.preventDefault();reset();window.dispatchEvent(new Event("cink-open-search"));
     }else reset();
     return;
@@ -48,8 +81,8 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    let found=matches(candidate);
    if(!found.length&&sequence){reset();candidate=key;found=matches(candidate)}
    // Preserve the established platform search keys while the default is in use.
-   if(!found.length&&!sequence&&s.bindings.search==="Ctrl+K"&&["Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)&&!matches(key).length){
-    found=[["search","Ctrl+K"]];candidate="Ctrl+K";
+   if(!found.length&&!sequence&&["Ctrl+K","v k"].includes(s.bindings.search)&&["Ctrl+K","Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)&&!matches(key).length){
+    found=[["search",s.bindings.search]];candidate=s.bindings.search;
    }
    if(!found.length){reset();return}
    e.preventDefault();
@@ -57,6 +90,20 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    if(!exact){reset();sequence=candidate;timer=setTimeout(reset,1000);return}
    reset();
    const id=exact[0];
+   const extra=extraActions.find(a=>a.id===id);
+   if(extra){
+    const route=extra.route;
+    if("context" in extra&&extra.context&&s.current!==route){notify("Open the relevant workspace area and focus an item first.","error");return}
+    if(!route||route===s.current){
+     if("hash" in extra&&extra.hash){location.hash=extra.hash;window.dispatchEvent(new HashChangeEvent("hashchange"))}
+     else if(extra.target)runTarget(extra.target,"focus" in extra&&extra.focus);
+     return;
+    }
+    const query=extra.target?"?shortcut-action="+encodeURIComponent(id):"";
+    const hash="hash" in extra&&extra.hash?"#"+extra.hash:"";
+    location.assign(s.enabledPages.includes(route)||route==="users"?"/ui/"+route+query+hash:"/?ui=legacy"+(query?"&"+query.slice(1):"")+"#"+route+(hash?"/"+hash.slice(1):""));
+    return;
+   }
    if(["dashboard","sync","directories","sources","files","settings","users"].includes(id)){
     if(id===s.current)return;
     const hash=id==="settings"&&s.role!=="admin"?"#profile":"";

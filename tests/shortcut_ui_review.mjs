@@ -25,6 +25,7 @@ async function wait(fn) {
 const port=await new Promise(r=>{const s=createServer().listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>r(p));});});
 const url="http://127.0.0.1:"+port, media=join(root,"media"), key=join(root,"key"), profile=join(root,"edge");
 await mkdir(media);await mkdir(join(media,"source"));await mkdir(join(media,"destination"));
+await writeFile(join(media,"shortcut-fixture.txt"),"Disposable shortcut fixture");
 for(let i=0;i<6;i++)await mkdir(join(media,"scroll-"+i));
 await writeFile(key,randomBytes(32).toString("base64url")+"=");
 const server=spawn(process.env.CINK_TEST_PYTHON||"python",["-m","uvicorn","app.main:app","--host","127.0.0.1","--port",String(port)],{
@@ -85,7 +86,7 @@ try {
   await command("Input.dispatchMouseEvent",{type:"mouseReleased",x:releaseButton.x,y:releaseButton.y,button:"left",clickCount:1});
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
 
-  const evidence=join(process.cwd(),"docs","mockups","shortcut-qa");await mkdir(evidence,{recursive:true});
+  const evidence=process.env.CINK_SHORTCUT_EVIDENCE_DIR||join(process.cwd(),"docs","mockups","shortcut-qa");await mkdir(evidence,{recursive:true});
   const click=async selector=>evaluate("document.querySelector("+JSON.stringify(selector)+").click()");
   const keyEvent=async(key,code=key,modifiers=0)=>{const windowsVirtualKeyCode=({Escape:27,Enter:13,ArrowDown:40,n:78})[key]||0;await command("Input.dispatchKeyEvent",{type:"keyDown",key,code,modifiers,windowsVirtualKeyCode});await command("Input.dispatchKeyEvent",{type:"keyUp",key,code,modifiers,windowsVirtualKeyCode})};
   const shot=async name=>{const r=await command("Page.captureScreenshot",{format:"png"});await writeFile(join(evidence,name+".png"),Buffer.from(r.data,"base64"))};
@@ -111,7 +112,7 @@ try {
   await click(".header-tools-trigger");await click(".shortcut-config-action");
   await wait(()=>evaluate("!!document.querySelector('.shortcut-dialog')"));
   await click(".shortcut-edit");
-  await wait(()=>evaluate("!!document.querySelector('.shortcut-capture input')"));
+  await wait(()=>evaluate("!!document.querySelector('#shortcut-capture-input')"));
   await keyEvent("n","KeyN");await keyEvent("Enter");
   console.log("CONFLICT",await evaluate("document.querySelector('.shortcut-error')?.textContent||'none'"));
 
@@ -135,6 +136,23 @@ try {
   await evaluate("[...document.querySelectorAll('.header-tools-menu button')].find(b=>b.textContent.includes('User profile')).click()");
   await wait(()=>evaluate("location.pathname==='/ui/settings' && location.hash==='#profile'"));
   console.log("React nested notifications/tutorial, theme and profile passed.");
+  await command("Page.navigate",{url:url+"/ui/files"});
+  await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Select shortcut-fixture.txt\"]')"));
+  await click('[aria-label="Select shortcut-fixture.txt"]');
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("i","KeyI");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open][aria-labelledby]') && document.querySelector('dialog[open]').textContent.includes('File properties')"));
+  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("r","KeyR");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open]') && document.querySelector('dialog[open]').textContent.includes('Rename item')"));
+  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("q","KeyQ");
+  await wait(()=>evaluate("!document.querySelector('[aria-label=\"Select shortcut-fixture.txt\"]').checked"));
+  await keyEvent("a","KeyA");await keyEvent("l","KeyL");
+  await wait(()=>evaluate("document.querySelector('[aria-label=\"Select shortcut-fixture.txt\"]').checked"));
+  console.log("React file selection, properties and rename shortcuts passed without modifying files.");
   await command("Page.navigate",{url:url+"/?ui=legacy#dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.legacy-tools-trigger')"));
   await sleep(700);
@@ -164,6 +182,25 @@ try {
   await click(".legacy-tools-trigger");await click(".legacy-tools-menu #profile-button");
   await wait(()=>evaluate("location.hash.includes('settings')"));
   console.log("Legacy nested notifications/help, theme and profile passed.");
+  await command("Page.navigate",{url:url+"/?ui=legacy#files"});
+  await wait(()=>evaluate("!!document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]')"));
+  await sleep(700);
+  await click('[data-fm-select="shortcut-fixture.txt"]');
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("i","KeyI");
+  try{await wait(()=>evaluate("!!document.querySelector('dialog[open] .fm-properties')"))}
+  catch(error){console.log("Legacy file shortcut diagnostics",await evaluate("({selected:[...fmState.selected],dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.outerHTML.slice(0,400)),text:document.body.innerText.slice(-1000)})"));throw error}
+  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("r","KeyR");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open]') && document.querySelector('dialog[open]').textContent.includes('Rename item')"));
+  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  await evaluate("document.activeElement.blur()");
+  await keyEvent("a","KeyA");await keyEvent("q","KeyQ");
+  await wait(()=>evaluate("!document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]').checked"));
+  await keyEvent("a","KeyA");await keyEvent("l","KeyL");
+  await wait(()=>evaluate("document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]').checked"));
+  console.log("Legacy file selection, properties and rename shortcuts passed without modifying files.");
   console.log("UI review capture complete",evidence);
 
 } finally {

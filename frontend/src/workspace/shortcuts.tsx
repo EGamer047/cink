@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent} from "react";
 import {apiRequest} from "../api";
 import {Modal} from "../Modal";
+import extraActions from "../../../app/shortcut-actions.json";
+export {extraActions};
 import "./shortcuts.css";
 
 export const shortcutActions = [
@@ -11,13 +13,14 @@ export const shortcutActions = [
  {id:"files",label:"Go to File manager",group:"Navigation",binding:"g f"},
  {id:"settings",label:"Go to Settings",group:"Navigation",binding:"g ,"},
  {id:"users",label:"Go to User management",group:"Navigation",binding:"g u"},
- {id:"search",label:"Global search",group:"General",binding:"Ctrl+K"},
+ {id:"search",label:"Global search",group:"General",binding:"v k"},
  {id:"shortcuts",label:"Open shortcut help",group:"General",binding:"?"},
- {id:"sidebar",label:"Toggle sidebar",group:"General",binding:"Ctrl+Backslash"},
+ {id:"sidebar",label:"Toggle sidebar",group:"General",binding:"v s"},
  {id:"new_job",label:"Add new sync job",group:"Sync Operations",binding:"n"},
  {id:"upload",label:"Upload file",group:"File Manager",binding:"u"},
  {id:"new_folder",label:"Create new folder",group:"File Manager",binding:"f"},
  {id:"refresh",label:"Refresh current page",group:"General",binding:"r"},
+ ...extraActions,
 ] as const;
 export type ShortcutId=typeof shortcutActions[number]["id"];
 export type ShortcutMap=Record<string,string>;
@@ -50,8 +53,9 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
  const [draft,setDraft]=useState<ShortcutMap>({...bindings}),[query,setQuery]=useState(""),[tab,setTab]=useState("All");
  const [editing,setEditing]=useState<ShortcutId|null>(null),[capture,setCapture]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const captureRef=useRef<HTMLInputElement>(null);
+ const editButtonRef=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(editing)captureRef.current?.focus()},[editing]);
- const groups=["Navigation","Sync Operations","File Manager","General"];
+ const groups=["Navigation","Sync Operations","File Manager","General","Dashboard","Settings","Workspace actions"];
  const filtered=shortcutActions.filter(a=>allowed.includes(a.id)&&(tab==="All"||a.group===tab)&&[a.label,a.group,draft[a.id]].join(" ").toLowerCase().includes(query.toLowerCase()));
  function finish(clear=false){
   if(!editing)return;
@@ -60,11 +64,16 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
   if(conflict){setError(conflict);return}
   if(!clear&&!capture){setError("Press a key combination or choose Clear.");return}
   setDraft(next);setEditing(null);setCapture("");setError("");
+  requestAnimationFrame(()=>editButtonRef.current?.focus());
+ }
+ function cancelEdit(){
+  setEditing(null);setCapture("");setError("");
+  requestAnimationFrame(()=>editButtonRef.current?.focus());
  }
  function captureKey(e:ReactKeyboardEvent<HTMLInputElement>){
   if(e.key==="Tab")return;
   e.preventDefault();e.stopPropagation();
-  if(e.key==="Escape"){setEditing(null);setError("");return}
+  if(e.key==="Escape"){cancelEdit();return}
   if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){finish();return}
   if(e.key==="Backspace"&&!e.ctrlKey&&!e.altKey&&!e.metaKey){setCapture("");setError("");return}
   const key=keyStroke(e.nativeEvent);if(!key)return;
@@ -76,23 +85,35 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
   try{const result=await apiRequest<{shortcuts:ShortcutMap}>("preferences/shortcuts","PUT",{shortcuts:draft});onSave(result.shortcuts);onClose()}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <Modal title="Keyboard shortcuts" wide onClose={()=>editing? (setEditing(null),setError("")):onClose()}>
+ const selected=shortcutActions.find(a=>a.id===editing);
+ return <Modal title="Keyboard shortcuts" wide onClose={()=>editing?cancelEdit():onClose()}>
   <div className="shortcut-dialog">
    <p className="shortcut-description">View and customize keyboard shortcuts for Cink</p>
    <input aria-label="Search shortcuts" type="search" placeholder="Search shortcuts…" value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="shortcut-tabs" aria-label="Shortcut categories">{["All",...groups].map(g=><button type="button" key={g} aria-pressed={tab===g} onClick={()=>{setTab(g);setEditing(null);setError("")}}>{g}</button>)}</div>
+   <div className="shortcut-workspace">
    <div className="shortcut-list">{groups.map(group=>{
     const items=filtered.filter(a=>a.group===group);if(!items.length)return null;
     return <section key={group} className="shortcut-group"><h3>{group==="Navigation"?"Global / Navigation":group}</h3>
      {items.map(a=><div className="shortcut-row" key={a.id}><span>{a.label}</span>
-      {editing===a.id?<div className="shortcut-capture"><input ref={captureRef} readOnly aria-label={`New shortcut for ${a.label}`} placeholder="Press keys, then Enter" value={capture} onKeyDown={captureKey}/>
-       <button type="button" onClick={()=>finish()}>Apply</button><button type="button" onClick={()=>finish(true)}>Clear</button><button type="button" onClick={()=>{setEditing(null);setError("")}}>Cancel</button></div>:
-       <><Keycaps binding={draft[a.id]}/><button type="button" className="shortcut-edit" aria-label={`Edit ${a.label}`} onClick={()=>{setEditing(a.id);setCapture("");setError("")}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m4 20 4-1 12-12-3-3L5 16z"/></svg>Edit</button></>}
+      <Keycaps binding={draft[a.id]}/><button type="button" className="shortcut-edit" aria-label={`Edit ${a.label}`} aria-pressed={editing===a.id} onClick={e=>{editButtonRef.current=e.currentTarget;setEditing(a.id);setCapture("");setError("");if(editing===a.id)captureRef.current?.focus()}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m4 20 4-1 12-12-3-3L5 16z"/></svg>Edit</button>
      </div>)}
     </section>
    })}{!filtered.length&&<p>No shortcuts found.</p>}</div>
-   {error&&<p role="alert" className="shortcut-error">{error}</p>}
-   <footer className="shortcut-footer"><small>Press a shortcut key combination to trigger actions. Press Esc to close.</small>
+   <div className="shortcut-editor" role="region" aria-label="Shortcut editor">
+    <h3>{selected?"Edit shortcut":"Shortcut editor"}</h3>
+    {selected?<><p className="shortcut-editor-name">{selected.label}</p>
+     <div><small>Current shortcut</small><Keycaps binding={draft[selected.id]}/></div>
+     <label htmlFor="shortcut-capture-input">New shortcut</label>
+     <input id="shortcut-capture-input" ref={captureRef} readOnly aria-describedby="shortcut-capture-help" aria-label={`New shortcut for ${selected.label}`} placeholder="Press keys here" value={capture} onKeyDown={captureKey}/>
+     <p id="shortcut-capture-help">Press up to three keys or combinations in sequence. Press Backspace to start over, or Enter to apply.</p>
+     {error&&<p role="alert" className="shortcut-error">{error}</p>}
+     <div className="shortcut-editor-actions"><button type="button" className="primary" onClick={()=>finish()}>Apply</button><button type="button" onClick={()=>finish(true)}>Clear</button><button type="button" onClick={cancelEdit}>Cancel</button></div>
+    </>:<p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p>}
+   </div>
+   </div>
+   {error&&!editing&&<p role="alert" className="shortcut-error">{error}</p>}
+   <footer className="shortcut-footer"><small>Changes are saved to your account.</small>
     <button type="button" disabled={busy} onClick={()=>{setDraft({...defaultShortcuts});setEditing(null);setError("")}}>Reset to default</button>
     <button type="button" className="primary" disabled={busy||!!editing} onClick={()=>void save()}>{busy?"Saving…":"Save shortcuts"}</button></footer>
   </div>

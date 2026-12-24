@@ -1,15 +1,21 @@
 (function(){
- const defaults={dashboard:'g d',sync:'g o',directories:'g r',sources:'g s',files:'g f',settings:'g ,',users:'g u',search:'Ctrl+K',shortcuts:'?',sidebar:'Ctrl+Backslash',new_job:'n',upload:'u',new_folder:'f',refresh:'r'};
+ const defaults={dashboard:'g d',sync:'g o',directories:'g r',sources:'g s',files:'g f',settings:'g ,',users:'g u',search:'v k',shortcuts:'?',sidebar:'v s',new_job:'n',upload:'u',new_folder:'f',refresh:'r'};
  const actions=[
   ['dashboard','Go to Dashboard','Navigation'],['sync','Go to Sync operations','Navigation'],['directories','Go to Directories','Navigation'],['sources','Go to Sync sources','Navigation'],['files','Go to File manager','Navigation'],['settings','Go to Settings','Navigation'],['users','Go to User management','Navigation'],
   ['new_job','Add new sync job','Sync Operations'],['upload','Upload file','File Manager'],['new_folder','Create new folder','File Manager'],
   ['search','Global search','General'],['shortcuts','Open shortcut help','General'],['sidebar','Toggle sidebar','General'],['refresh','Refresh current page','General']
  ];
- const glyphs={tools:'M4 5h16M4 12h16M4 19h16M8 3v4m7 3v4m-5 3v4',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M9 8a3 3 0 1 1 5 3c-2 1-2 2-2 4m0 3h.1',keys:'M2 6h20v12H2zM5 9h1m3 0h1m3 0h1m3 0h2M5 12h14M8 15h8',down:'M6 9l6 6 6-6'};
- const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(glyphs[k]||paths[k])+'"/></svg>';
- let bindings={...defaults},loaded=false,menu,trigger,sequence='',timer,sessionVersion=0;
+ const glyphs={tools:'M5 12h.01M12 12h.01M19 12h.01',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M9 8a3 3 0 1 1 5 3c-2 1-2 2-2 4m0 3h.1',keys:'M2 6h20v12H2zM5 9h1m3 0h1m3 0h1m3 0h2M5 12h14M8 15h8',down:'M6 9l6 6 6-6'};
+ const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(k==='tools'?'<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></g>':'<path d="'+(glyphs[k]||paths[k])+'"/>')+'</svg>';
+ let bindings={...defaults},loaded=false,menu,trigger,sequence='',timer,sessionVersion=0,extra=[];
  const mobile=()=>matchMedia('(max-width:600px)').matches;
- const allowed=id=>authState?.role==='admin'||(!['users','directories','sources'].includes(id)||(authState?.role==='network'&&id!=='users'));
+ const allowed=id=>{
+  const a=extra.find(x=>x.id===id);
+  if(a?.admin&&authState?.role!=='admin')return false;
+  if(a&&['recovery','conflicts'].includes(id))return false;
+  if(a&&authState?.role==='general'&&['directories','sources'].includes(a.route))return false;
+  return authState?.role==='admin'||(!['users','directories','sources'].includes(id)||(authState?.role==='network'&&id!=='users'));
+ };
  function closeMenu(focus=false){if(!menu)return;menu.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus()}
  function key(e){
   if(['Control','Alt','Shift','Meta','AltGraph','Dead','Unidentified'].includes(e.key))return '';
@@ -29,7 +35,13 @@
  }
  async function load(){
   const version=++sessionVersion;loaded=false;bindings={...defaults};
-  try{const r=await api('preferences/shortcuts');if(version===sessionVersion&&signedIn){bindings=r.shortcuts;loaded=true;updateHint()}}catch{}
+  try{const r=await api('preferences/shortcuts');if(version===sessionVersion&&signedIn){
+   if(r.defaults&&r.actions&&!extra.length){
+    extra=r.actions;Object.assign(defaults,r.defaults);
+    actions.push(...extra.map(a=>[a.id,a.label,a.group]));
+   }
+   bindings=r.shortcuts;loaded=true;updateHint();
+  }}catch{}
  }
  function navigate(id){
   const index=routePages.indexOf(id);if(index<0||!allowed(id))return;
@@ -38,6 +50,57 @@
  }
  function run(id){
   closeMenu();
+  const a=extra.find(x=>x.id===id);
+  if(a){
+   if(a.context&&routePages[page]!==a.route){message('Open the relevant workspace area and focus an item first.','error');return}
+   if(a.target?.startsWith('job-')){
+    const row=document.activeElement?.closest('[data-job-shortcut-id]'),job=jobs.find(j=>j.id===row?.dataset.jobShortcutId);
+    if(!job){message('Focus a sync job first.','error');return}
+    details(job);
+    const key=a.target.slice(4),action=key==='edit'?'job':key;
+    if(key!=='details'){
+     const d=document.querySelector('dialog[open] .detail-actions');
+     const b=[...d?.querySelectorAll('[data-do]')||[]].find(x=>x.dataset.do===action+' '+job.id);
+     if(b)b.focus();
+     else if(key==='log'){const h=d?.parentElement.querySelectorAll('h2');if(h?.length){h[h.length-1].tabIndex=-1;h[h.length-1].focus()}}
+     else message('This action is unavailable for the focused job.','error');
+    }
+    return;
+   }
+   if(['file-rename','file-info','file-select-all','file-clear'].includes(a.target)){
+    if(a.target==='file-select-all'){
+     const all=$('[data-fm-select-all]');if(all&&!all.checked)all.click();return;
+    }
+    if(a.target==='file-clear'){$('[data-fm-deselect]')?.click();return}
+    if(fmState.selected.size!==1){message('Select one file or folder first.','error');return}
+    const name=[...fmState.selected][0],kind=a.target==='file-rename'?'rename':'info';
+    const b=[...document.querySelectorAll('[data-fm-action]')].find(x=>x.dataset.fmAction===kind&&x.dataset.name===name);
+    if(b&&!b.disabled)b.click();else message('This action is unavailable here.','error');
+    return;
+   }
+   if(a.route){
+    const index=routePages.indexOf(a.route);
+    if(index<0)return;
+    if(a.hash){setRoute(index,routeSections.indexOf(a.hash));restoreRoute();return}
+    if(page!==index)navigate(a.route);
+   }
+   if(a.target){
+    const selectors={
+     'dashboard-today':'[data-do="range 0"]','dashboard-week':'[data-do="range 1"]',
+     'add-directory':'#action [data-do="directory"]','add-source':'#action [data-do="source"]',
+     'add-user':'[data-do="user-create"]','file-view':'[data-fm-view]','file-parent':'[data-fm-up]',
+     'file-filter':'[data-fm-search]','file-copy':'[data-fm-bulk="copy"]','file-cut':'[data-fm-bulk="move"]',
+     'file-paste':'[data-fm-paste]','file-delete':'[data-fm-bulk="delete"]',
+     notifications:'#notification-button',tutorial:'.legacy-tools-menu [data-shortcut-tutorial]',
+     'theme-switch':'#theme'
+    };
+    const selector=selectors[a.target];
+    if(!selector){message('This action is unavailable in the legacy interface.','error');return}
+    let tries=0;const attempt=()=>{const el=$(selector);if(el&&!el.disabled){if(a.focus)el.focus();else el.click()}
+     else if(++tries<50)setTimeout(attempt,100);else message('This action is unavailable here.','error')};attempt();
+   }
+   return;
+  }
   if(routePages.includes(id)){navigate(id);return}
   if(id==='search')searchDialog();
   else if(id==='shortcuts')configDialog();
@@ -59,22 +122,25 @@
   if(mobile())return;
   if(!loaded){message('Shortcut preferences could not be loaded. Please try again.','error');void load();return}
   let draft={...bindings},group='All',query='',editing='',capture='';
-  const d=dialog('Keyboard shortcuts','<div class="legacy-shortcut-body"><p>View and customize keyboard shortcuts for Cink</p><input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts…"><div class="legacy-shortcut-tabs"></div><div class="legacy-shortcut-list"></div><p role="alert"></p><footer><small>Press a shortcut key combination to trigger actions. Press Esc to close.</small><button type="button" data-reset>Reset to default</button><button type="button" class="primary" data-save>Save shortcuts</button></footer></div>');
-  const body=d.querySelector('.legacy-shortcut-body'),tabs=body.querySelector('.legacy-shortcut-tabs'),list=body.querySelector('.legacy-shortcut-list'),err=body.querySelector('[role=alert]'),save=body.querySelector('[data-save]');
-  const groups=['All','Navigation','Sync Operations','File Manager','General'];
+  const d=dialog('Keyboard shortcuts','<div class="legacy-shortcut-body"><p>View and customize keyboard shortcuts for Cink</p><input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts…"><div class="legacy-shortcut-tabs"></div><div class="legacy-shortcut-workspace"><div class="legacy-shortcut-list"></div><div class="legacy-shortcut-editor" role="region" aria-label="Shortcut editor"></div></div><footer><small>Changes are saved to your account.</small><button type="button" data-reset>Reset to default</button><button type="button" class="primary" data-save>Save shortcuts</button></footer></div>');
+  const body=d.querySelector('.legacy-shortcut-body'),tabs=body.querySelector('.legacy-shortcut-tabs'),list=body.querySelector('.legacy-shortcut-list'),editor=body.querySelector('.legacy-shortcut-editor'),save=body.querySelector('[data-save]');
+  let err;
+  const groups=['All','Navigation','Sync Operations','File Manager','General','Dashboard','Settings','Workspace actions'];
   function draw(){
    tabs.innerHTML=groups.map(g=>'<button type="button" aria-pressed="'+(group===g)+'" data-group="'+esc(g)+'">'+esc(g)+'</button>').join('');
    const visible=actions.filter(([id,label,g])=>allowed(id)&&(group==='All'||group===g)&&(label+' '+g+' '+draft[id]).toLowerCase().includes(query.toLowerCase()));
    list.innerHTML=groups.slice(1).map(g=>{
     const rows=visible.filter(a=>a[2]===g);if(!rows.length)return '';
     return '<section><h3>'+esc(g==='Navigation'?'Global / Navigation':g)+'</h3>'+rows.map(([id,label])=>
-     '<div class="legacy-shortcut-row"><span>'+esc(label)+'</span>'+(editing===id?
-      '<div><input readonly aria-label="New shortcut for '+esc(label)+'" data-capture placeholder="Press keys, then Enter" value="'+esc(capture)+'"><button type="button" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':
-      '<div class="legacy-keycaps">'+(draft[id]?draft[id].split(' ').map((s,i)=>(i?' / ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' ')).join(''):'Unassigned')+'</div><button type="button" data-edit="'+id+'" aria-label="Edit '+esc(label)+'">'+icon('edit')+' Edit</button>')+'</div>').join('')+'</section>';
+     '<div class="legacy-shortcut-row"><span>'+esc(label)+'</span><div class="legacy-keycaps">'+caps(draft[id])+'</div><button type="button" data-edit="'+id+'" aria-pressed="'+(editing===id)+'" aria-label="Edit '+esc(label)+'">'+icon('edit')+' Edit</button></div>').join('')+'</section>';
    }).join('')||'<p>No shortcuts found.</p>';
+   const selected=actions.find(a=>a[0]===editing);
+   editor.innerHTML=selected?'<h3>Edit shortcut</h3><p><b>'+esc(selected[1])+'</b></p><small>Current shortcut</small><div class="legacy-keycaps">'+caps(draft[editing])+'</div><label for="legacy-capture">New shortcut</label><input id="legacy-capture" readonly data-capture placeholder="Press keys here" value="'+esc(capture)+'"><p>Press up to three keys or combinations in sequence. Press Backspace to start over, or Enter to apply.</p><p role="alert"></p><div class="legacy-editor-actions"><button type="button" class="primary" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':'<h3>Shortcut editor</h3><p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p><p role="alert"></p>';
+   err=editor.querySelector('[role=alert]');
    save.disabled=!!editing;
-   list.querySelector('[data-capture]')?.focus();
+   editor.querySelector('[data-capture]')?.focus();
   }
+  function caps(value){return value?value.split(' ').map((s,i)=>(i?' / ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' ')).join(''):'Unassigned'}
   function finish(clear=false){
    const next={...draft,[editing]:clear?'':capture};const issue=conflict(next);
    if(issue||(!clear&&!capture)){err.textContent=issue||'Press a key combination or choose Clear.';return}
@@ -94,7 +160,7 @@
     save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
    }
   });
-  list.addEventListener('keydown',e=>{
+  editor.addEventListener('keydown',e=>{
    if(!e.target.matches('[data-capture]')||e.key==='Tab')return;
    e.preventDefault();e.stopPropagation();
    if(e.key==='Escape'){editing='';err.textContent='';draw();return}
@@ -139,7 +205,9 @@
   header.insertBefore(wrap,$('#action'));menu=wrap.querySelector('.legacy-tools-menu');trigger=wrap.querySelector('button');
   function item(label,k,fn){const b=document.createElement('button');b.type='button';b.innerHTML=svg(k)+'<span>'+esc(label)+'</span>';b.onclick=()=>{closeMenu(true);fn()};return b}
   const search=item('Global search','search',searchDialog);search.innerHTML+='<kbd data-shortcut-hint></kbd>';
-  menu.append(search,item('Tutorial & onboarding','help',help),notice,theme);
+  const tutorial=item('Tutorial & onboarding','help',help);tutorial.dataset.shortcutTutorial='';
+  menu.append(search,tutorial,notice,theme);
+  notice.addEventListener('click',()=>closeMenu());
   const divider=document.createElement('div');divider.className='legacy-tools-divider';menu.append(divider);
   const config=item('Configure shortcuts','keys',configDialog);config.classList.add('legacy-config-action');menu.append(config,profile,logout);
   // Existing controls retain their handlers and updated labels.
@@ -165,7 +233,7 @@
   if(!signedIn||!loaded||mobile()||e.repeat||e.isComposing||e.defaultPrevented||document.querySelector('dialog[open]'))return;
   if(e.target.closest('input,textarea,select,[contenteditable=true]')){
    const k=key(e),search=bindings.search;
-   if(search.includes('+')&&(k===search||(search==='Ctrl+K'&&['Meta+K','Ctrl+Shift+K','Meta+Shift+K'].includes(k)))){e.preventDefault();searchDialog()}
+   if((search.includes('+')&&k===search)||(['Ctrl+K','v k'].includes(search)&&['Ctrl+K','Meta+K','Ctrl+Shift+K','Meta+Shift+K'].includes(k))){e.preventDefault();searchDialog()}
    sequence='';return;
   }
   const k=key(e);if(!k)return;
@@ -173,7 +241,7 @@
   const match=s=>entries.filter(([,v])=>v===s||v.startsWith(s+' '));
   let candidate=sequence?sequence+' '+k:k,found=match(candidate);
   if(!found.length&&sequence){sequence='';candidate=k;found=match(k)}
-  if(!found.length&&!sequence&&bindings.search==='Ctrl+K'&&['Meta+K','Ctrl+Shift+K','Meta+Shift+K'].includes(k)){candidate='Ctrl+K';found=match(candidate)}
+  if(!found.length&&!sequence&&['Ctrl+K','v k'].includes(bindings.search)&&['Ctrl+K','Meta+K','Ctrl+Shift+K','Meta+Shift+K'].includes(k)){candidate=bindings.search;found=match(candidate)}
   if(!found.length){sequence='';clearTimeout(timer);return}
   e.preventDefault();clearTimeout(timer);
   const exact=found.find(([,v])=>v===candidate);

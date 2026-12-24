@@ -9,7 +9,7 @@ import {ActivityCenter} from "./ActivityCenter";
 import "./browser-tools.css";
 
 function ToolButton({icon,label,onClick}:{icon:string;label:string;onClick:()=>void}){
- return <button type="button" className="compact-tool" aria-label={label} title={label} onClick={onClick}><FeatureIcon name={icon}/><span className="tool-label">{label}</span></button>
+ return <button type="button" data-shortcut={label==="Recovery browser"?"recovery":"conflicts"} className="compact-tool" aria-label={label} title={label} onClick={onClick}><FeatureIcon name={icon}/><span className="tool-label">{label}</span></button>
 }
 
 type SearchResult = {kind:"job"|"directory"|"source"|"run";id:string;title:string;status?:string;job_id?:string};

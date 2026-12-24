@@ -52,3 +52,26 @@ dialog.legacy-shortcut-dialog:has(.legacy-shortcut-list)[open] {display:flex;fle
 dialog:has(.legacy-shortcut-list) .legacy-shortcut-body {min-height:0;overflow:hidden}
 .legacy-shortcut-list {min-height:60px;flex:0 1 auto}
 .legacy-shortcut-body footer {flex:none}
+
+dialog.legacy-shortcut-dialog {width:min(1120px,calc(100vw - 32px));padding:20px}
+.legacy-shortcut-workspace {display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,32%);gap:16px;min-height:0;overflow:hidden}
+.legacy-shortcut-workspace .legacy-shortcut-list {display:block;height:clamp(240px,43vh,420px);max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.legacy-shortcut-list section + section {margin-top:10px}
+.legacy-shortcut-row {grid-template-columns:minmax(0,1fr) minmax(75px,.65fr) auto}
+.legacy-shortcut-row:has([aria-pressed=true]) {background:var(--hover)}
+.legacy-shortcut-editor {min-width:0;overflow:auto;border:1px solid var(--edge);border-radius:8px;background:var(--card);padding:14px;display:flex;flex-direction:column;gap:10px}
+.legacy-shortcut-editor h3,.legacy-shortcut-editor p {margin:0}
+.legacy-shortcut-editor h3 {font-size:15px}
+.legacy-shortcut-editor p,.legacy-shortcut-editor small {font-size:13px;color:var(--soft);line-height:1.45}
+.legacy-shortcut-editor label,.legacy-shortcut-editor small {font-size:12px;font-weight:600}
+.legacy-shortcut-editor input {width:100%;min-height:40px;margin:0;padding:8px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--hover);color:var(--ink)}
+.legacy-shortcut-editor input:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+.legacy-shortcut-editor [role=alert] {color:var(--red)}
+.legacy-editor-actions {display:flex;gap:6px;flex-wrap:wrap}
+.legacy-editor-actions button {min-height:34px;padding:6px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--hover);font-size:13px}
+.legacy-editor-actions .primary {background:var(--mint)!important;color:var(--bg)!important}
+@media(max-width:760px) {
+ .legacy-shortcut-workspace {grid-template-columns:minmax(0,1fr);overflow:auto;gap:8px}
+ .legacy-shortcut-workspace .legacy-shortcut-list {height:auto;max-height:30vh}
+ .legacy-shortcut-editor {padding:10px}
+}

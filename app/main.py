@@ -2386,7 +2386,8 @@ class ShortcutPreferences(BaseModel):
 @app.get("/api/preferences/shortcuts")
 def user_shortcuts(request: Request):
     key = f"shortcuts:{request.state.user['id']}"
-    return {"shortcuts": preference(key, shortcuts.DEFAULTS)}
+    return {"shortcuts": shortcuts.complete_bindings(preference(key, shortcuts.DEFAULTS)),
+            "defaults": shortcuts.DEFAULTS, "actions": shortcuts.EXTRA_ACTIONS}
 
 
 @app.put("/api/preferences/shortcuts")

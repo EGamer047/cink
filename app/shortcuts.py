@@ -1,4 +1,6 @@
 """Validation and defaults for per-account keyboard shortcuts."""
+import json
+from pathlib import Path
 
 DEFAULTS = {
     "dashboard": "g d",
@@ -8,14 +10,35 @@ DEFAULTS = {
     "files": "g f",
     "settings": "g ,",
     "users": "g u",
-    "search": "Ctrl+K",
+    "search": "v k",
     "shortcuts": "?",
-    "sidebar": "Ctrl+Backslash",
+    "sidebar": "v s",
     "new_job": "n",
     "refresh": "r",
     "upload": "u",
     "new_folder": "f",
 }
+
+EXTRA_ACTIONS = json.loads(Path(__file__).with_name("shortcut-actions.json").read_text(encoding="utf-8"))
+DEFAULTS.update({action["id"]: action["binding"] for action in EXTRA_ACTIONS})
+
+
+def complete_bindings(saved):
+    """Add new actions without replacing a user's existing bindings."""
+    if not isinstance(saved, dict):
+        return dict(DEFAULTS)
+    result = {key: value for key, value in saved.items() if key in DEFAULTS and isinstance(value, str)}
+    for key, value in DEFAULTS.items():
+        if key in result:
+            continue
+        candidate = value.split()
+        conflict = any(
+            other and (candidate[:min(len(candidate), len(other.split()))] ==
+                       other.split()[:min(len(candidate), len(other.split()))])
+            for other in result.values()
+        )
+        result[key] = "" if conflict else value
+    return result
 
 MODIFIERS = ("Ctrl", "Alt", "Shift", "Meta")
 NAMED_KEYS = (

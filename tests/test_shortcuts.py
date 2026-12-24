@@ -6,11 +6,21 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from app.shortcuts import DEFAULTS, normalize_stroke, validate_bindings
+from app.shortcuts import DEFAULTS, EXTRA_ACTIONS, complete_bindings, normalize_stroke, validate_bindings
 from test_foundation import server
 
 
 class ShortcutValidation(unittest.TestCase):
+    def test_expanded_defaults_and_existing_preferences(self):
+        self.assertEqual(validate_bindings(DEFAULTS), DEFAULTS)
+        self.assertGreater(len(EXTRA_ACTIONS), 20)
+        old = {"dashboard": "v k", "search": "Ctrl+K"}
+        upgraded = complete_bindings(old)
+        self.assertEqual(upgraded["dashboard"], "v k")
+        self.assertEqual(upgraded["search"], "Ctrl+K")
+        self.assertEqual(upgraded["sidebar"], DEFAULTS["sidebar"])
+        self.assertEqual(validate_bindings(upgraded), upgraded)
+
     def test_normalization(self):
         self.assertEqual(validate_bindings(DEFAULTS), DEFAULTS)
         self.assertEqual(normalize_stroke("shift+control+k"), "Ctrl+Shift+K")

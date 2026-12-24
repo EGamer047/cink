@@ -70,8 +70,7 @@ html .cink-react.cink-react.cink-react .header-tools-menu button:focus-visible {
  html .cink-react.cink-react.cink-react main > .workspace-header {grid-template-columns:32px minmax(0,1fr) 42px!important}
 }
 /* Keyboard shortcut settings follow the provided dialog layout. */
-dialog.react-modal:has(.shortcut-dialog) {width:min(720px,calc(100vw - 32px));padding:18px}
-html[data-cink-theme="light"] dialog.react-modal:has(.shortcut-dialog) {width:min(640px,calc(100vw - 32px))}
+dialog.react-modal:has(.shortcut-dialog) {width:min(1120px,calc(100vw - 32px));padding:20px}
 dialog.react-modal:has(.shortcut-dialog) > header {margin-bottom:5px}
 dialog.react-modal:has(.shortcut-dialog) > header h2 {font-size:18px;margin:0;font-weight:700}
 .shortcut-description {border-bottom:1px solid var(--edge);padding:0 0 14px}
@@ -97,3 +96,27 @@ dialog.react-modal:has(.shortcut-dialog) > header {flex:none}
 .shortcut-dialog {min-height:0;overflow:hidden}
 .shortcut-list {min-height:60px;flex:0 1 auto}
 .shortcut-footer {flex:none}
+
+.shortcut-workspace {display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,32%);gap:16px;min-height:0;overflow:hidden}
+.shortcut-workspace .shortcut-list {display:block;height:clamp(240px,43vh,420px);max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.shortcut-list .shortcut-group + .shortcut-group {margin-top:10px}
+.shortcut-row {grid-template-columns:minmax(0,1fr) minmax(75px,.65fr) auto}
+.shortcut-row:has([aria-pressed=true]) {background:var(--hover)}
+.shortcut-editor {min-width:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--edge);border-radius:8px;background:var(--card);padding:14px;display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.shortcut-editor h3,.shortcut-editor p {margin:0}
+.shortcut-editor h3 {font-size:15px}
+.shortcut-editor p,.shortcut-editor small {font-size:13px;color:var(--soft);line-height:1.45}
+.shortcut-editor .shortcut-editor-name {font-weight:600;color:var(--ink)}
+.shortcut-editor small,.shortcut-editor label {display:block;font-size:12px;font-weight:600;margin-bottom:4px}
+.shortcut-editor input {width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--hover);color:var(--ink)}
+.shortcut-editor input:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+.shortcut-editor .shortcut-error {color:var(--red)}
+.shortcut-editor-actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.shortcut-editor-actions button {min-height:34px;padding:6px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--hover);font-size:13px}
+.shortcut-editor-actions .primary {background:var(--mint)!important;color:var(--bg)!important;border-color:transparent}
+.shortcut-edit[aria-pressed=true] {color:var(--mint);background:var(--hover)}
+@media(max-width:760px) {
+ .shortcut-workspace {grid-template-columns:minmax(0,1fr);overflow:auto;gap:8px}
+ .shortcut-workspace .shortcut-list {height:auto;max-height:30vh}
+ .shortcut-editor {padding:10px}
+}

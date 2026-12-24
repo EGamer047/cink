@@ -1,5 +1,13 @@
 # Shortcut navigation visual QA
 
+## Follow-up layout and defaults review
+
+The editor now uses a wider two-pane layout, with the action list beside the capture instructions and controls. The pane stacks at narrow tablet widths. Notifications and tutorial panels replace the Workspace tools menu when opened. The header trigger now uses an ellipsis.
+
+The independent disposable browser review checked desktop, tablet and mobile layouts, focus restoration, conflicts, menu dismissal, role restrictions and preference upgrades. Focused sync-job shortcuts were checked in React and legacy without executing a sync or deletion. File selection, properties and rename shortcuts passed in both interfaces without modifying files. [Before](mockups/shortcut-qa-followup/edit-before-1440.png), [updated editor](mockups/shortcut-qa-followup/edit-after-1440.png), [legacy tablet editor](mockups/shortcut-qa-followup/legacy-edit-900.png).
+
+The expanded set has 54 default bindings. [Keyboard shortcuts](Keyboard-Shortcuts.md) lists them and explains contextual actions. Existing custom bindings are preserved, with conflicting newly introduced defaults left unassigned.
+
 ## Scope and environment
 
 Independent review of the compact header menu and keyboard configuration dialog against the supplied light and dark reference images. A fresh SQLite database, credential key, storage mount, account and headless Edge profile were created for each run. No live sync or production data was used.

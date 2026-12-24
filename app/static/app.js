@@ -137,6 +137,10 @@ function closeNotices(){
  noticeMenu.remove();noticeMenu=null;refreshNoticeMenu=null
  $('#notification-button').setAttribute('aria-expanded','false')
 }
+function focusNotificationTrigger(){
+ const button=$('#notification-button')
+ ;(button.closest('.legacy-header-tools')?.querySelector('.legacy-tools-trigger')||button).focus()
+}
 function showNotices(){
  if(noticeMenu){closeNotices();return}
  const d=document.createElement('section');d.id='notification-menu';d.className='notice-menu';d.setAttribute('aria-label','Notification history')
@@ -168,12 +172,12 @@ function showNotices(){
   d.querySelector('.notice-read').disabled=!noticeHistory.some(n=>!n.read)
   d.querySelector('.notice-clear').disabled=!noticeHistory.length
  }
- d.querySelector('.notice-close').onclick=()=>{closeNotices();$('#notification-button').focus()}
+ d.querySelector('.notice-close').onclick=()=>{closeNotices();focusNotificationTrigger()}
  d.querySelector('.notice-read').onclick=()=>{noticeHistory.forEach(n=>n.read=true);saveNotices();renderNotices()}
  d.querySelector('.notice-clear').onclick=()=>{noticeHistory=[];saveNotices();renderNotices()}
  refreshNoticeMenu=renderNotices
  document.body.append(d);renderNotices()
- const button=$('#notification-button'),rect=button.getBoundingClientRect()
+ const button=$('#notification-button'),rect=(button.closest('.legacy-header-tools')?.querySelector('.legacy-tools-trigger')||button).getBoundingClientRect()
  const width=d.getBoundingClientRect().width
  d.style.left=Math.max(12,Math.min(window.innerWidth-width-12,rect.right-width))+'px'
  d.style.top=Math.max(12,Math.min(rect.bottom+10,window.innerHeight-120))+'px'
@@ -181,7 +185,7 @@ function showNotices(){
  button.setAttribute('aria-expanded','true');d.querySelector('.notice-close').focus()
 }
 document.addEventListener('pointerdown',e=>{if(noticeMenu&&!noticeMenu.contains(e.target)&&!$('#notification-button').contains(e.target))closeNotices()})
-document.addEventListener('keydown',e=>{if(noticeMenu&&e.key==='Escape'){closeNotices();$('#notification-button').focus();e.preventDefault()}})
+document.addEventListener('keydown',e=>{if(noticeMenu&&e.key==='Escape'){closeNotices();focusNotificationTrigger();e.preventDefault()}})
 window.addEventListener('resize',closeNotices)
 $('#notification-button').onclick=showNotices
 updateNoticeButton()
@@ -786,7 +790,7 @@ function jobFolder(d,role){
 function jobPage(){
  return `<article><header><h2>Sync jobs</h2>${btn('Run history','history','link','clock')}</header>
    ${jobs.length?`<div class="jobs-table"><div class="jobs-heading"><span>Sync job</span><span>Folders</span><span class="action-headings"><span>Sync</span><span>Manage</span></span></div>
-   ${jobs.map(j=>`<div class="jobs-row"><div class="job-overview"><b>${esc(j.name)}</b><small>${j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way'} · ${active.includes(j.id)?'In progress':'Idle'}</small>
+   ${jobs.map(j=>`<div class="jobs-row" tabindex="0" data-job-shortcut-id="${esc(j.id)}"><div class="job-overview"><b>${esc(j.name)}</b><small>${j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way'} · ${active.includes(j.id)?'In progress':'Idle'}</small>
    <div class="job-schedule">${icon('clock')}<span>${scheduled(j)?esc(schedule(j))+(j.enabled?'':' · Paused'):'Manual run'}</span></div>
    ${j.next_run?`<small>Next · ${esc(stamp(j.next_run))}</small>`:''}</div>
    <div class="job-path folder-pair">${jobFolder(origin(j),j.sync_mode==='two_way'?'Left':'Source')}<span class="folder-direction" role="img" aria-label="${j.sync_mode==='two_way'?'Both directions':'To'}">${icon(j.sync_mode==='two_way'?'mode':'arrow')}</span>${jobFolder(target(j),j.sync_mode==='two_way'?'Right':'Destination')}</div>
