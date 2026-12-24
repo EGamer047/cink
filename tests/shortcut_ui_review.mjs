@@ -29,7 +29,7 @@ await writeFile(join(media,"shortcut-fixture.txt"),"Disposable shortcut fixture"
 for(let i=0;i<6;i++)await mkdir(join(media,"scroll-"+i));
 await writeFile(key,randomBytes(32).toString("base64url")+"=");
 const server=spawn(process.env.CINK_TEST_PYTHON||"python",["-m","uvicorn","app.main:app","--host","127.0.0.1","--port",String(port)],{
-  env:{...process.env,APP_DATA_DIR:join(root,"data"),CINK_BACKUP_DIR:join(root,"backups"),CREDENTIAL_KEY:"",CREDENTIAL_KEY_FILE:key,SYNC_MOUNTS:media,TZ:"UTC",CINK_UI:"react",CINK_UI_PAGES:"all"},
+  env:{...process.env,APP_DATA_DIR:join(root,"data"),CINK_BACKUP_DIR:join(root,"backups"),CREDENTIAL_KEY:"",CREDENTIAL_KEY_FILE:key,SYNC_MOUNTS:media,TZ:"UTC"},
   windowsHide:true,stdio:"ignore"
 });
 let edge,ws;
@@ -153,54 +153,6 @@ try {
   await keyEvent("a","KeyA");await keyEvent("l","KeyL");
   await wait(()=>evaluate("document.querySelector('[aria-label=\"Select shortcut-fixture.txt\"]').checked"));
   console.log("React file selection, properties and rename shortcuts passed without modifying files.");
-  await command("Page.navigate",{url:url+"/?ui=legacy#dashboard"});
-  await wait(()=>evaluate("!!document.querySelector('.legacy-tools-trigger')"));
-  await sleep(700);
-  for(const width of [1440,900,390]) {
-   await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});await sleep(300);
-   await click(".legacy-tools-trigger");await wait(()=>evaluate("!document.querySelector('.legacy-tools-menu').hidden"));
-   console.log("LEGACY MENU",width,await evaluate("(()=>{let m=document.querySelector('.legacy-tools-menu'),r=m.getBoundingClientRect(),c=m.querySelector('.legacy-config-action');return {rect:[r.x,r.y,r.width,r.height],config:getComputedStyle(c).display,focus:document.activeElement.textContent}})()"));
-   await shot("legacy-menu-"+width);
-   if(width>600){
-    await click(".legacy-config-action");await wait(()=>evaluate("!!document.querySelector('.legacy-shortcut-dialog[open]')"));
-    await shot("legacy-dialog-"+width);await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('.legacy-shortcut-dialog[open]')"));
-   }else await keyEvent("Escape");
-  }
-  await command("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});await sleep(400);
-  await click(".legacy-tools-trigger");await click(".legacy-tools-menu #notification-button");
-  await wait(()=>evaluate("!!document.querySelector('.notice-menu')"));
-  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('.notice-menu')"));
-  if(await evaluate("!document.querySelector('.legacy-tools-menu').hidden"))await keyEvent("Escape");
-  await click(".legacy-tools-trigger");
-  await evaluate("[...document.querySelectorAll('.legacy-tools-menu button')].find(b=>b.textContent.includes('Tutorial & onboarding')).click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open][aria-label=\"Guided help\"]')"));
-  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
-  await click(".legacy-tools-trigger");
-  const oldLegacyTheme=await evaluate("document.documentElement.dataset.theme");
-  await click(".legacy-tools-menu #theme");
-  await wait(()=>evaluate("document.documentElement.dataset.theme!=="+JSON.stringify(oldLegacyTheme)));
-  await click(".legacy-tools-trigger");await click(".legacy-tools-menu #profile-button");
-  await wait(()=>evaluate("location.hash.includes('settings')"));
-  console.log("Legacy nested notifications/help, theme and profile passed.");
-  await command("Page.navigate",{url:url+"/?ui=legacy#files"});
-  await wait(()=>evaluate("!!document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]')"));
-  await sleep(700);
-  await click('[data-fm-select="shortcut-fixture.txt"]');
-  await evaluate("document.activeElement.blur()");
-  await keyEvent("a","KeyA");await keyEvent("i","KeyI");
-  try{await wait(()=>evaluate("!!document.querySelector('dialog[open] .fm-properties')"))}
-  catch(error){console.log("Legacy file shortcut diagnostics",await evaluate("({selected:[...fmState.selected],dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.outerHTML.slice(0,400)),text:document.body.innerText.slice(-1000)})"));throw error}
-  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
-  await evaluate("document.activeElement.blur()");
-  await keyEvent("a","KeyA");await keyEvent("r","KeyR");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open]') && document.querySelector('dialog[open]').textContent.includes('Rename item')"));
-  await keyEvent("Escape");await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
-  await evaluate("document.activeElement.blur()");
-  await keyEvent("a","KeyA");await keyEvent("q","KeyQ");
-  await wait(()=>evaluate("!document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]').checked"));
-  await keyEvent("a","KeyA");await keyEvent("l","KeyL");
-  await wait(()=>evaluate("document.querySelector('[data-fm-select=\"shortcut-fixture.txt\"]').checked"));
-  console.log("Legacy file selection, properties and rename shortcuts passed without modifying files.");
   console.log("UI review capture complete",evidence);
 
 } finally {

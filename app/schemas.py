@@ -1,6 +1,7 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from .bandwidth import period_ranges
 
 
 class SSHHost(BaseModel):
@@ -39,11 +40,49 @@ class FileRules(BaseModel):
     max_age_minutes: float | None = Field(default=None, ge=0)
 
 
+class BandwidthPeriod(BaseModel):
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    color: int = Field(default=0, ge=0, le=4)
+
+
 class BandwidthSettings(BaseModel):
     rate_kib: int = Field(default=0, ge=0, le=10485760)
     scheduled_kib: int | None = Field(default=None, ge=0, le=10485760)
-    start: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
-    end: str = Field(default="", pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")
+    periods: list[BandwidthPeriod] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_legacy_window(cls, value):
+        if isinstance(value, dict):
+            value = dict(value)
+            if "periods" not in value:
+                start, end = value.pop("start", ""), value.pop("end", "")
+                if start or end:
+                    value["periods"] = [{"start": start, "end": end}]
+            if isinstance(value.get("periods"), list):
+                periods = value["periods"]
+                used = {p["color"] for p in periods if isinstance(p, dict) and isinstance(p.get("color"), int)}
+                available = iter(i for i in range(5) if i not in used)
+                value["periods"] = [dict(p, color=next(available, 0)) if isinstance(p, dict) and "color" not in p
+                                    else p for p in periods]
+        return value
+
+    @model_validator(mode="after")
+    def validate_periods(self):
+        if (self.scheduled_kib is None) != (not self.periods):
+            raise ValueError("A scheduled rate and at least one period must be set together.")
+        occupied = []
+        if len({p.color for p in self.periods}) != len(self.periods):
+            raise ValueError("Choose a different color for each bandwidth period.")
+        for period in self.periods:
+            ranges = period_ranges(period.start, period.end)
+            if not ranges:
+                raise ValueError("Choose different start and end times.")
+            if any(a < d and c < b for a, b in ranges for c, d in occupied):
+                raise ValueError("Bandwidth periods cannot overlap.")
+            occupied.extend(ranges)
+        return self
 
 
 class Job(BaseModel):

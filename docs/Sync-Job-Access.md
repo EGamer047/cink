@@ -18,6 +18,10 @@ The account saving a restriction is always included individually and cannot remo
 
 Open **Access controls** on a saved directory, mounted storage or remote sync source. The same role and account rules apply. General users use File Manager to access directories, so directory restrictions also apply there. Existing and newly created resources are available to everyone until restricted.
 
-Directory restrictions cover the folder and its descendants. Local mount aliases and remote connections to the same protocol, host, port and account are checked against the underlying path. File listings hide restricted entries, direct file operations are denied, and jobs using a restricted path or a parent containing it are unavailable to excluded users. Both source and destination are checked when creating or changing jobs.
+The sync source access editor excludes general roles and accounts from new selections. General users cannot manage sync sources. An unrestricted source can still be used for permitted file access. Saving a selected source policy removes any previously selected general accounts or roles.
+
+Directory restrictions cover the folder and its descendants. Local mount aliases and remote connections to the same protocol, host, port and account are checked against the underlying path. File listings hide restricted entries and direct file operations are denied. Both source and destination are checked when creating or changing jobs.
+
+**Strict resource control** is an optional setting under Resource access controls. When enabled, a job is hidden if either directory or mounted-storage location is restricted. When disabled, the job's own access policy controls visibility and execution. Restricted directory details are hidden. Editing and duplicating jobs with restricted locations are currently disabled. Sync-source policies apply to source management and do not hide jobs or restrict file access.
 
 The `resource_access` table stores directory, source and mount rules in schema version 28. Remote identities with different hostnames or accounts cannot be reliably identified as the same underlying storage. Use consistent connection identities for shared storage and enforce access at the storage server as well. Transfers already started and scheduled jobs continue after a rule changes.

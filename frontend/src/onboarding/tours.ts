@@ -13,7 +13,7 @@ export const tours:Record<string,TourStep[]>={
  sync:[
   step("sync-overview","Welcome to sync operations","Create jobs that transfer changes between folders. Choose source and destination directories, select a sync mode, and configure a schedule for automatic runs."),
   step("sync-create","Create a sync job","Use New sync job to open the guided setup. Your saved jobs will appear in the list after you save."),
-  {target:"",preview:"wizard",title:"Job creation wizard",description:"Name the job and choose Copy, Mirror or Two-way. Next, select folders and review the job. Advanced form at the bottom left opens scheduling and advanced settings."},
+  {target:"",preview:"wizard",title:"Job creation wizard",description:"Name the job and choose Copy, Mirror or Two-way. Next, select folders and review the job. Advanced setting at the bottom left opens scheduling and advanced settings."},
   step("sync-history","Sync history","History opens previous runs with their status and time. Open a run for details. The history can be empty until a job has run."),
   {target:'.jobs-row',sample:"sync-row",title:"Sync and manage actions",description:"This row shows the job, its folders and its actions. Sync runs or analyzes the job and opens its log. Manage provides edit, duplicate, reset, delete and details."}
  ],

@@ -16,11 +16,11 @@ Pages remain disabled by default. “Implemented” means a React implementation
 | Themes and Windows 95 unlock | `/ui/settings` | Browser preferences | Implemented. Visual comparison and keyboard acceptance remain. |
 | Backups and recovery | `/ui/settings` | `settings/backups`, `settings/backup`, `settings/recovery-export`, `settings/restore` | Implemented. Restore only on a fresh disposable installation; full UI acceptance remains. |
 | App details, release notes and PWA | `/ui/settings` | `settings/details`, `changelog`, `/sw.js`, `/manifest.webmanifest` | Implemented. Installation and upgrade testing remain. |
-| Page rollback and legacy UI | All routes | `/ui-config.json`, `/ui/{page}` | Automated routing tests and isolated browser smoke. |
+| React-only serving | All routes | `/ui-config.json`, `/ui/{page}` | Routing tests cover old query links, missing builds and unknown routes. |
 
-The next major change is planned in the [legacy UI retirement plan](Legacy-UI-Retirement-Plan.md). React is the primary interface.
+React-only retirement follows the [retirement plan](Legacy-UI-Retirement-Plan.md).
 
-## Keyboard navigation and workspace tools
+## Historical keyboard navigation and workspace tools
 
 [Access controls and shortcut review](Access-Controls-Visual-QA.md) records the latest annotated React and legacy checks, including the global setting, mount access and profile preview.
 
@@ -34,23 +34,12 @@ From the repository root, run `python -m unittest discover -s tests -v`. In `fro
 
 On Windows, run `node tests/react_ui_smoke.mjs` from the repository root. It creates a temporary database, credential key, media folder and Edge profile and removes them on completion. Set `CINK_SMOKE_EVIDENCE_DIR` to retain screenshots in a chosen directory. Set `CINK_TEST_PYTHON` or `CINK_TEST_EDGE` to override executable paths.
 
-For an isolated local server, configure a disposable `APP_DATA_DIR`, `CREDENTIAL_KEY_FILE` and `SYNC_MOUNTS`, then start `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. Use `CINK_UI=react` and `CINK_UI_PAGES=dashboard` to test one page. Use `CINK_UI=legacy` for full UI rollback. The legacy page link remains available in the React shell. Restart after changing environment variables.
+For an isolated local server, configure a disposable `APP_DATA_DIR`, `CREDENTIAL_KEY` and `SYNC_MOUNTS`, build the frontend, then start `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. React is served at `/ui/dashboard`. Keep the generated key for the lifetime of the disposable data. Application rollback uses the previous artifact and recovery procedure.
 
-### Windows desktop example
+## React-only retirement verification
 
-Run from the repository root after building the frontend. This creates a new disposable data directory and a process-local credential key.
-
-```powershell
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("cink-test-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path "$testRoot/media", "$testRoot/data", "$testRoot/backups" | Out-Null
-$env:APP_DATA_DIR = "$testRoot/data"
-$env:CINK_BACKUP_DIR = "$testRoot/backups"
-$env:SYNC_MOUNTS = "$testRoot/media"
-$env:CREDENTIAL_KEY = python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-$env:CREDENTIAL_KEY_FILE = ""
-$env:CINK_UI = "react"
-$env:CINK_UI_PAGES = "dashboard"
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Open `http://127.0.0.1:8000/`. Stop the server and set `$env:CINK_UI = "legacy"` to test full rollback against the same disposable data. Keep the generated key for as long as that data is needed.
+- Python discovery passed 193 tests with 7 skipped. TypeScript, ESLint, 78 Vitest tests and the production build passed.
+- A local Docker runtime build passed network-isolated health, React route and shared CSS checks.
+- `node tests/react_retirement_ui_smoke.mjs` passed 42 route/theme/viewport combinations with persisted light/dark preferences, keyboard navigation and restricted-role checks.
+- [Dashboard screenshots](screenshots/retirement-qa/) use disposable data. The evaluator visually reviewed dark desktop and light tablet/mobile layouts. Full-page and dialog screenshot review remains incomplete.
+- `node tests/react_retirement_picker_smoke.mjs` passed source and destination selection. The full React browser smoke passed after a transient tutorial-menu race was handled in the test harness.

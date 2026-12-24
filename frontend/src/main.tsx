@@ -25,7 +25,6 @@ class WorkspaceErrorBoundary extends Component<{children:ReactNode},{error:Error
     if(!this.state.error)return this.props.children;
     return <Box p="6"><Text role="alert">This page could not be loaded. Reload to try again.</Text>
       <Button className="primary" mt="3" onClick={()=>location.reload()}>Reload page</Button>
-      <Button variant="outline" mt="3" ml="2" asChild><a href={"/?ui=legacy#"+(location.pathname.split("/")[2]||"dashboard")}>Open legacy page</a></Button>
     </Box>;
   }
 }
@@ -74,15 +73,14 @@ function App() {
       history.replaceState(null,"",location.pathname+(section?"#"+section:""));
       return;
     }
-    location.replace(enabled.includes(target)?"/ui/"+target+(section?"#"+section:""):"/?ui=legacy#"+location.hash.slice(1));
+    location.replace("/ui/"+target+location.search+(section?"#"+section:""));
   },[enabled]);
   const page = pathname.split("/")[2] as Page;
   const View = views[page];
-  if (error) return <Box p="6"><Text role="alert">{error}</Text><Button variant="outline" asChild><a href={"/?ui=legacy#"+(page || "dashboard")}>Open legacy page</a></Button></Box>;
+  if (error) return <Box p="6"><Text role="alert">{error}</Text><Button className="primary" mt="3" onClick={()=>location.reload()}>Reload page</Button></Box>;
   if (enabled === null) return <Box p="6">Loading workspace…</Box>;
   if (!pages.includes(page) || !enabled.includes(page) || !View) {
-    location.replace("/?ui=legacy#" + (pages.includes(page) ? page : "dashboard"));
-    return null;
+    return <Box p="6"><Text role="alert">Page unavailable.</Text><Button mt="3" asChild><a href="/ui/dashboard">Open dashboard</a></Button></Box>;
   }
   return <AuthGate><WorkspaceShell enabledPages={enabled}>
     <Suspense fallback={<Box p="4">Loading page…</Box>}><View /></Suspense>

@@ -30,7 +30,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -788,6 +788,10 @@ async def protect_browser(request, call_next):
                         if len(tail) == 2 and ((request.method == "GET" and tail[1] == "files")
                                 or (request.method == "POST" and tail[1] in {"test", "preview"})):
                             allowed = True
+                        if allowed and tail[0] not in {"test", "browse"}:
+                            with db() as c:
+                                if not job_access.permits(resource_access.policy(c, "source", tail[0]), state[0]):
+                                    allowed = False
                 if not allowed:
                     return JSONResponse(status_code=403, content={"detail": "Insufficient permissions."})
     response = await call_next(request)
@@ -1746,9 +1750,15 @@ def approve_ssh(x: SSHApproval):
 @app.get('/api/connections')
 def connections():
     with db() as c:
-        return [dict(row) | {"can_manage_access": resource_access.manage(c, "source", row["id"], job_access.current_user.get())}
-                for row in c.execute("SELECT id,name,protocol,host,port,username,path,verify_tls FROM connections")
-                if resource_access.allowed(c, MOUNTS, "remote", row["id"])]
+        user = job_access.current_user.get()
+        rows = c.execute("SELECT id,name,protocol,host,port,username,path,verify_tls FROM connections")
+        result = []
+        for row in rows:
+            if user and user["role"] == "general":
+                result.append({k: row[k] for k in ("id", "name", "protocol")} | {"can_manage_access": False})
+            elif job_access.permits(resource_access.policy(c, "source", row["id"]), user):
+                result.append(dict(row) | {"can_manage_access": resource_access.manage(c, "source", row["id"], user)})
+        return result
 
 @app.get('/api/providers')
 def providers():
@@ -2020,7 +2030,9 @@ def jobs():
     for row in rows:
         scheduled_job = sched.get_job(row["id"])
         next_run = scheduled_job.next_run_time if scheduled_job else None
-        result.append(dict(row) | {"can_manage_access": row["id"] in manageable,
+        with db() as c:
+            public = resource_access.public_job(c, MOUNTS, row, job_access.current_user.get())
+        result.append(public | {"can_manage_access": row["id"] in manageable,
                                    "schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
                                    "file_rules": json.loads(row["file_rules"]),
                                    "bandwidth": json.loads(row["bandwidth"]),
@@ -2129,11 +2141,6 @@ def editable_job(jid):
             yield c
 
 def validate_job_settings(job):
-    b = job.bandwidth
-    if b.scheduled_kib is not None and (not b.start or not b.end or b.start == b.end):
-        raise HTTPException(400, "Choose different start and end times for the bandwidth schedule.")
-    if b.scheduled_kib is None and (b.start or b.end):
-        raise HTTPException(400, "Enter a scheduled bandwidth limit.")
     for lower, upper in ((job.file_rules.min_size_mib, job.file_rules.max_size_mib),
                          (job.file_rules.min_age_minutes, job.file_rules.max_age_minutes)):
         if lower is not None and upper is not None and lower > upper:
@@ -2261,6 +2268,10 @@ def save_job(x:Job):
     refresh_schedule();event('info',f'“{x.name}” was created.');return {'id':jid}
 @app.put('/api/jobs/{jid}')
 def update_job(jid,x:Job):
+    with db() as c:
+        previous = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        if previous and not all(resource_access.job_locations(c, MOUNTS, previous, job_access.current_user.get())):
+            raise HTTPException(403, "This job uses a restricted directory and cannot be edited.")
     x=normalize_schedule(x)
     validate_job_settings(x)
     validate_job(x)
@@ -2340,6 +2351,8 @@ def duplicate_job(jid):
     with db() as c:
         j=c.execute('select * from jobs where id=?',(jid,)).fetchone()
         if not j:raise HTTPException(404,'Job not found')
+        if not all(resource_access.job_locations(c, MOUNTS, j, job_access.current_user.get())):
+            raise HTTPException(403, "Cannot duplicate a job with restricted directories.")
         d=dict(j);d['id']=uuid.uuid4().hex;d['name']+=' (copy)';d['enabled']=0;d['created']=time.time()
         c.execute('insert into jobs(id,name,source_type,source_connection,source_path,dest_mount,dest_path,enabled,interval,cron,include_patterns,exclude_patterns,created,source_mount,delete_extras) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tuple(d.get(k,'') for k in ['id','name','source_type','source_connection','source_path','dest_mount','dest_path','enabled','interval','cron','include_patterns','exclude_patterns','created','source_mount','delete_extras']))
         c.execute("UPDATE jobs SET source_directory=?,dest_directory=? WHERE id=?",
@@ -2452,6 +2465,7 @@ def settings(request: Request):
         idle = auth.idle_minutes(c)
     return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
             'resource_access_enabled':preference('resource_access_enabled',False),
+            'strict_resource_access':preference('strict_resource_access',False),
             'critical_verification':preference('critical_verification',True),
             'clock_hours':preference('clock_hours','24'),'clock_date':preference('clock_date','short'),
             'avatar':preference('avatar' if user["id"] == 1 else f'avatar:{user["id"]}',None),
@@ -2675,12 +2689,13 @@ class CriticalVerificationChange(Reauthenticate):
 class ResourceAccessChange(BaseModel):
     enabled: bool
     confirm_wipe: bool = False
+    strict: bool | None = None
 
 
 @app.get("/api/settings/resource-access")
 def resource_access_settings():
     with db() as c:
-        return {"enabled": access_feature.enabled(c), "restricted_count":
+        return {"enabled": access_feature.enabled(c), "strict": access_feature.strict(c), "restricted_count":
                 c.execute("SELECT (SELECT count(*) FROM job_access) + "
                           "(SELECT count(*) FROM resource_access)").fetchone()[0]}
 
@@ -2696,8 +2711,12 @@ def set_resource_access_settings(data: ResourceAccessChange):
             c.execute("DELETE FROM resource_access")
         c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES('resource_access_enabled',?)",
                   ("true" if data.enabled else "false",))
+        if not data.enabled or data.strict is not None:
+            c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES('strict_resource_access',?)",
+                      ("true" if data.enabled and data.strict else "false",))
     event("info", "Resource access controls " + ("enabled" if data.enabled else "disabled"))
-    return {"status": "saved", "enabled": data.enabled}
+    with db() as c:
+        return {"status": "saved", "enabled": data.enabled, "strict": access_feature.strict(c)}
 
 
 def verify_critical_owner(data, request):
@@ -3467,8 +3486,8 @@ def ui_config():
 def react_page(page: str):
     if page not in ui_rollout.PAGES:
         raise HTTPException(404, "Page not found.")
-    if page not in ui_rollout.rollout()["pages"]:
-        return RedirectResponse('/?ui=legacy#' + page, status_code=307, headers={"Cache-Control": "no-store"})
+    if not (ui_rollout.BUILD / 'index.html').is_file():
+        raise HTTPException(503, "The React workspace build is unavailable. Rebuild the application.")
     return FileResponse(ui_rollout.BUILD / 'index.html', headers={"Cache-Control": "no-store"})
 @app.get('/manifest.webmanifest', include_in_schema=False)
 def pwa_manifest():
@@ -3481,14 +3500,9 @@ def pwa_worker():
 
 @app.get('/')
 def index(request: Request):
-    pages = ui_rollout.rollout()['pages']
-    if request.query_params.get('ui') != 'legacy' and 'dashboard' in pages:
-        return RedirectResponse('/ui/dashboard', status_code=307, headers={"Cache-Control": "no-store"})
-    if pages:
-        legacy = (Path(__file__).parent/'static'/'index.html').read_text(encoding="utf-8")
-        return HTMLResponse(legacy.replace("</head>", '<script defer src="/static/ui-bridge.js"></script></head>'),
-                            headers={"Cache-Control": "no-store"})
-    return FileResponse(Path(__file__).parent/'static'/'index.html', headers={"Cache-Control": "no-store"})
+    # Browsers retain the original fragment across this redirect. The React
+    # workspace translates old page and settings hashes on arrival.
+    return RedirectResponse('/ui/dashboard', status_code=307, headers={"Cache-Control": "no-store"})
 
 
 # Register operational routes after core services are defined.

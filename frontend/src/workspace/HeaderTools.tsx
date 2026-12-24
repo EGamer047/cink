@@ -15,7 +15,7 @@ const paths:Record<string,string>={
  keys:"M2 6h20v12H2zM5 9h1m3 0h1m3 0h1m3 0h2M5 12h1m3 0h1m3 0h1m3 0h2M8 15h8"
 };
 function Icon({name}:{name:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>}
-export function HeaderTools({page,username,role,automaticEnabled,enabledPages,avatar,onConfigure}:{page:string;username?:string;role?:string;automaticEnabled:boolean;enabledPages:string[];theme:string;avatar:{png?:string;seed?:string}|null;onConfigure:()=>void;searchBinding:string}){
+export function HeaderTools({page,username,role,automaticEnabled,avatar,onConfigure}:{page:string;username?:string;role?:string;automaticEnabled:boolean;theme:string;avatar:{png?:string;seed?:string}|null;onConfigure:()=>void;searchBinding:string}){
  const [open,setOpen]=useState(false);
  const wrap=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),first=useRef<HTMLButtonElement>(null);
  function close(){setOpen(false);trigger.current?.focus()}
@@ -37,7 +37,7 @@ export function HeaderTools({page,username,role,automaticEnabled,enabledPages,av
    <Onboarding page={page} username={username} role={role} automaticEnabled={automaticEnabled} menuItem onMenuOpen={()=>setOpen(false)} onMenuReturn={()=>trigger.current?.focus()}/>
    <div className="tool-separator"/>
    <button type="button" className="header-tool-item shortcut-config-action" onClick={()=>{close();onConfigure()}}><Icon name="keys"/><span>Configure shortcuts</span></button>
-   <button id="profile-button" type="button" className="header-tool-item" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><span className="tool-avatar"><ProfileAvatar avatar={avatar} username={username}/></span><span>User profile</span></button>
+   <button id="profile-button" type="button" className="header-tool-item" onClick={()=>location.assign("/ui/settings#profile")}><span className="tool-avatar"><ProfileAvatar avatar={avatar} username={username}/></span><span>User profile</span></button>
    <button type="button" className="header-tool-item" onClick={()=>{close();window.dispatchEvent(new Event("cink-signout"))}}><Icon name="logout"/><span>Sign out</span></button>
   </div>
  </div>

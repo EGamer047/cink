@@ -112,7 +112,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
    {mode==="mirror"&&<label className="guide-warning"><input type="checkbox" checked={mirrorConfirmed} onChange={e=>setMirrorConfirmed(e.target.checked)}/> I understand Mirror can move destination-only files into Cink Trash.</label>}
    <p>Save this job for manual runs, or open the full form to configure scheduling and advanced settings.</p></>}
   {error&&error!=="Enter a job name."&&<p role="alert">{error}</p>}
-  <footer className="guide-footer">{step===0&&<button className="guide-advanced" onClick={onDirect}>Advanced form</button>}{step===2&&<button className="guide-advanced" onClick={advanced}>Advanced form</button>}
+  <footer className="guide-footer">{step===0&&<button className="guide-advanced" onClick={onDirect}>Advanced setting</button>}{step===2&&<button className="guide-advanced" onClick={advanced}>Advanced setting</button>}
    <button onClick={onClose}>Cancel</button>{step>0&&<button onClick={()=>navigate(step-1)}>Back</button>}
    {step===2?<button className="primary" disabled={busy||mode==="mirror"&&!mirrorConfirmed} onClick={()=>void save()}>{busy?"Saving…":"Save job"}</button>:
     <button className="primary" disabled={loading&&step===1} onClick={()=>navigate(step+1)}>Next</button>}</footer>

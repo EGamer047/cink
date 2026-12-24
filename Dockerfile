@@ -5,7 +5,7 @@ COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY frontend/ ./
 COPY app/shortcut-actions.json /app/shortcut-actions.json
-RUN pnpm build
+RUN pnpm build && test -s /app/react-static/index.html
 
 FROM python:3.12-slim AS base
 

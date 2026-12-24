@@ -26,7 +26,7 @@ class PWA(unittest.TestCase):
             worker = request("GET", "/sw.js")
             self.assertEqual(worker.status_code, 200)
             self.assertEqual(worker.headers["Cache-Control"], "no-cache")
-            self.assertIn('rel="manifest"', request("GET", "/").text)
+            self.assertEqual(request("GET", "/", allow_redirects=False).headers["Location"], "/ui/dashboard")
 
     def test_forwarded_https_origin_and_cookie(self):
         with foundation.server(authenticated=False) as request:

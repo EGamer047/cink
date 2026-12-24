@@ -13,7 +13,7 @@ from multidict import CIMultiDict
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "app" / "react-static"
 UPSTREAM = "http://127.0.0.1:8080"
-PAGES = ("dashboard", "sync", "directories", "sources", "files", "settings")
+PAGES = ("dashboard", "sync", "directories", "sources", "files", "settings", "users")
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"}
 SECURITY = {
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
@@ -89,9 +89,13 @@ async def handle(request):
     if request.method in {"GET", "HEAD"}:
         if path == "/ui-config.json":
             return web.json_response({"mode": "react", "pages": PAGES}, headers={"Cache-Control": "no-store", **SECURITY})
-        if path == "/" and request.query.get("ui") != "legacy":
+        if path == "/":
             raise web.HTTPTemporaryRedirect("/ui/dashboard")
-        if path.startswith("/ui/") and path[4:] in PAGES:
+        if path.startswith("/ui/"):
+            if path[4:] not in PAGES:
+                raise web.HTTPNotFound()
+            if not (BUILD / "index.html").is_file():
+                raise web.HTTPServiceUnavailable(text="Build the React workspace before starting the gateway.")
             return web.FileResponse(BUILD / "index.html", headers={"Cache-Control": "no-store", **SECURITY})
         if path.startswith("/ui-assets/"):
             target = (BUILD / path.removeprefix("/ui-assets/")).resolve()

@@ -33,6 +33,8 @@ def save(c, kind, rid, user, data):
     accounts = {r["id"]: r["role"] for r in c.execute("SELECT id,role FROM owner WHERE enabled=1")}
     if any(uid not in accounts for uid in users):
         raise HTTPException(400, "Choose enabled accounts.")
+    if kind == "source" and ("general" in roles or any(accounts[u] == "general" for u in users)):
+        raise HTTPException(400, "General users cannot be selected for sync source access controls.")
     if user["role"] == "network" and ("admin" in roles or any(accounts[u] == "admin" for u in users)):
         raise HTTPException(403, "Network users cannot restrict administrators.")
     users.add(user["id"])
@@ -71,20 +73,16 @@ def remote_settings_allowed(c, settings, path="", recursive=False, user=None):
     target = remote_path(settings, path)
     ident = identity(settings)
     for row in c.execute("SELECT * FROM resource_access"):
-        if row["kind"] == "mount":
+        if row["kind"] in ("mount", "source"):
             continue
         p = {"everyone": False, "roles": json.loads(row["roles"]), "users": json.loads(row["users"]),
              "authority": row["authority"]}
         if job_access.permits(p, user):
             continue
-        if row["kind"] == "source":
-            source = c.execute("SELECT * FROM connections WHERE id=?", (row["resource_id"],)).fetchone()
-            root = remote_path(source, "") if source else None
-        else:
-            directory = c.execute("SELECT * FROM directories WHERE id=?", (row["resource_id"],)).fetchone()
-            source = (c.execute("SELECT * FROM connections WHERE id=?", (directory["connection_id"],)).fetchone()
-                      if directory and directory["connection_id"] else None)
-            root = remote_path(source, directory["path"]) if source else None
+        directory = c.execute("SELECT * FROM directories WHERE id=?", (row["resource_id"],)).fetchone()
+        source = (c.execute("SELECT * FROM connections WHERE id=?", (directory["connection_id"],)).fetchone()
+                  if directory and directory["connection_id"] else None)
+        root = remote_path(source, directory["path"]) if source else None
         if source and identity(source) == ident and (target == root or target.startswith(root.rstrip("/") + "/")
                 or recursive and root.startswith(target.rstrip("/") + "/")):
             return False
@@ -120,11 +118,7 @@ def allowed(c, mounts, kind, rid, path="", recursive=False, user=None):
                 return False
             continue
         if row["kind"] == "source":
-            if kind != "remote":
-                continue
-            source = c.execute("SELECT * FROM connections WHERE id=?", (row["resource_id"],)).fetchone()
-            if source and identity(source) == identity(connection) and overlaps(remote_path(source, "")):
-                return False
+            continue
         else:
             directory = c.execute("SELECT * FROM directories WHERE id=?", (row["resource_id"],)).fetchone()
             if not directory:
@@ -160,3 +154,25 @@ def job_allowed(c, mounts, jid, user):
     dest = ("remote", row["dest_connection"], row["dest_path"]) if row["dest_connection"] else (
         "local", row["dest_mount"], row["dest_path"])
     return all(allowed(c, mounts, *location, recursive=True, user=user) for location in (source, dest))
+
+
+def job_locations(c, mounts, row, user):
+    source = ("local", row["source_mount"], row["source_path"]) if row["source_type"] == "local" else (
+        "remote", row["source_connection"], row["source_path"])
+    dest = ("remote", row["dest_connection"], row["dest_path"]) if row["dest_connection"] else (
+        "local", row["dest_mount"], row["dest_path"])
+    return tuple(allowed(c, mounts, *loc, recursive=True, user=user) for loc in (source, dest))
+
+
+def public_job(c, mounts, row, user):
+    result = dict(row)
+    source, dest = job_locations(c, mounts, row, user)
+    result["source_restricted"] = not source
+    result["dest_restricted"] = not dest
+    if not source:
+        for key in ("source_mount", "source_connection", "source_directory", "source_path"):
+            result[key] = None
+    if not dest:
+        for key in ("dest_mount", "dest_connection", "dest_directory", "dest_path"):
+            result[key] = None
+    return result

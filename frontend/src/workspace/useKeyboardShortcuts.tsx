@@ -131,13 +131,13 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
     }
     const query=extra.target?"?shortcut-action="+encodeURIComponent(id):"";
     const hash="hash" in extra&&extra.hash?"#"+extra.hash:"";
-    navigateWorkspace(s.enabledPages.includes(route)||route==="users"?"/ui/"+route+query+hash:"/?ui=legacy"+(query?"&"+query.slice(1):"")+"#"+route+(hash?"/"+hash.slice(1):""));
+    navigateWorkspace("/ui/"+route+query+hash);
     return;
    }
    if(["dashboard","sync","directories","sources","files","settings","users"].includes(id)){
     if(id===s.current)return;
     const hash=id==="settings"&&s.role!=="admin"?"#profile":"";
-    navigateWorkspace(s.enabledPages.includes(id)||id==="users"?"/ui/"+id+hash:"/?ui=legacy#"+id+(hash?"/profile":""));
+    navigateWorkspace("/ui/"+id+hash);
    }else if(id==="search")window.dispatchEvent(new Event("cink-open-search"));
    else if(id==="shortcuts")open();
    else if(id==="sidebar")s.toggleSidebar();
