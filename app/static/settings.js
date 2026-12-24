@@ -237,6 +237,7 @@ function settingsContent(tab=settingsTab){
  <label class="switch"><input type="checkbox" name="dashboard_show_manual" ${d.dashboard_show_manual?'checked':''}><span class="switch-track" aria-hidden="true"></span>Show manual sync jobs on the dashboard</label>
  <small>When enabled, the Schedules card becomes Sync Jobs and includes manual jobs.</small>
  <button class="primary">Save general settings</button></form>
+ <div class="box"><h3>Resource access controls</h3><label class="switch"><input type="checkbox" data-resource-setting ${d.resource_access_enabled?'checked':''}><span class="switch-track" aria-hidden="true"></span>Enable resource access controls</label><small>Restrict access to sync jobs, directories, sources and mounted storage.</small></div>
  <div class="box"><h3>Critical-action verification</h3>
  <label class="switch"><input type="checkbox" data-critical-verification ${d.critical_verification!==false?'checked':''}><span class="switch-track" aria-hidden="true"></span>Require verification for critical actions</label>
  <small>When enabled, creating or downloading backups, saving backup settings, and setting up or changing the backup password require your Cink login password and an MFA code if configured. Restoring a backup and changing this setting always require verification.</small></div>
@@ -587,6 +588,12 @@ document.addEventListener('change',async e=>{
   localStorage.setItem('windows95-unlocked','yes')
  }
  if(e.target.dataset.customTheme)void saveUserTheme()
+ if(e.target.hasAttribute('data-resource-setting')){
+  const enabled=e.target.checked;e.target.checked=!!settingsData?.resource_access_enabled
+  const apply=async()=>{await api('settings/resource-access','PUT',{enabled,confirm_wipe:!enabled});settingsData.resource_access_enabled=enabled;if(panel())panel().innerHTML=settingsContent();message('Resource access setting saved.')}
+  if(enabled){try{await apply()}catch(err){message(err.message,'error')}}
+  else modal('Disable resource access controls?','<p>Disabling permanently removes all resource access restrictions. This cannot be undone.</p>',apply,'Disable and remove restrictions')
+ }
  if(e.target.hasAttribute('data-critical-verification')){
   const enabled=e.target.checked
   e.target.checked=settingsData?.critical_verification!==false

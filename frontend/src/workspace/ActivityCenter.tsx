@@ -40,7 +40,7 @@ export function ActivityCenter(){
  const active=(data?.active||[]).map(id=>({id,name:health.find(h=>h.id===id)?.name||"Sync job",detail:String(data?.progress[id]?.phase||"Starting")}));
  const attention=health.filter(h=>h.state==="attention").map(h=>({id:h.id,name:h.name,detail:h.consecutive_failures+" consecutive failures or interruptions"}));
  const upcoming=health.filter(h=>h.next_run).sort((a,b)=>Number(a.next_run)-Number(b.next_run)).map(h=>({id:h.id,name:h.name,detail:dateLabel(Number(h.next_run))}));
- return <><button type="button" className="compact-tool" aria-label="Activity center" title="Activity center" onClick={()=>setOpen(true)}><FeatureIcon name="activity"/><span className="tool-label">Activity center</span></button>
+ return <><button type="button" data-shortcut="activity" className="compact-tool" aria-label="Activity center" title="Activity center" onClick={()=>setOpen(true)}><FeatureIcon name="activity"/><span className="tool-label">Activity center</span></button>
  {open&&<Modal title="Activity center" wide onClose={close}><div className="activity-center">
   {error&&<p role="alert">{error}</p>}
   {!data&&!error?<p role="status">Loading activity…</p>:data&&<>

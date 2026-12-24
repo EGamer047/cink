@@ -66,6 +66,7 @@ function readRoute(){
 function setRoute(index,section=null){
  if(index===4&&authState?.role&&authState.role!=='admin'&&![1,4].includes(section))section=1
  page=index
+ window.dispatchEvent(new Event('cink-legacy-route'))
  if(index===4&&section!==null)settingsTab=section
  const hash='#'+routePages[index]+(index===4?'/'+routeSections[settingsTab]:'')
  if(location.hash!==hash)history.pushState(null,'',hash)
@@ -73,6 +74,7 @@ function setRoute(index,section=null){
 function restoreRoute(){
  const route=readRoute()
  page=route.page
+ window.dispatchEvent(new Event('cink-legacy-route'))
  if(page===4)settingsTab=route.section<0?6:route.section
  if(signedIn)guardUserRoute()
  drawer(false);render()
@@ -137,6 +139,10 @@ function closeNotices(){
  noticeMenu.remove();noticeMenu=null;refreshNoticeMenu=null
  $('#notification-button').setAttribute('aria-expanded','false')
 }
+function focusNotificationTrigger(){
+ const button=$('#notification-button')
+ ;(button.closest('.legacy-header-tools')?.querySelector('.legacy-tools-trigger')||button).focus()
+}
 function showNotices(){
  if(noticeMenu){closeNotices();return}
  const d=document.createElement('section');d.id='notification-menu';d.className='notice-menu';d.setAttribute('aria-label','Notification history')
@@ -168,12 +174,12 @@ function showNotices(){
   d.querySelector('.notice-read').disabled=!noticeHistory.some(n=>!n.read)
   d.querySelector('.notice-clear').disabled=!noticeHistory.length
  }
- d.querySelector('.notice-close').onclick=()=>{closeNotices();$('#notification-button').focus()}
+ d.querySelector('.notice-close').onclick=()=>{closeNotices();focusNotificationTrigger()}
  d.querySelector('.notice-read').onclick=()=>{noticeHistory.forEach(n=>n.read=true);saveNotices();renderNotices()}
  d.querySelector('.notice-clear').onclick=()=>{noticeHistory=[];saveNotices();renderNotices()}
  refreshNoticeMenu=renderNotices
  document.body.append(d);renderNotices()
- const button=$('#notification-button'),rect=button.getBoundingClientRect()
+ const button=$('#notification-button'),rect=(button.closest('.legacy-header-tools')?.querySelector('.legacy-tools-trigger')||button).getBoundingClientRect()
  const width=d.getBoundingClientRect().width
  d.style.left=Math.max(12,Math.min(window.innerWidth-width-12,rect.right-width))+'px'
  d.style.top=Math.max(12,Math.min(rect.bottom+10,window.innerHeight-120))+'px'
@@ -181,7 +187,7 @@ function showNotices(){
  button.setAttribute('aria-expanded','true');d.querySelector('.notice-close').focus()
 }
 document.addEventListener('pointerdown',e=>{if(noticeMenu&&!noticeMenu.contains(e.target)&&!$('#notification-button').contains(e.target))closeNotices()})
-document.addEventListener('keydown',e=>{if(noticeMenu&&e.key==='Escape'){closeNotices();$('#notification-button').focus();e.preventDefault()}})
+document.addEventListener('keydown',e=>{if(noticeMenu&&e.key==='Escape'){closeNotices();focusNotificationTrigger();e.preventDefault()}})
 window.addEventListener('resize',closeNotices)
 $('#notification-button').onclick=showNotices
 updateNoticeButton()
@@ -298,7 +304,7 @@ async function refresh(){
   const changed=true
   ;[jobs,sources,mounts,runs]=data
   observeRuns(runs)
-  dirs=data[5].map(d=>({id:d.id,name:d.name,mount:d.mount,remote:d.connection_id,path:d.path}))
+  dirs=data[5].map(d=>({id:d.id,name:d.name,mount:d.mount,remote:d.connection_id,path:d.path,can_manage_access:d.can_manage_access}))
   migrateDirectories()
   traffic=data[4].traffic||[]
   sampleTime=data[4].sample_time||0
@@ -786,7 +792,7 @@ function jobFolder(d,role){
 function jobPage(){
  return `<article><header><h2>Sync jobs</h2>${btn('Run history','history','link','clock')}</header>
    ${jobs.length?`<div class="jobs-table"><div class="jobs-heading"><span>Sync job</span><span>Folders</span><span class="action-headings"><span>Sync</span><span>Manage</span></span></div>
-   ${jobs.map(j=>`<div class="jobs-row"><div class="job-overview"><b>${esc(j.name)}</b><small>${j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way'} · ${active.includes(j.id)?'In progress':'Idle'}</small>
+   ${jobs.map(j=>`<div class="jobs-row" tabindex="0" data-job-shortcut-id="${esc(j.id)}"><div class="job-overview"><b>${esc(j.name)}</b><small>${j.sync_mode==='two_way'?'Two-way':j.delete_extras?'Mirror':'One-way'} · ${active.includes(j.id)?'In progress':'Idle'}</small>
    <div class="job-schedule">${icon('clock')}<span>${scheduled(j)?esc(schedule(j))+(j.enabled?'':' · Paused'):'Manual run'}</span></div>
    ${j.next_run?`<small>Next · ${esc(stamp(j.next_run))}</small>`:''}</div>
    <div class="job-path folder-pair">${jobFolder(origin(j),j.sync_mode==='two_way'?'Left':'Source')}<span class="folder-direction" role="img" aria-label="${j.sync_mode==='two_way'?'Both directions':'To'}">${icon(j.sync_mode==='two_way'?'mode':'arrow')}</span>${jobFolder(target(j),j.sync_mode==='two_way'?'Right':'Destination')}</div>
@@ -805,7 +811,8 @@ function details(j){
    ${card('Cink Source','mint',j.sync_mode==='two_way'?'Left folder':'Source',name(source),locationPath(source))}</div>
  ${j.cron&&schedule(j)==='Advanced schedule'?`<small>Schedule expression · ${esc(j.cron)}</small>`:''}
  <h2>Actions</h2><div class="detail-actions">${actions.map(([a,l])=>btn(l,a+' '+j.id,'detail-action '+(a==='delete'?'bad':''),symbols[a])).join('')}
- <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button></div>
+ <button type="button" data-failed-job="${esc(j.id)}">${icon('error')}Failed files</button>
+ ${j.can_manage_access?'<button type="button" data-job-access="'+esc(j.id)+'">Access controls</button>':''}</div>
  <h2>Recent runs</h2>${runList(runs.filter(r=>r.job_id===j.id))}`)
 }
 document.addEventListener('click',async e=>{
@@ -863,7 +870,10 @@ document.addEventListener('click',async e=>{
   break
  }
  case 'progress':openProgress(id);break
- case 'history':modal('Run history · '+zone,runList(runs));break
+ case 'history':{
+  const fresh=await api('runs');
+  runs=fresh;modal('Run history · '+zone,runList(fresh));break
+ }
  case 'logs':{
  const r=await api('runs/'+id)
  showRun(r)

@@ -25,6 +25,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
  const [step,setStep]=useState(0),[name,setName]=useState(preview?"Weekly media backup":""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [visited,setVisited]=useState(0),[busy,setBusy]=useState(false),[mirrorConfirmed,setMirrorConfirmed]=useState(false);
  const [confirmDelete,setConfirmDelete]=useState(false);
+ const [verifyContents,setVerifyContents]=useState(false);
  const [mode,setMode]=useState<GuideValues["mode"]>("copy"),[error,setError]=useState(""),[loading,setLoading]=useState(!preview);
  const [templates,setTemplates]=useState<Template[]>([]),[template,setTemplate]=useState("");
  const [templateNotice,setTemplateNotice]=useState("");
@@ -34,6 +35,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
   if(!t)return;
   const selectedMode=t.settings.sync_mode==="two_way"?"two_way":t.settings.delete_extras?"mirror":"copy";
   setMode(selectedMode);
+  setVerifyContents(!!t.settings.verify_contents);
   const src=typeof t.settings.source_ref==="string"?options.find(o=>o.value===t.settings.source_ref):undefined;
   const dst=typeof t.settings.dest_ref==="string"?options.find(o=>o.value===t.settings.dest_ref):undefined;
   const sourceOk=!!src&&(selectedMode!=="two_way"||src.writable);
@@ -73,14 +75,14 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
   const base=mount?.path.replace(/[\\/]$/,"");
   return {...o,protocol,fullPath:base?base+"/"+o.path.replace(/^[/\\]+/,""):o.path||"/"};
  });
- function advanced(){if(validate(2))onContinue({name:name.trim(),from,to,mode,settings:jobSettings(templates.find(t=>t.id===template)?.settings)})}
+ function advanced(){if(validate(2))onContinue({name:name.trim(),from,to,mode,settings:{...jobSettings(templates.find(t=>t.id===template)?.settings),verify_contents:verifyContents}})}
  async function save(){
   if(!validate(2)||mode==="mirror"&&!mirrorConfirmed)return;
   const a=options.find(o=>o.value===from)!,b=options.find(o=>o.value===to)!;
   const endpoint=(o:typeof a)=>{const [kind,id]=o.endpoint.split(":");return {mount:kind==="local"?id:null,remote:kind==="remote"?id:null,path:o.path.split("/").filter(Boolean).join("/"),dir:o.value.startsWith("dir:")?o.value.slice(4):null}};
   const src=endpoint(a),dst=endpoint(b);
   setBusy(true);try{
-   await apiRequest("jobs","POST",{...jobSettings(templates.find(t=>t.id===template)?.settings),name:name.trim(),
+   await apiRequest("jobs","POST",{...jobSettings(templates.find(t=>t.id===template)?.settings),verify_contents:verifyContents,name:name.trim(),
     source_type:src.remote?"connection":"local",source_mount:src.mount,source_connection:src.remote,source_directory:src.dir,source_path:src.path,
     dest_mount:dst.mount||"",dest_connection:dst.remote,dest_directory:dst.dir,dest_path:dst.path,
     sync_mode:mode==="two_way"?"two_way":"one_way",delete_extras:mode==="mirror",
@@ -100,7 +102,8 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
    .map(([v,label,description])=><label className="guide-mode" key={v}><input type="radio" name="guide-mode" checked={mode===v} onChange={()=>{setMode(v);setMirrorConfirmed(false)}}/><FeatureIcon name={v}/><span><b>{label}</b><small>{description}</small></span></label>)}</div></fieldset></>}
   {step===1&&<>{loading?<p>Loading directories…</p>:!options.length?<p>No available directories. Add mounted storage or a saved directory first.</p>:null}
   {([["Source directory",from,setFrom,"source"],["Destination directory",to,setTo,"dest"]] as const).map(([label,value,change,side])=><div className="guide-folder" key={label}><DirectoryPicker label={label} value={value} options={displayOptions} onChange={change}/>
-   {canAdd&&<button type="button" onClick={()=>setAdding(side)}>＋ Add directory</button>}</div>)}</>}
+   {canAdd&&<button type="button" onClick={()=>setAdding(side)}>＋ Add directory</button>}</div>)}
+   <div className="guide-verify"><label className="switch"><input type="checkbox" checked={verifyContents} onChange={e=>setVerifyContents(e.target.checked)}/><span className="switch-track" aria-hidden="true"/>Compare local file contents</label><small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small></div></>}
   {step===2&&<><section className="guide-review"><h3><FeatureIcon name="review"/> {name}</h3><div className="guide-review-row"><FeatureIcon name={mode}/><div><small>Sync mode</small><b>{mode==="two_way"?"Two-way":mode==="mirror"?"Mirror":"Copy"}</b></div></div>
    {([["Source directory",from],["Destination directory",to]] as const).map(([label,value])=>{const o=displayOptions.find(option=>option.value===value);return <div className="guide-review-row guide-endpoint" key={label}>
     <FolderIcon remote={!!o&&!o.endpoint.startsWith("local:")} protocol={o?.protocol?.toLowerCase()}/><div><small>{label}</small><b>{o?.label||"Unavailable directory"}</b><small className="endpoint-path" title={o?.fullPath||o?.path}>{o?.fullPath||o?.path}</small></div>

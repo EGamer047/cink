@@ -5,5 +5,5 @@ export default defineConfig({
   base: "/ui-assets/",
   // Keep hashed chunks available to tabs opened before a local rebuild.
   build: { outDir: "../app/react-static", emptyOutDir: false },
-  server: { proxy: { "/api": "http://127.0.0.1:8000", "/health": "http://127.0.0.1:8000" } }
+  server: { fs: { allow: [".."] }, proxy: { "/api": "http://127.0.0.1:8000", "/health": "http://127.0.0.1:8000" } }
 });

@@ -1,0 +1,24 @@
+.cink-shortcut-helper {
+ position:fixed;inset:auto auto 16px 50%;transform:translateX(-50%);margin:0;
+ width:max-content;max-width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;
+ border:1px solid var(--edge);border-radius:10px;padding:10px 14px;
+ background:var(--card);color:var(--ink);box-shadow:0 5px 20px #0004;
+ display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px;pointer-events:none;z-index:1000;
+ font:600 13px/1.4 "Segoe UI",system-ui,sans-serif;
+}
+.cink-shortcut-helper[hidden] {display:none!important}
+.cink-shortcut-helper-prefix {color:var(--mint);white-space:nowrap}
+.cink-shortcut-helper-choices {min-width:0;display:grid;grid-template-columns:repeat(var(--helper-columns,3),minmax(0,max-content));align-items:center;gap:6px 12px}
+.cink-shortcut-helper-choice {display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
+.cink-shortcut-helper-keys {display:inline-flex;align-items:center;gap:3px;flex:none;white-space:nowrap}
+.cink-shortcut-helper-keys small {color:var(--soft)}
+.cink-shortcut-helper kbd {display:inline-grid;place-items:center;min-width:23px;height:23px;padding:0 5px;
+ border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;background:var(--hover);color:var(--ink);font:600 12px/1 "Segoe UI",system-ui,sans-serif}
+
+@media(max-width:800px) {
+ .cink-shortcut-helper {gap:8px}
+ .cink-shortcut-helper-choices {grid-template-columns:repeat(2,minmax(0,max-content))}
+}
+@media(max-width:600px) {
+ .cink-shortcut-helper-choices {grid-template-columns:minmax(0,max-content)}
+}

@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import automation, diagnostics, job_templates, operations_insights, file_manager as fm, storage
+from . import automation, diagnostics, job_templates, operations_insights, file_manager as fm, storage, job_access
 from .security import contained, component, validate_path
 from .schemas import FileRules
 from .auth_routes import Reauthenticate
@@ -55,6 +55,7 @@ def run_analysis(rid: str, offset: int = Query(default=0, ge=0), limit: int = Qu
 
 
 def recovery_root(c, rid):
+    job_access.require_run(c, rid)
     row = c.execute("""SELECT j.dest_mount,j.dest_path,j.dest_connection FROM runs r
         JOIN jobs j ON j.id=r.job_id WHERE r.id=?""", (rid,)).fetchone()
     if not row or row["dest_connection"] or not row["dest_mount"]:
@@ -118,6 +119,7 @@ def restore_recovery(data: RecoveryRestore):
 
 def conflict_root(jid):
     with core().db() as c:
+        job_access.require(c, jid)
         row = c.execute("SELECT dest_mount,dest_path,dest_connection FROM jobs WHERE id=?", (jid,)).fetchone()
     if not row or row["dest_connection"] or not row["dest_mount"]:
         raise HTTPException(404, "Local destination not found.")
@@ -126,6 +128,7 @@ def conflict_root(jid):
 
 def conflict_paths(jid):
     with core().db() as c:
+        job_access.require(c, jid)
         logs = [row[0] for row in c.execute(
             "SELECT logs FROM runs WHERE job_id=? AND logs LIKE '%Preserved conflict:%' ORDER BY start DESC LIMIT 200", (jid,))]
     return operations_insights.preserved_conflict_paths(logs)
@@ -188,7 +191,17 @@ def operations_search(request: Request, q: str = Query(default="", max_length=10
     if len(q) < 2:
         return []
     with core().db() as c:
-        return operations_insights.search(c, q, request.state.user["role"])
+        results = operations_insights.search(c, q, request.state.user["role"], visible=job_access.visible)
+        from . import resource_access
+        user = request.state.user
+        def accessible(item):
+            if item["kind"] == "directory":
+                row = c.execute("SELECT * FROM directories WHERE id=?", (item["id"],)).fetchone()
+                return row and resource_access.directory_allowed(c, core().MOUNTS, row, user)
+            if item["kind"] == "source":
+                return resource_access.allowed(c, core().MOUNTS, "remote", item["id"], user=user)
+            return True
+        return [item for item in results if accessible(item)]
 
 
 @router.get("/api/operations/diagnostics")
@@ -233,13 +246,16 @@ def get_dependency(jid: str):
         if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
             raise HTTPException(404, "Job not found.")
         row = c.execute("SELECT parent_id FROM job_dependencies WHERE job_id=?", (jid,)).fetchone()
-    return {"parent_id": row[0] if row else None}
+        parent = row[0] if row and job_access.visible(c, row[0]) else None
+    return {"parent_id": parent}
 
 
 @router.put("/api/jobs/{jid}/dependency")
 def change_dependency(jid: str, data: DependencyChange):
     with core().db() as c:
         c.execute("BEGIN IMMEDIATE")
+        if data.parent_id:
+            job_access.require(c, data.parent_id)
         automation.set_dependency(c, jid, data.parent_id)
     return {"status": "saved"}
 
@@ -273,11 +289,12 @@ def set_job_notice_types(jid: str, data: JobNoticeChange):
 @router.get("/api/settings/notification-deliveries")
 def notification_deliveries(limit: int = Query(default=50, ge=1, le=100), page: int | None = Query(default=None, ge=0)):
     with core().db() as c:
-        rows = [dict(r) for r in c.execute("SELECT ts,provider,event,job_id,status,attempts FROM notification_deliveries ORDER BY id DESC LIMIT ? OFFSET ?", (limit, (page or 0) * limit))]
+        all_rows = [dict(r) for r in c.execute("SELECT ts,provider,event,job_id,status,attempts FROM notification_deliveries ORDER BY id DESC")
+                    if not r["job_id"] or job_access.visible(c, r["job_id"])]
+        rows = all_rows[(page or 0)*limit:((page or 0)+1)*limit]
         if page is None:
             return rows
-        total = c.execute("SELECT COUNT(*) FROM notification_deliveries").fetchone()[0]
-        return {"items": rows, "total": total}
+        return {"items": rows, "total": len(all_rows)}
 
 
 class TokenCreate(Reauthenticate):
@@ -322,7 +339,7 @@ def require_scope(request, scope):
 def integration_status(request: Request):
     require_scope(request, "status:read")
     with core().GUARD:
-        active = list(core().LOCKS)
+        active = [jid for jid in core().LOCKS if jid in request.state.integration["jobs"]]
     return {"version": core().app.version, "active_jobs": active}
 
 
@@ -330,7 +347,8 @@ def integration_status(request: Request):
 def integration_runs(request: Request, limit: int = Query(default=20, ge=1, le=100)):
     require_scope(request, "runs:read")
     with core().db() as c:
-        return [dict(r) for r in c.execute("SELECT id,job_id,start,end,status FROM runs ORDER BY start DESC LIMIT ?", (limit,))]
+        return [dict(r) for r in c.execute("SELECT id,job_id,start,end,status FROM runs ORDER BY start DESC")
+                if r["job_id"] in request.state.integration["jobs"]][:limit]
 
 
 @router.post("/api/integrations/jobs/{jid}/trigger")
@@ -390,7 +408,7 @@ def operations_health():
     with core().GUARD:
         active = set(core().LOCKS)
     with core().db() as c:
-        rows = operations_insights.job_health(c, active)
+        rows = [r for r in operations_insights.job_health(c, active) if job_access.visible(c, r["id"])]
     for row in rows:
         scheduled = core().sched.get_job(row["id"])
         next_run = scheduled.next_run_time if scheduled else None
@@ -398,28 +416,23 @@ def operations_health():
     return rows
 
 
-_availability_cache = (0.0, False)
-
-
 @router.get("/api/operations/availability")
 def operations_availability():
-    global _availability_cache
-    # Confirm preserved files still exist before advertising a restore action.
-    if time.monotonic() - _availability_cache[0] < 60:
-        return {"recovery": bool(recovery_list()["runs"]), "conflicts": _availability_cache[1]}
     with core().db() as c:
         jobs = c.execute("""SELECT DISTINCT j.id FROM runs r JOIN jobs j ON j.id=r.job_id
             WHERE j.dest_mount IS NOT NULL AND j.dest_mount!='' AND coalesce(j.dest_connection,'')=''
             AND coalesce(json_extract(r.summary,'$.conflicts'),0)>0 LIMIT 20""").fetchall()
     conflicts = False
     for job in jobs:
+        with core().db() as c:
+            if not job_access.visible(c, job["id"]):
+                continue
         try:
             if operations_insights.local_conflicts(conflict_root(job["id"]), max_entries=2000, preserved=conflict_paths(job["id"]))["items"]:
                 conflicts = True
                 break
         except (HTTPException, OSError):
             continue
-    _availability_cache = (time.monotonic(), conflicts)
     return {"recovery": bool(recovery_list()["runs"]), "conflicts": conflicts}
 
 
@@ -430,6 +443,9 @@ def monitoring_status():
     now = time.monotonic()
     result = []
     for key, state in entries.items():
+        with core().db() as c:
+            if not job_access.visible(c, key[0]):
+                continue
         observer = state.get("observer")
         waiting = pending.get(key)
         result.append({"job_id": key[0], "mode": "events" if observer and observer.is_alive() else "polling",
@@ -447,6 +463,8 @@ def operations_activity(offset: int = Query(default=0, ge=0), limit: int = Query
         with core().PROGRESS_LOCK:
             progress = {jid: core().progress_snapshot(data) for jid, data in core().PROGRESS.items()}
     with core().db() as c:
-        result = operations_insights.activity(c, offset, limit, status)
+        result = operations_insights.activity(c, offset, limit, status, job_access.visible)
+        active = [jid for jid in active if job_access.visible(c, jid)]
+        progress = {jid: value for jid, value in progress.items() if job_access.visible(c, jid)}
     return result | {"active": active, "progress": progress}
 

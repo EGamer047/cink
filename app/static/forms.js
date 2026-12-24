@@ -1,3 +1,6 @@
+function resourceAction(label,action,symbol,bad=false){return '<button type="button" class="resource-action '+(bad?'bad':'')+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" data-do="'+esc(action)+'">'+icon(symbol)+'</button>'}
+function resourceAccess(kind,id){return '<button type="button" class="resource-action" title="Access controls" aria-label="Access controls" data-resource-access="'+kind+'" data-resource-id="'+esc(id)+'">'+icon('sftp')+'</button>'}
+paths.testConnection='M8 8l3-3a5 5 0 0 1 7 7l-3 3M16 16l-3 3a5 5 0 0 1-7-7l3-3M8 16l8-8'
 let dirs=[],migratingDirs=false
 async function migrateDirectories(){
  if(migratingDirs)return
@@ -38,7 +41,7 @@ const available=d=>d.remote?sources.some(s=>s.id===d.remote):mounts.some(m=>m.av
 const option=(v,label)=>`<option value="${esc(v)}">${esc(label)}</option>`
 const field=(label,name,value='',extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`
 function sourcePage(){
- return `<article><header><h2>Remote sources</h2><small>${sources.length} saved</small></header>${sources.map(s=>`<div class="line">${tile(s.protocol,{sftp:'mint',ftp:'gold',ftps:'blue',webdav:'purple',smb:'blue'}[s.protocol])}<div class="grow"><b>${esc(s.name)}</b><small>${esc(s.protocol.toUpperCase())} · ${esc(s.host)}:${s.port}${esc(s.path)}</small><small>Credentials saved · ${esc(s.username)}</small></div><div class="row">${btn('Edit','edit-source '+s.id)}${btn('Test connection','test '+s.id)}${btn('Remove','remove '+s.id,'bad')}</div></div>`).join('')||empty(pages[3],'No remote sources','Add an account to use its folders in Cink.')}</article>
+ return `<article><header><h2>Remote sources</h2><small>${sources.length} saved</small></header>${sources.map(s=>`<div class="line">${tile(s.protocol,{sftp:'mint',ftp:'gold',ftps:'blue',webdav:'purple',smb:'blue'}[s.protocol])}<div class="grow"><b>${esc(s.name)}</b><small>${esc(s.protocol.toUpperCase())} · ${esc(s.host)}:${s.port}${esc(s.path)}</small><small>Credentials saved · ${esc(s.username)}</small></div><div class="row">${resourceAction('Edit source','edit-source '+s.id,'edit')}${resourceAction('Remove source','remove '+s.id,'trash',true)}${resourceAction('Test connection','test '+s.id,'testConnection')}${s.can_manage_access?resourceAccess('source',s.id):''}</div></div>`).join('')||empty(pages[3],'No remote sources','Add an account to use its folders in Cink.')}</article>
  <article><header><h2>Local source</h2><span class="paused">Built in</span></header><p>Uses folders mounted into the app by the host. Select a mount and root folder in Cink Directories.</p><button data-local-directories>Manage local directories</button></article>`
 }
 function sourceTestResult(result){
@@ -130,8 +133,8 @@ function sourceForm(done, source){
 }
 function directoryPage(){
  return `<article><header><h2>Saved directories</h2></header>
-   ${dirs.map((d,i)=>`<div class="line">${tile(storageSymbol(d),d.remote?'blue':'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${btn('Edit','edit-directory '+i)}${btn('Remove','forget '+i,'bad')}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
- <article><h2>Mounted storage</h2>${mounts.map(m=>`<div class="line">${tile(pages[2],'blue')}<div class="grow">${esc(m.id)}<small>${esc(m.path)} · ${m.available?'Available':'Unavailable'}</small></div></div>`).join('')||'<p>No mounts configured.</p>'}</article>`
+   ${dirs.map((d,i)=>`<div class="line">${tile(storageSymbol(d),d.remote?'blue':'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${resourceAction('Edit directory','edit-directory '+i,'edit')}${resourceAction('Remove directory','forget '+i,'trash',true)}${d.can_manage_access?resourceAccess('directory',d.id):''}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
+ <article><h2>Mounted storage</h2>${mounts.map(m=>`<div class="line">${tile(pages[2],'blue')}<div class="grow">${esc(m.id)}<small>${esc(m.path)} · ${m.available?'Available':'Unavailable'}</small></div>${m.can_manage_access?resourceAccess('mount',m.id):''}</div>`).join('')||'<p>No mounts configured.</p>'}</article>`
 }
 function directoryForm(done,destination=false,existing){
  const f=modal(existing?'Edit directory':'Add directory',`
@@ -142,7 +145,7 @@ function directoryForm(done,destination=false,existing){
  ${field('Folder path','path','','placeholder="Leave blank for the root"')}
  <button class="browse" type="button">${icon(pages[2])} Browse or create folder</button>
  <small></small></div>
- <p>Directories are saved on the server for reuse in sync jobs.</p>`,async data=>{
+ <p>Directories are saved on the server for reuse in sync jobs.</p><small>General users access directories through File Manager. Directory access rules also apply there.</small>`,async data=>{
  const remote=data.endpoint.startsWith('r')
  const path=data.path.replace(/^\/+|\/+$/g,'')
  if(path.includes('\\')||path.split('/').some(x=>x==='..'||x==='.'))throw Error('Choose a path inside the source root.')

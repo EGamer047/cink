@@ -23,7 +23,7 @@ The baseline SHA identifies the original desktop code. Preserve runtime data and
 
 ## Gates
 
-Record the feature parity matrix, Python and frontend test results, browser checks at desktop, tablet and mobile sizes, container build and health checks, and a disposable rollback rehearsal. Removing legacy code requires a separate decision.
+Record the feature parity matrix, Python and frontend test results, browser checks at desktop, tablet and mobile sizes, container build and health checks, and a disposable rollback rehearsal. The user has selected legacy retirement as the next major change. Follow the [retirement plan](Legacy-UI-Retirement-Plan.md) and verify each phase before removing code.
 
 ## Local verification record
 

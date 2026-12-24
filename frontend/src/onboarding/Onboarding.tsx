@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
+import {createPortal} from "react-dom";
 import type {Driver, DriveStep, PopoverDOM} from "driver.js";
 import "driver.js/dist/driver.css";
 import "./onboarding.css";
@@ -37,8 +38,11 @@ function icon(direction:"back"|"next"|"done"){
  svg.append(path);return svg;
 }
 
-export function Onboarding({page,username,role,automaticEnabled}:{page:string;username?:string;role?:string;automaticEnabled:boolean}){
+export function Onboarding({page,username,role,automaticEnabled,menuItem=false,onMenuOpen,onMenuReturn}:{page:string;username?:string;role?:string;automaticEnabled:boolean;menuItem?:boolean;onMenuOpen?:()=>void;onMenuReturn?:()=>void}){
  const [menu,setMenu]=useState(false),[progress,setProgress]=useState<Progress|null>(null);
+ const [menuPosition,setMenuPosition]=useState({top:70,right:12});
+ const menuPanel=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(menu&&menuItem)menuPanel.current?.querySelector("button")?.focus()},[menu,menuItem]);
  const [loadError,setLoadError]=useState(false);
  const progressRef=useRef<Progress|null>(null),writes=useRef(Promise.resolve());
  const progressRequest=useRef(0),dismissedPages=useRef(new Set<string>());
@@ -272,17 +276,17 @@ export function Onboarding({page,username,role,automaticEnabled}:{page:string;us
  useEffect(()=>()=>{generation.current++;cleanupShade.current();active.current?.destroy();releaseInteraction.current();releaseGroups.current();active.current=null;running.current=false},[]);
  useEffect(()=>{
   if(!menu)return;
-  const close=(e:PointerEvent)=>{if(!(e.target as Element).closest(".cink-tour-help"))setMenu(false)};
-  const keydown=(e:KeyboardEvent)=>{if(e.key==="Escape"){setMenu(false);help.current?.focus()}};
+  const close=(e:PointerEvent)=>{if(!(e.target as Element).closest(".cink-tour-help,.cink-tour-menu"))setMenu(false)};
+  const keydown=(e:KeyboardEvent)=>{if(e.key==="Escape"){setMenu(false);if(onMenuReturn)onMenuReturn();else help.current?.focus()}};
   document.addEventListener("pointerdown",close);document.addEventListener("keydown",keydown);
   return()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",keydown)};
- },[menu]);
+ },[menu,onMenuReturn]);
  if(!allowed||!username)return null;
  return <div className="cink-tour-help">
-  <button ref={help} type="button" aria-label="Tutorial help" title="Tutorial help" aria-expanded={menu} onClick={()=>setMenu(!menu)}>
-   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 0 1 5.3 1c0 2-2.8 2.5-2.8 4.5M12 17h.01"/></svg>
+  <button ref={help} type="button" data-shortcut="tutorial" aria-label="Tutorial help" title="Tutorial help" aria-expanded={menu} onClick={()=>{if(!menu&&menuItem){const r=help.current?.closest(".header-tools")?.querySelector(".header-tools-trigger")?.getBoundingClientRect();setMenuPosition({top:(r?.bottom||62)+8,right:Math.max(12,window.innerWidth-(r?.right||window.innerWidth-12))});onMenuOpen?.()}setMenu(!menu)}}>
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 0 1 5.3 1c0 2-2.8 2.5-2.8 4.5M12 17h.01"/></svg>{menuItem&&<span>Tutorial &amp; onboarding</span>}
   </button>
-  {menu&&<div className="cink-tour-menu"><strong>Guided help</strong>{loadError&&<><p role="alert">Tutorial progress could not be loaded. Check the server connection and version.</p><button type="button" onClick={reload}>Retry loading</button></>}<button type="button" onClick={()=>{persist(p=>({...p,disabled:false}));void start()}}>Start this section</button>
-   <button type="button" onClick={()=>{persist(p=>({...p,disabled:!p.disabled}));setMenu(false)}}>{progress?.disabled?"Enable automatic tours":"Disable automatic tours"}</button></div>}
+  {menu&&(()=>{const panel=<div ref={menuPanel} className="cink-tour-menu" style={menuItem?{position:"fixed",top:menuPosition.top,right:menuPosition.right}:undefined}><strong>Guided help</strong>{loadError&&<><p role="alert">Tutorial progress could not be loaded. Check the server connection and version.</p><button type="button" onClick={reload}>Retry loading</button></>}<button type="button" onClick={()=>{persist(p=>({...p,disabled:false}));void start()}}>Start this section</button>
+   <button type="button" onClick={()=>{persist(p=>({...p,disabled:!p.disabled}));setMenu(false);onMenuReturn?.()}}>{progress?.disabled?"Enable automatic tours":"Disable automatic tours"}</button></div>;return menuItem?createPortal(panel,document.body):panel})()}
  </div>;
 }

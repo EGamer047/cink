@@ -10,7 +10,7 @@ def empty_counts():
     return dict.fromkeys(STATUSES, 0)
 
 
-def overview(connection, zone_name, period, now=None):
+def overview(connection, zone_name, period, now=None, visible=None):
     zone = ZoneInfo(zone_name)
     now = now or datetime.now(zone)
     today = now.astimezone(zone).date()
@@ -25,9 +25,11 @@ def overview(connection, zone_name, period, now=None):
     totals = empty_counts()
     files = skipped = 0
     rows = connection.execute(
-        "SELECT start,status,summary FROM runs WHERE start>=? AND start<?",
+        "SELECT job_id,start,status,summary FROM runs WHERE start>=? AND start<?",
         (start, end))
     for row in rows:
+        if visible and not visible(connection, row["job_id"]):
+            continue
         status = row["status"]
         if status not in totals:
             continue
@@ -47,7 +49,8 @@ def overview(connection, zone_name, period, now=None):
                 skipped += max(0, int(summary.get("skipped") or 0))
         except (ValueError, TypeError, OverflowError):
             continue
-    recent = connection.execute(
-        "SELECT id,job_id,start,end,status FROM runs ORDER BY start DESC LIMIT 5").fetchall()
+    recent = [r for r in connection.execute(
+        "SELECT id,job_id,start,end,status FROM runs ORDER BY start DESC")
+        if not visible or visible(connection, r["job_id"])][:5]
     return {"buckets": buckets, "totals": totals, "files": files, "skipped": skipped,
             "recent": [dict(row) for row in recent], "timezone": zone_name}

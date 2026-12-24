@@ -1,0 +1,57 @@
+dialog.job-access-dialog {
+  width:min(500px,calc(100vw - 32px));max-height:calc(100dvh - 32px);
+  position:fixed;inset:0;margin:auto;overflow:hidden;padding:16px;background:var(--card);color:var(--ink);
+  border:1px solid var(--edge);border-radius:12px;box-shadow:0 20px 60px #0006;
+}
+.job-access-dialog[open] {display:flex;flex-direction:column}
+.job-access-dialog::backdrop {background:#0008}
+.job-access-dialog > header,.job-access-dialog > footer {display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.job-access-dialog > header {padding:0 0 8px;border-bottom:1px solid var(--edge)}
+.job-access-dialog h2 {font-size:20px;font-weight:600;margin:0}
+.job-access-dialog > header > button {display:grid;place-items:center;width:33px;height:33px;min-width:33px;padding:0}
+.job-access-dialog > header > button svg {width:19px;height:19px}
+.job-access-content {display:flex;flex-direction:column;gap:10px;margin-top:8px;min-height:0;overflow:auto}
+.job-access-content [hidden] {display:none!important}
+.job-access-content p {margin:0}
+.access-intro,.access-hint,.access-mode small {color:var(--soft)}
+.access-modes,.access-limits {display:grid;gap:8px}
+.access-mode,.access-choice {display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--edge);border-radius:9px;background:var(--hover);cursor:pointer}
+.access-mode:has(input:checked),.access-choice:has(input:checked) {border-color:var(--mint)}
+.access-mode strong,.access-mode small,.access-user-info strong {display:block}
+.access-mode small {font-size:12px;margin-top:3px}
+.job-access-content input {appearance:auto!important;width:16px!important;height:16px!important;min-width:16px!important;margin:0!important;accent-color:var(--mint)}
+.job-access-content input::after,.job-access-content input::before {content:none!important;display:none!important}
+.job-access-content fieldset {border:1px solid var(--edge);border-radius:9px;margin:0;padding:8px 10px 10px;display:grid;gap:6px;min-width:0}
+.job-access-content legend {padding:0 4px;color:var(--soft);font-size:13px}
+.access-choice {padding:7px 10px;min-width:0}
+.access-role-group .access-choice {min-height:34px}
+.access-user-group .access-choice {display:grid;grid-template-columns:16px 32px minmax(0,1fr);gap:10px;min-height:48px}
+.access-user-group .access-choice:has(input:disabled) {cursor:default}
+.access-choice svg,.users-badge svg {width:13px;height:13px}
+.access-avatar {width:32px;height:32px;display:grid;place-items:center;overflow:hidden;border-radius:8px;background:var(--hover);color:var(--blue);flex:none}
+.access-choice .access-avatar svg {width:32px;height:32px}
+.access-avatar img {width:100%;height:100%;object-fit:cover}
+.access-user-info {display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.access-user-info strong {overflow-wrap:anywhere;min-width:0}
+.access-user-info .users-badge {flex:none}
+.access-hint {font-size:12px;line-height:1.4}
+.access-sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.job-access-dialog > footer {justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--edge)}
+.job-access-content [role=alert] {color:var(--red)}
+.job-access-content [role=alert]:empty {display:none}
+@media (max-width:480px) {
+  .access-user-info {display:grid;gap:3px;justify-items:start;justify-content:start}
+}
+
+.access-info-card {display:flex;align-items:flex-start;gap:9px;padding:9px 10px;margin:5px 0;border:1px solid var(--edge);border-radius:7px;background:var(--hover);color:var(--soft);font-size:12px;line-height:1.45}
+.access-info-card svg {width:17px;height:17px;flex:none;color:var(--blue)}
+.access-protected {display:grid;place-items:center;color:var(--mint);width:16px;height:16px}
+.access-protected svg {width:16px;height:16px}
+.access-user .access-protected ~ .access-user-info {min-width:0}
+.access-choice input[hidden] {display:none!important}
+
+.access-limits {border-top:1px solid var(--edge);padding-top:12px;margin-top:4px;gap:10px}
+
+.job-access-dialog > header {padding-bottom:5px}
+.job-access-content {margin-top:4px}
+.access-limits {padding-top:6px;margin-top:0;gap:7px}

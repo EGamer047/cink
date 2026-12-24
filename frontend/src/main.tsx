@@ -36,7 +36,14 @@ installFormValidation();
 function App() {
   const [enabled, setEnabled] = useState<string[] | null>(null);
   const [error, setError] = useState("");
+  const [pathname,setPathname]=useState(()=>location.pathname);
   const dispatch = useDispatch();
+  useEffect(()=>{
+    const update=()=>setPathname(location.pathname);
+    window.addEventListener("popstate",update);
+    window.addEventListener("cink-workspace-navigate",update);
+    return()=>{window.removeEventListener("popstate",update);window.removeEventListener("cink-workspace-navigate",update)};
+  },[]);
 
   useEffect(() => {
     const syncTheme = () => {
@@ -69,7 +76,7 @@ function App() {
     }
     location.replace(enabled.includes(target)?"/ui/"+target+(section?"#"+section:""):"/?ui=legacy#"+location.hash.slice(1));
   },[enabled]);
-  const page = location.pathname.split("/")[2] as Page;
+  const page = pathname.split("/")[2] as Page;
   const View = views[page];
   if (error) return <Box p="6"><Text role="alert">{error}</Text><Button variant="outline" asChild><a href={"/?ui=legacy#"+(page || "dashboard")}>Open legacy page</a></Button></Box>;
   if (enabled === null) return <Box p="6">Loading workspace…</Box>;

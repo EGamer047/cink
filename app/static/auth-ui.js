@@ -2,6 +2,7 @@ let authState=null
 let idleMinutes=5,lastActivity=0,activitySent=0,activityTimer
 function lockSession(){
  signedIn=false
+ window.dispatchEvent(new Event('cink-legacy-lock'))
  legacyThemeUser=null
  pendingUserTheme=null
  authState=null
@@ -59,6 +60,7 @@ function enterSession(state){
  guardUserRoute()
  applyUserNavigation()
  signedIn=true
+ window.dispatchEvent(new Event('cink-legacy-session'))
  try{sessionStorage.removeItem('cink-restore-signin')}catch{}
  markActivity()
  document.body.classList.remove('auth-locked')

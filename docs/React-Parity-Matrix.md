@@ -18,6 +18,16 @@ Pages remain disabled by default. “Implemented” means a React implementation
 | App details, release notes and PWA | `/ui/settings` | `settings/details`, `changelog`, `/sw.js`, `/manifest.webmanifest` | Implemented. Installation and upgrade testing remain. |
 | Page rollback and legacy UI | All routes | `/ui-config.json`, `/ui/{page}` | Automated routing tests and isolated browser smoke. |
 
+The next major change is planned in the [legacy UI retirement plan](Legacy-UI-Retirement-Plan.md). React is the primary interface.
+
+## Keyboard navigation and workspace tools
+
+[Access controls and shortcut review](Access-Controls-Visual-QA.md) records the latest annotated React and legacy checks, including the global setting, mount access and profile preview.
+
+React and legacy implement the compact workspace tools menu, per-user shortcut configuration and keyboard navigation. [Visual QA](Shortcut-Visual-QA.md) records desktop, tablet and mobile checks, evidence and remaining limits. React and legacy smoke tests passed with disposable data. Legacy dark-theme screenshots and exhaustive role-specific visual comparisons remain unverified. No 99% pixel similarity score has been measured.
+
+[Shortcut refinements](Shortcut-Refinements-Visual-QA.md) records the the latest annotations and helper implementation.
+
 ## Local verification
 
 From the repository root, run `python -m unittest discover -s tests -v`. In `frontend`, run `pnpm install --frozen-lockfile --ignore-scripts`, `pnpm run build`, `pnpm run lint` and `pnpm run test`. The build writes `app/react-static`.

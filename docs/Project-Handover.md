@@ -1,5 +1,13 @@
 # Cink project handover
 
+## Current project direction
+
+React is the active interface. Legacy feature work is frozen pending the separately scoped retirement plan in [Legacy UI retirement](Legacy-UI-Retirement-Plan.md). Review [React migration status](React-Parity-Matrix.md) and record remaining dependencies before removal.
+
+Shortcut hints support held prefixes and show actions relevant to the current page and available controls. Verify keyboard behavior, compact layout, theme parity and responsive sizing using isolated data. Record results in the shortcut visual QA document.
+
+Keep the orchestrator handover current with branch, commits, verification, PR status and next steps. Notify the user in chat when a GitHub account-selection wait is detected. Releases and staging deployment require separate authorization.
+
 ## Start here
 
 This is the operating handover for the next orchestrator. The current release is **1.0.7.4**. See [the release handover](Release-Handover-1.0.7.4.md) and [staging deployment record](Staging-Deployment.md) for current verification and deployment details. The environment notes below describe the previous release. Confirm the current branch, working tree and remote state before changing anything. Historical documents in the archive describe earlier decisions and may be outdated.

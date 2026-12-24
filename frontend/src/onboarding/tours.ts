@@ -7,7 +7,7 @@ export const tours:Record<string,TourStep[]>={
  dashboard:[
   step("dashboard-intro","Welcome to your dashboard","The dashboard summarizes your sync workspace. Switch between Today and 7 days to see job totals, active runs, successes and failures for that period."),
   step("dashboard-activity","Activity and sync history","Sync activity and transfer speed show how work is progressing. Recent activity lists the latest runs, and Activity center opens detailed run history."),
-  {target:'.workspace-header > button[aria-label="Global search"], .workspace-header > .notice-anchor, .workspace-header > #theme, .workspace-header > #profile-button, .workspace-header > #logout-button, .workspace-header > .cink-tour-help',group:true,title:"Workspace tools",description:"Use the header tools to search across the workspace, review notifications, open guided help, switch appearance, manage your profile or sign out."},
+  at('[data-tour="workspace-tools"]',"Workspace tools","Open Workspace tools to search, review notifications, use guided help, switch appearance, configure keyboard shortcuts, manage your profile or sign out."),
   at('[data-tour="navigation"]',"Workspace navigation","Use the menu button to collapse or expand navigation on desktop, or open the menu on mobile. Available areas depend on your role.")
  ],
  sync:[

@@ -1,3 +1,4 @@
+import {ResourceAccessSetting} from "./ResourceAccessSetting";
 import {notify} from "../notifications";
 import {PasswordField,Switch} from "./SettingFields";
 import "./controls-parity.css";
@@ -27,6 +28,7 @@ export function GeneralControls({data,mfa=false}:{data:Record<string,any>;mfa?:b
  <Switch checked={!!form.dashboard_show_manual} onChange={v=>set("dashboard_show_manual",v)}>Show manual sync jobs on the dashboard</Switch>
  <small>When enabled, the Schedules card becomes Sync Jobs and includes manual jobs.</small>
  <Button className="primary" type="submit" alignSelf="start">Save general settings</Button></Stack></form>
+ <ResourceAccessSetting enabled={!!data.resource_access_enabled}/>
  <Box className="box controls-box"><Text fontWeight="bold">Critical-action verification</Text><Switch checked={data.critical_verification!==false} onChange={setPending}>Require verification for critical actions</Switch><small>When enabled, creating or downloading backups, saving backup settings, and setting up or changing the backup password require your Cink login password and an MFA code if configured. Restoring a backup and changing this setting always require verification.</small></Box>
  <Box className="box controls-box"><Text fontWeight="bold">Lifetime sync usage</Text><small>Across all sync jobs. Transfer size includes partial transfers.</small>{usage?<div className="usage-grid">{[["Data transferred",formatBytes(usage.bytes),"blue"],["Files copied",String(usage.files),"purple"],["Sync runs",String(usage.runs),"mint"]].map(([label,value,color],i)=><div className="metric-card" key={label} style={{"--metric-color":"var(--"+color+")"} as React.CSSProperties}><div className="metric-title">{label}</div><div className="metric-value"><span className="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d={["M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4","M6 3h8l4 4v14H6zM14 3v5h4","M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6"][i]}/></svg></span><strong>{value}</strong></div></div>)}</div>:<Text>Loading usage statistics</Text>}</Box>
  {pending!==null&&<CriticalDialog enabled={pending} mfa={mfa} onClose={()=>setPending(null)} onConfirm={async(password,code)=>{const result=await waitForOperation(()=>apiRequest<{enabled:boolean}>("settings/critical-verification","PUT",{enabled:pending,password,code}));publishSettingsPatch(window,{critical_verification:result.enabled});setPending(null)}}/>}

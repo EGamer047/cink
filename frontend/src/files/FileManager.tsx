@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../api";
 import { Modal } from "../Modal";
 import { notify } from "../notifications";
+import {listenPageAction} from "../pageActions";
 import {useTourSample} from "../onboarding/tourSample";
 import "./fileManagerReact.css";
 
@@ -151,22 +152,37 @@ export function FilesPage({preview}:{preview?:FileTourPreview}={}){
   }catch(e){report(e)}finally{uploadRequest.current=null;setUploadProgress(null);refresh(v=>v+1)}
  }
  const readOnly=!canWrite(loc);
+ useEffect(()=>listenPageAction("cink-file-upload",()=>{if(!readOnly&&loc)fileInput.current?.click()}),[readOnly,loc]);
+ useEffect(()=>listenPageAction("cink-file-new-folder",()=>{if(!readOnly&&loc)void action("new")}),[readOnly,loc]);
+ useEffect(()=>{
+  const handle=(event:Event)=>{
+   const kind=(event as CustomEvent<string>).detail;
+   if(kind==="select-all"){setSelected(visible.filter(i=>!i.unsupported).map(i=>i.name));return}
+   if(kind==="clear"){setSelected([]);return}
+   const itemsSelected=visible.filter(i=>selected.includes(i.name)&&!i.unsupported);
+   if(itemsSelected.length!==1){notify("Select one file or folder first.","error");return}
+   if(kind==="rename"&&readOnly){notify("This storage is read-only.","error");return}
+   void action(kind,itemsSelected[0]);
+  };
+  window.addEventListener("cink-file-shortcut",handle);
+  return()=>window.removeEventListener("cink-file-shortcut",handle);
+ });
  const download=(i:Item)=>"/api/file-manager/download?"+new URLSearchParams(source(i.name));
  return <article id={preview?undefined:"file-manager"} data-tour-preview={preview} ref={root} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault()}} onDrop={e=>{e.preventDefault();if(!preview)void upload(e.dataTransfer.files)}}>
  <header><div><h2>File manager</h2><small>Browse and manage your configured storage.</small></div></header>
  <div data-tour="files-source" className="fm-toolbar"><label>Storage source<select value={loc?loc.kind+":"+loc.id:""} onChange={e=>{const s=sources.find(x=>x.kind+":"+x.id===e.target.value);if(s)setLoc({kind:s.kind,id:s.id,path:""});setSearch("")}}>{!loc&&<option value="">Choose storage</option>}{sources.map(s=><option key={s.kind+":"+s.id} value={s.kind+":"+s.id} disabled={!s.available}>{s.name} · {s.protocol.toUpperCase()}{s.path?" · "+s.path:""}</option>)}</select></label>
- <label>Search this folder<input type="search" placeholder="Filter files…" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
- <div data-tour="files-actions" className="fm-navigation"><button disabled={!loc?.path} aria-label="Parent folder" title="Parent folder" onClick={()=>loc&&setLoc({...loc,path:loc.path.split("/").slice(0,-1).join("/")})}><Icon name="up"/></button>
+ <label>Search this folder<input data-shortcut="file-filter" type="search" placeholder="Filter files…" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
+ <div data-tour="files-actions" className="fm-navigation"><button disabled={!loc?.path} data-shortcut="file-parent" aria-label="Parent folder" title="Parent folder" onClick={()=>loc&&setLoc({...loc,path:loc.path.split("/").slice(0,-1).join("/")})}><Icon name="up"/></button>
  <div className="fm-crumbs">{loc&&[sources.find(s=>s.kind===loc.kind&&s.id===loc.id)?.name||loc.id,...loc.path.split("/").filter(Boolean)].map((n,i)=><span key={i}><button onClick={()=>setLoc({...loc,path:loc.path.split("/").filter(Boolean).slice(0,i).join("/")})}>{n}</button>{i<loc.path.split("/").filter(Boolean).length&&"/"}</span>)}</div>
  <button disabled={readOnly} onClick={()=>void action("new")}><Icon name="plus"/> New folder</button><button disabled={readOnly} onClick={()=>fileInput.current?.click()}><Icon name="upload"/> Upload</button>
- <button aria-label="Switch file view" title="Switch file view" onClick={()=>setGrid(!grid)}><Icon name="folder"/></button><input ref={fileInput} type="file" multiple hidden onChange={e=>{if(e.target.files)void upload(e.target.files);e.target.value=""}}/></div>
+ <button data-shortcut="file-view" aria-label="Switch file view" title="Switch file view" onClick={()=>setGrid(!grid)}><Icon name="folder"/></button><input ref={fileInput} type="file" multiple hidden onChange={e=>{if(e.target.files)void upload(e.target.files);e.target.value=""}}/></div>
 
  {!!transfers.length&&<section className="fm-activity"><details className="fm-activity-list" open={transfers.some(t=>t.status==="running")||undefined}><summary>File transfers <span>{transfers.filter(t=>t.status==="running").length} active</span></summary><div className="fm-activity-cards">{transfers.map((t,i)=><TransferCard key={String(t.id||i)} transfer={t}/>)}</div></details></section>}
  <div className="fm-status" role="status">{showingExample?sampleRows.length+" items":status}{readOnly&&loc?" · Read-only":""}</div>
  <div data-tour="files-list" className={"fm-table"+(grid&&!fileSample?" fm-grid":"")}>{visible.length?<><div className="fm-table-head"><span className="fm-heading-name"><input type="checkbox" aria-label="Select all items" ref={el=>{if(el){const valid=visible.filter(i=>!i.unsupported);el.indeterminate=valid.some(i=>shownSelected.includes(i.name))&&!valid.every(i=>shownSelected.includes(i.name))}}} checked={visible.some(i=>!i.unsupported)&&visible.filter(i=>!i.unsupported).every(i=>shownSelected.includes(i.name))} onChange={e=>setSelected(e.target.checked?visible.filter(i=>!i.unsupported).map(i=>i.name):[])}/> Name</span><span>Size</span><span>Modified</span><span>Actions</span></div>
  {visible.map(i=><div className="fm-row" key={i.name} data-tour-example={showingExample||undefined}><div className="fm-name"><input className="fm-select" type="checkbox" aria-label={"Select "+i.name} checked={shownSelected.includes(i.name)} disabled={i.unsupported} onChange={()=>toggle(i.name)}/><span className={"fm-type fm-type-"+type(i)}><Icon name={type(i)}/></span><button className="link" title={i.name} disabled={i.unsupported} onClick={()=>open(i)}>{i.name}</button></div><small className="fm-size">{i.is_directory?"Folder":bytes(i.size)}</small><small className="fm-modified">{i.modified?formatDate(new Date(i.modified*1000),clock.timezone,clock.clock_hours,clock.clock_date):"—"}</small>
  <div className="fm-actions"><div className="fm-menu" style={{position:"relative",zIndex:shownMenu===i.name?7:undefined}}><button className="fm-menu-trigger" aria-label={"Actions for "+i.name} aria-expanded={shownMenu===i.name} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenuUp(window.innerHeight-r.bottom<260&&r.top>260);setMenu(shownMenu===i.name?"":i.name)}}><Icon name="more"/></button>{shownMenu===i.name&&<div className={"fm-menu-items"+(menuUp&&!showingExample?" fm-menu-up":"")}>{!i.is_directory&&<a href={download(i)}><Icon name="down"/> Download</a>}{(["copy","cut","rename","info","delete"] as const).map(k=><button key={k} className={k==="delete"?"bad":undefined} disabled={i.unsupported||(readOnly&&["cut","rename","delete"].includes(k))} onClick={()=>void action(k,i)}><Icon name={k}/>{({copy:"Copy",cut:"Cut",rename:"Rename",info:"Properties",delete:"Delete"})[k]}</button>)}</div>}</div></div></div>)}</>:<p className="fm-empty">{status==="Loading folder…"?status:"No files or folders to show."}</p>}</div>
- {(!!shownSelected.length||clip)&&<div className="fm-selection">{shownSelected.length?<><span className="fm-selection-count" aria-label={shownSelected.length+" selected"}><Icon name="check"/><b>{shownSelected.length}</b></span><button aria-label="Copy selected" title="Copy" onClick={()=>bulk("copy")}><Icon name="copy"/> <span className="fm-action-label">Copy</span></button><button aria-label="Cut selected" title="Cut" disabled={readOnly} onClick={()=>bulk("cut")}><Icon name="cut"/> <span className="fm-action-label">Cut</span></button><button aria-label="Delete selected" title="Delete" className="bad" disabled={readOnly} onClick={()=>bulk("delete")}><Icon name="delete"/> <span className="fm-action-label">Delete</span></button><button aria-label="Clear selection" onClick={()=>setSelected([])}>×</button></>:<><span>{clip?.sources.length} item(s) {clip?.action==="move"?"cut":"copied"}</span><button disabled={readOnly} onClick={()=>void paste()}><Icon name="copy"/> Paste here</button><button onClick={()=>setClip(null)}>×</button></>}</div>}
+ {(!!shownSelected.length||clip)&&<div className="fm-selection">{shownSelected.length?<><span className="fm-selection-count" aria-label={shownSelected.length+" selected"}><Icon name="check"/><b>{shownSelected.length}</b></span><button data-shortcut="file-copy" aria-label="Copy selected" title="Copy" onClick={()=>bulk("copy")}><Icon name="copy"/> <span className="fm-action-label">Copy</span></button><button data-shortcut="file-cut" aria-label="Cut selected" title="Cut" disabled={readOnly} onClick={()=>bulk("cut")}><Icon name="cut"/> <span className="fm-action-label">Cut</span></button><button data-shortcut="file-delete" aria-label="Delete selected" title="Delete" className="bad" disabled={readOnly} onClick={()=>bulk("delete")}><Icon name="delete"/> <span className="fm-action-label">Delete</span></button><button aria-label="Clear selection" onClick={()=>setSelected([])}>×</button></>:<><span>{clip?.sources.length} item(s) {clip?.action==="move"?"cut":"copied"}</span><button data-shortcut="file-paste" disabled={readOnly} onClick={()=>void paste()}><Icon name="copy"/> Paste here</button><button onClick={()=>setClip(null)}>×</button></>}</div>}
  <small>Drop files here to upload, up to 1 GiB per file.</small>
  {uploadProgress&&<UploadProgressDialog progress={uploadProgress} metrics={uploadMetrics.current} cancel={()=>void cancelUpload()}/>}
  {error&&<Modal title="File manager" onClose={()=>setError("")}><p role="alert">{error}</p><button onClick={()=>setError("")}>Close</button></Modal>}
