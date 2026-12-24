@@ -732,7 +732,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.theme-controls')"));
   await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].find(b=>b.textContent==='User Profile').click()");
   await wait(()=>evaluate("!!document.querySelector('.profile-role')"));
-  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.6')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.7')"));
   assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
   await command("Page.navigate",{url:url+"/ui/sync"});
   await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));

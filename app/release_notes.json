@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.0.7.7",
+    "date": "2026-12-24",
+    "summary": "React-only workspace, refined resource access and scheduled bandwidth controls.",
+    "changes": {
+      "Interface": [
+        "Retire the legacy interface and serve the React workspace exclusively.",
+        "Add contextual keyboard shortcuts and refine accessible, responsive controls."
+      ],
+      "Access controls": [
+        "Manage directory, mounted-storage and sync-source permissions. Optional strict resource control also limits jobs using restricted directories or storage.",
+        "Keep sync-source management restricted to authorized network users and administrators."
+      ],
+      "Synchronization": [
+        "Configure normal and scheduled transfer rates with up to five daily windows in Advanced settings.",
+        "Validate overlapping windows and preserve existing bandwidth settings when editing jobs."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.6",
     "date": "2026-12-24",
     "summary": "Reliability, scheduling and accessibility improvements.",
