@@ -34,7 +34,7 @@ export function BackupPasswordControls({configured,mfa,critical,onSaved}:{config
   <Box display="flex" gap="2" flexWrap="wrap">
    <Button alignSelf="start" onClick={()=>setMode(configured?"change":"setup")}>{configured?"Change backup password":"Set up backup password"}</Button>
   </Box>
-  {mode&&<dialog ref={dialog} className="settings-recovery-dialog backup-password-dialog" onCancel={e=>{e.preventDefault();close()}}>
+  {mode&&<dialog aria-label={mode==="setup"?"Set up backup password":"Change backup password"} ref={dialog} className="settings-recovery-dialog backup-password-dialog" onCancel={e=>{e.preventDefault();close()}}>
    <header className="settings-recovery-dialog-header"><Text fontSize="xl" fontWeight="bold">{mode==="setup"?"Set up backup password":"Change backup password"}</Text>
     <Button variant="outline" size="sm" aria-label="Close dialog" onClick={close}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></Button></header>
    <form onSubmit={e=>{e.preventDefault();void save()}}><Stack gap="3" className="settings-recovery-dialog-body">

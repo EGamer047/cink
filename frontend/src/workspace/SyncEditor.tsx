@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Box, Button, Input, Stack, Text, Heading } from "@chakra-ui/react";
 import { apiRequest } from "../api";
 import { DirectoryModal, type Mount, type Connection, type Directory } from "../files/Directories";
-import { schedule } from "./schedule";
+import { hourlyCronField, schedule } from "./schedule";
 import { CloseIcon } from "../CloseIcon";
 import {useWorkspaceSession} from "../sessionContext";
 import type { GuideValues } from "./SyncGuide";
@@ -99,11 +99,11 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
       if(b.remote&&!two&&(form.delete_extras||form.trash_retention_days))throw Error("Mirror and Trash retention require a local destination.");
       if(a.remote&&!two&&form.watch_enabled)throw Error("Monitoring requires a local source.");
       if(!form.name.trim())throw Error("Enter a sync job name.");
-      const [h,m]=String(form.time||"02:00").split(":").map(Number);
-      const selected=days.filter((_,i)=>form.days[i]),dow=selected.length===7?"*":selected.join(",");
+      const selected=days.filter((_,i)=>form.days[i]);
       const mode=form.scheduleMode;
       if(form.enabled&&!["monthly","cron"].includes(mode)&&!selected.length)throw Error("Select at least one weekday.");
-      const cron=mode==="cron"?form.cronInput:mode==="minutes"?`*/${form.every} * * * ${dow}`:mode==="hours"?`${m} */${form.every} * * ${dow}`:mode==="monthly"?`${m} ${h} ${form.monthday} * *`:`${m} ${h} * * ${dow}`;
+      if(form.enabled&&["minutes","hours"].includes(mode)&&(!Number.isInteger(Number(form.every))||Number(form.every)<1||Number(form.every)>(mode==="hours"?24:59)))throw Error("Enter a valid repeat interval.");
+      const cron=expression(form);
       if(form.enabled&&String(cron).trim().split(/\s+/).length!==5)throw Error("Enter all five cron fields.");
       if(form.delete_extras&&!two&&!await confirmChange("Save mirror job?","Manual and scheduled runs will remove destination-only files, including files Cink never copied. Recover them from .cink-trash. An empty source can remove all matching files."))return;
       if(form.trash_retention_days>0&&form.trash_retention_days!==(job?.trash_retention_days||0)&&!await confirmChange("Enable automatic Trash cleanup?","Expired Cink Trash run folders will be permanently deleted, including anything added inside them."))return;
@@ -117,7 +117,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
       onSaved();onClose();
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
-  return createPortal(<dialog ref={dialog} className="dashboard-dialog sync-editor-dialog" onCancel={onClose}>
+  return createPortal(<dialog aria-label={job?"Edit sync job":"New sync job"} ref={dialog} className="dashboard-dialog sync-editor-dialog" onCancel={onClose}>
     <header><Heading size="lg">{job?"Edit sync job":"New sync job"}</Heading><button type="button" aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
     <Stack as="form" className="job-editor" gap="3" onSubmit={save}>
     {error&&<Text role="alert" color="fg.error">{error}</Text>}
@@ -158,8 +158,10 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
     {check("Run sync automatically","enabled")}
     {form.enabled&&<>
       <Select label="Repeat" value={form.scheduleMode} options={[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["minutes","Every few minutes"],["hours","Every few hours"],["cron","Advanced cron"]]} onChange={v=>update("scheduleMode",v)}/>
-      {["minutes","hours"].includes(form.scheduleMode)&&<div className="pair">{field("Every","every","number",1,59)}<small>{form.scheduleMode==="minutes"?"Minutes":"Hours"}</small></div>}
-      {["daily","weekly","monthly","hours"].includes(form.scheduleMode)&&field("Time","time","time")}
+      {["minutes","hours"].includes(form.scheduleMode)&&<div className="pair">{field("Every","every","number",1,form.scheduleMode==="hours"?24:59)}<small>{form.scheduleMode==="minutes"?"Minutes":"Hours"}</small></div>}
+      {["daily","weekly","monthly","hours"].includes(form.scheduleMode)&&field(form.scheduleMode==="hours"?"Start time":"Time","time","time")}
+      {form.scheduleMode==="hours"&&<small>Repeats from the start time on each selected day.</small>}
+      {form.scheduleMode==="minutes"&&<small>Minute repeats start at minute 00 of each hour. For example, 45 minutes runs at :00 and :45.</small>}
       {form.scheduleMode==="monthly"&&field("Day of month","monthday","number",1,28)}
       {!["monthly","cron"].includes(form.scheduleMode)&&<Box className="days"><small>Allowed weekdays</small>{days.map((d,i)=><label key={d}><input type="checkbox" checked={!!form.days[i]} onChange={e=>update("days",form.days.map((v:boolean,k:number)=>k===i?e.target.checked:v))}/> {d[0].toUpperCase()+d.slice(1)} </label>)}</Box>}
       {form.scheduleMode==="cron"&&<Box><Text>Cron expression</Text><Input placeholder="0 2 * * mon-fri" value={form.cronInput} onChange={e=>update("cronInput",e.target.value)}/></Box>}
@@ -189,11 +191,12 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
 function expression(form:Row){
  const [h,m]=String(form.time||"02:00").split(":").map(Number);
  const selected=days.filter((_,i)=>form.days[i]),dow=selected.length===7?"*":selected.join(",");
- return form.scheduleMode==="cron"?form.cronInput:form.scheduleMode==="minutes"?`*/${form.every} * * * ${dow}`:form.scheduleMode==="hours"?`${m} */${form.every} * * ${dow}`:form.scheduleMode==="monthly"?`${m} ${h} ${form.monthday} * *`:`${m} ${h} * * ${dow}`;
+ const hours=form.scheduleMode==="hours"&&Number.isInteger(h)&&h>=0&&h<=23&&Number.isInteger(Number(form.every))&&Number(form.every)>=1&&Number(form.every)<=24?hourlyCronField(h,Number(form.every)):String(h);
+ return form.scheduleMode==="cron"?form.cronInput:form.scheduleMode==="minutes"?`*/${form.every} * * * ${dow}`:form.scheduleMode==="hours"?`${m} ${hours} * * ${dow}`:form.scheduleMode==="monthly"?`${m} ${h} ${form.monthday} * *`:`${m} ${h} * * ${dow}`;
 }
 function ConfirmChange({title,message,onResult}:{title:string;message:string;onResult:(value:boolean)=>void}){
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const d=ref.current;d?.showModal();return()=>d?.close()},[]);
- return <dialog ref={ref} className="dashboard-dialog" onCancel={()=>onResult(false)}><header><h2>{title}</h2><button aria-label="Close" onClick={()=>onResult(false)}><CloseIcon/></button></header><p>{message}</p><footer className="sync-editor-footer"><button onClick={()=>onResult(false)}>Cancel</button><button className="primary" onClick={()=>onResult(true)}>Confirm</button></footer></dialog>;
+ return <dialog aria-label={title} ref={ref} className="dashboard-dialog" onCancel={()=>onResult(false)}><header><h2>{title}</h2><button aria-label="Close" onClick={()=>onResult(false)}><CloseIcon/></button></header><p>{message}</p><footer className="sync-editor-footer"><button onClick={()=>onResult(false)}>Cancel</button><button className="primary" onClick={()=>onResult(true)}>Confirm</button></footer></dialog>;
 }
 

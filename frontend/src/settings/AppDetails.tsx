@@ -4,6 +4,7 @@ import {Box,Button,Stack,Text,Heading,Flex} from "@chakra-ui/react";
 import {apiRequest} from "../api";
 import {AutomationTokens} from "./AutomationTokens";
 import {FeatureIcon} from "../FeatureIcon";
+import {startSettingsPolling,useSettingsSectionActivity} from "./sectionActivity";
 import "./feature-settings.css";
 type Details={version?:string;schema_version?:number;records?:Record<string,number>;disk?:{used:number;total:number}};
 type Diagnostics={version:string;database_ok:boolean;scheduler_running:boolean;backup_directory_ok:boolean;latest_backup:number|null;mounts:Array<{name:string;available:boolean;free:number|null;total:number|null}>};
@@ -43,11 +44,13 @@ function Card({title,children}:{title:string;children:React.ReactNode}){return <
  <Heading size="md" className="app-details-card-title"><span className="app-details-icon"><FeatureIcon name={cardIcons[title]}/></span>{title}</Heading>{children}</Stack></Box>}
 export function AppDetails() {
  const [details,setDetails]=useState<Details>({}),[metrics,setMetrics]=useState<Metrics>({}),[message,setMessage]=useState("");
+ const active=useSettingsSectionActivity();
  useEffect(()=>{
+  if(!active)return;
   void apiRequest<Details>("settings/details").then(setDetails).catch(e=>setMessage(e.message));
   const load=()=>void apiRequest<Metrics>("settings/resources").then(setMetrics).catch(e=>setMessage(e.message));
-  load();const timer=setInterval(load,5000);return()=>clearInterval(timer);
- },[]);
+  return startSettingsPolling(load);
+ },[active]);
  async function check(){try{const result=await apiRequest<Record<string,unknown>>("settings/check-updates","POST");setMessage(result.error?String(result.error):"Installed "+String(result.installed||"Unknown")+" · Latest "+String(result.latest||"Unknown")+" · "+(result.update_available?"Update available. Update the container through your Docker manager or deployment process.":"Up to date"))}catch(e){setMessage((e as Error).message)}}
  return <Stack gap="4" className="app-details-cards">
  <Card title="Cink"><Text>Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>

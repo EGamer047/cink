@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.0.7.6",
+    "date": "2026-12-24",
+    "summary": "Reliability, scheduling and accessibility improvements.",
+    "changes": {
+      "Accounts": [
+        "Keep failed-password counts visible after successful sign-in and refresh user management when returning to it.",
+        "Preserve other clients' login throttle history and protect administrator account actions."
+      ],
+      "Synchronization": [
+        "Validate hourly schedules, honor the selected start time and clarify minute-based cron schedules.",
+        "Correct directory root defaults and report supported remote destinations."
+      ],
+      "Interface": [
+        "Give dialogs accessible names for assistive technology.",
+        "Show release notes before automatic guided tours so both remain dismissible.",
+        "Keep settings sections synchronized after saving and pause polling in collapsed sections."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.5",
     "date": "2026-12-24",
     "summary": "Signed release update checks and Docker registry distribution improvements.",

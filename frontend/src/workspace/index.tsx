@@ -28,7 +28,8 @@ import { ProfileAvatar } from "../settings/AvatarControls"
 import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
 import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
 import { ConflictOutcomes } from "./ConflictOutcomes"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import {releasePresentation,withPresentationTimeout} from "../onboarding/presentation";
 import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
 
 type Job = { id:string; name:string; enabled:boolean; sync_mode?:string; delete_extras?:boolean; next_run?:string; interval?:number; [key:string]:unknown }
@@ -106,22 +107,28 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   return()=>{live=false;window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
  },[])
  const [release,setRelease]=useState<{version:string;summary:string;changes:Record<string,string[]>}|null>(null);
+ const [releaseGate,dispatchReleaseGate]=useReducer(releasePresentation,"checking");
  const releaseShown=useRef(false);
  useEffect(()=>{
-  if(role!=="admin")return;
+  if(role!=="admin"){dispatchReleaseGate({type:"checked",unread:false});return}
   let live=true,timer:ReturnType<typeof setInterval>|undefined;
-  void request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog").then(data=>{
+  void withPresentationTimeout(request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog")).then(data=>{
    const current=data.releases.find(r=>r.version===data.version);
-   if(!live||!data.unread||!current||releaseShown.current)return;
-   const show=()=>{if(!live||document.querySelector("dialog[open]"))return;releaseShown.current=true;setRelease(current);if(timer)clearInterval(timer)};
+   if(!live)return;
+   const viewingChangelog=location.pathname==="/ui/settings"&&location.hash==="#changelog";
+   const unread=!!(data.unread&&current&&!releaseShown.current&&!viewingChangelog);
+   dispatchReleaseGate({type:"checked",unread});
+   if(!unread||!current)return;
+   const show=()=>{if(!live||document.querySelector("dialog[open], .driver-active, .cink-tour-popover"))return;releaseShown.current=true;setRelease(current);dispatchReleaseGate({type:"opened"});if(timer)clearInterval(timer)};
    show();if(!releaseShown.current)timer=setInterval(show,500);
-  }).catch(()=>{});
+  }).catch(()=>{if(live)dispatchReleaseGate({type:"checked",unread:false})});
   return()=>{live=false;if(timer)clearInterval(timer)};
  },[role]);
  function closeRelease(view=false){
   if(!release)return;
   const version=release.version;setRelease(null);
-  void request("changelog/seen","POST",{version}).catch(e=>notify(e.message,"error")).finally(()=>{
+  if(!view)dispatchReleaseGate({type:"closed"});
+  void withPresentationTimeout(request("changelog/seen","POST",{version})).catch(e=>notify(e.message,"error")).finally(()=>{
    if(view)location.assign(enabledPages.includes("settings")?"/ui/settings#changelog":"/?ui=legacy#settings/changelog");
   });
  }
@@ -150,7 +157,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
   <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
    <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
-   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role}/><NotificationHistory/>
+   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role} automaticEnabled={releaseGate==="ready"}/><NotificationHistory/>
    <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
    <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
    <button id="logout-button" aria-label="Sign out" title="Sign out" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><Icon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></button>
@@ -345,7 +352,7 @@ export function RunDetails({id,label,onOpen,onClose,autoOpen=false}:{id:string;l
  try{if(run?.summary)summary=typeof run.summary==="string"?JSON.parse(run.summary):run.summary as Record<string,unknown>}catch{/* unavailable summary */}
  const progress=summary.progress as Record<string,unknown>|undefined;
  return <>{!autoOpen&&<button className="link run-status-link" data-status={label} onClick={()=>void open()}>{label}</button>}
- {createPortal(<dialog className="dashboard-dialog" ref={dialog} onClose={onClose}>
+ {createPortal(<dialog aria-label={`Run details: ${jobName}`} className="dashboard-dialog" ref={dialog} onClose={onClose}>
  <header><h2>{jobName}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body">{error?<p role="alert">{error}</p>:run?<>
  <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
@@ -427,7 +434,7 @@ function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress
   runId.current=progress?.run_id;setCurrent(progress);setFinished(null);dialog.current?.showModal();setOpen(true);
  }
  return <>{!autoOpen&&<Button size="sm" variant="outline" onClick={show}>Progress</Button>}
- {createPortal(<dialog ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
+ {createPortal(<dialog aria-label={`Run progress: ${job.name}`} ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
  <header><h2>{job.name}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body progress-content">
  {finished?<><p>{runLabel(String(finished.status))} · {stampRun(Number(finished.end||finished.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
@@ -445,7 +452,7 @@ function HistoryButton({compact=false}:{compact?:boolean}){
  const [jobs,setJobs]=useState<Job[]>([]);
  async function open(){dialog.current?.showModal();try{const [r,j]=await Promise.all([request<Run[]>("runs"),request<Job[]>("jobs")]);setRuns(r);setJobs(j)}catch(e){setError((e as Error).message)}}
  return <><button data-tour={!compact?"sync-history":undefined} className={compact?"compact-tool":"link history-link"} aria-label={compact?"History":undefined} title={compact?"History":undefined} onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/><span className={compact?"tool-label":undefined}>History</span></button>
- <dialog ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <dialog aria-label="Run history" ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
  {!runs.length&&<p>No recent activity</p>}</div></dialog></>
 }
@@ -519,7 +526,7 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  const [progressOpen,setProgressOpen]=useState(false);
  const [logOpen,setLogOpen]=useState(false);
  const source=jobLocation(job,"source",locations),dest=jobLocation(job,"dest",locations);
- return createPortal(<dialog ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
+ return createPortal(<dialog aria-label={`Sync job details: ${job.name}`} ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body"><div className="job-detail-info">
  {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
  ["Schedule",schedule(job),getDisplayClock().timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],

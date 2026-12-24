@@ -1,3 +1,9 @@
+// The selected time starts a new repeat window on each allowed day.
+export function hourlyCronField(hour:number, step:number) {
+ if(!Number.isInteger(hour)||hour<0||hour>23||!Number.isInteger(step)||step<1||step>24)throw Error("Invalid hourly schedule.");
+ return step>23-hour?String(hour):`${hour}-23/${step}`;
+}
+
 export function schedule(j: {cron?:unknown;interval?:number}){
  if(!j.cron){
   if(!j.interval)return 'Manual only'
@@ -13,6 +19,14 @@ export function schedule(j: {cron?:unknown;interval?:number}){
  if(day!=='*'&&/^\d+$/.test(day)&&clock&&weekday==='*')return `Day ${day} of each month at ${clock}`
  if(day!=='*')return 'Advanced schedule'
  if(clock)return `${dayText==='every day'?'Every day':dayText} at ${clock}`
+ const hourlyRange=/^(\d+)-23\/(\d+)$/.exec(hour)
+ if(hourlyRange&&/^\d+$/.test(minute)){
+  const start=Number(hourlyRange[1]),step=Number(hourlyRange[2]);
+  if(start<23&&step>=1&&step<24){
+   const last=start+Math.floor((23-start)/step)*step,minuteText=minute.padStart(2,'0');
+   return `Every ${step} hour${step===1?'':'s'} from ${String(start).padStart(2,'0')}:${minuteText} to ${String(last).padStart(2,'0')}:${minuteText}`+(weekday==='*'?'':` · ${dayText}`);
+  }
+ }
  if(hour==='*'&&/^\d+$/.test(minute))return `Every hour at minute ${minute.padStart(2,'0')}`+(weekday==='*'?'':` · ${dayText}`)
  if(minute==='*'&&hour==='*')return 'Every minute'+(weekday==='*'?'':` · ${dayText}`)
  if(/^\*\/\d+$/.test(minute)&&hour==='*'){

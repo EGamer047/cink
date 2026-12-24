@@ -54,10 +54,16 @@
 
 /* The arrow follows Driver's side classes, preserving transparent borders. */
 .cink-tour-popover .driver-popover-arrow{border-color:transparent}
-.cink-tour-popover .driver-popover-arrow-side-top{border-top-color:var(--cink-card)}
-.cink-tour-popover .driver-popover-arrow-side-bottom{border-bottom-color:var(--cink-card)}
-.cink-tour-popover .driver-popover-arrow-side-left{border-left-color:var(--cink-card)}
-.cink-tour-popover .driver-popover-arrow-side-right{border-right-color:var(--cink-card)}
+.cink-tour-popover .driver-popover-arrow-side-top{border-top-color:var(--cink-edge)}
+.cink-tour-popover .driver-popover-arrow-side-bottom{border-bottom-color:var(--cink-edge)}
+.cink-tour-popover .driver-popover-arrow-side-left{border-left-color:var(--cink-edge)}
+.cink-tour-popover .driver-popover-arrow-side-right{border-right-color:var(--cink-edge)}
+.cink-tour-popover .driver-popover-arrow::after{content:"";position:absolute;border:4px solid transparent;pointer-events:none}
+.cink-tour-popover .driver-popover-arrow-side-top::after{left:-4px;top:-5px;border-top-color:var(--cink-card)}
+.cink-tour-popover .driver-popover-arrow-side-bottom::after{left:-4px;bottom:-5px;border-bottom-color:var(--cink-card)}
+.cink-tour-popover .driver-popover-arrow-side-left::after{left:-5px;top:-4px;border-left-color:var(--cink-card)}
+.cink-tour-popover .driver-popover-arrow-side-right::after{right:-5px;top:-4px;border-right-color:var(--cink-card)}
+.cink-tour-popover .driver-popover-description{max-height:max(48px,calc(100dvh - 190px));overflow-y:auto;overscroll-behavior:contain}
 .cink-tour-popover .driver-popover-footer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .cink-tour-popover .driver-popover-progress-text{grid-column:1/-1}
 .cink-tour-skip-group{display:flex;gap:6px;align-items:center;justify-content:flex-start}
@@ -92,6 +98,26 @@
 }
 @media(max-width:420px){
  html .cink-react.cink-react.cink-react main > .workspace-header .cink-tour-help > button{width:32px;height:32px;padding:6px}
+}
+
+/* Keep the clock below the compact action row when all controls fit. */
+@media(min-width:366px) and (max-width:600px){
+ html .cink-react.cink-react.cink-react main > .workspace-header{
+  grid-template-columns:32px minmax(0,1fr) repeat(6,32px)!important;
+  grid-template-areas:"menu title search notifications theme profile logout help" "clock clock clock clock clock clock clock clock"!important;
+  gap:4px!important;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > h1{
+  font-size:18px;white-space:normal;overflow-wrap:normal;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > :is(#menu,#theme,#profile-button,#logout-button,button[aria-label="Global search"]),
+ html .cink-react.cink-react.cink-react main > .workspace-header > .notice-anchor > #notification-button,
+ html .cink-react.cink-react.cink-react main > .workspace-header .cink-tour-help > button{
+  width:32px!important;height:32px!important;min-width:32px!important;max-width:32px!important;max-height:32px!important;padding:4px!important;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > .source-header-action{
+  grid-column:1/-1!important;grid-row:3!important;
+ }
 }
 .cink-tour-actual-wizard{
  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);

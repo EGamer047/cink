@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
 import { createServer } from "node:net";
 import assert from "node:assert/strict";
+import { cleanupIsolatedRun, closeIsolatedBrowser } from "./isolated_process_cleanup.mjs";
 
 const root=await mkdtemp(join(tmpdir(),"cink-react-smoke-"));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -46,7 +47,10 @@ try {
     const id=++sequence;
     const result=new Promise(r=>pending.set(id,r));
     ws.send(JSON.stringify({id,method,params}));
-    const reply=await Promise.race([result,sleep(method==="Page.captureScreenshot"?20000:7000).then(()=>{pending.delete(id);throw Error("Browser command timed out: "+method);})]);
+    let timer;
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{pending.delete(id);reject(Error("Browser command timed out: "+method));},method==="Page.captureScreenshot"?20000:7000);});
+    let reply;
+    try { reply=await Promise.race([result,timeout]); } finally { clearTimeout(timer); }
     if(reply.error)throw Error(reply.error.message);
     return reply.result;
   }
@@ -74,7 +78,11 @@ try {
   await fill({current_password:"admin",password:"isolated-test-password",confirm:"isolated-test-password"});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .whats-new-content')"));
-  await evaluate("document.querySelector('dialog[open] .whats-new-content').parentElement.querySelector('footer button.primary').click()");
+  assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Tour must wait for release dialog");
+  const releaseButton=await evaluate("(()=>{const b=document.querySelector('dialog[open] .whats-new-footer button.primary'),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,clickable:b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}})()");
+  assert.equal(releaseButton.clickable,true,"Release dismissal must be mouse-accessible");
+  await command("Input.dispatchMouseEvent",{type:"mousePressed",x:releaseButton.x,y:releaseButton.y,button:"left",clickCount:1});
+  await command("Input.dispatchMouseEvent",{type:"mouseReleased",x:releaseButton.x,y:releaseButton.y,button:"left",clickCount:1});
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   if(process.env.CINK_TOUR_STARTUP){
     await evaluate("(async()=>{const p=await fetch('/api/onboarding').then(r=>r.json());const r=await fetch('/api/onboarding',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({...p,disabled:false,seen:[]})});if(!r.ok)throw Error('Reset failed')})()");
@@ -85,6 +93,16 @@ try {
     assert.ok(timing.delay<1500,"Automatic tour delayed after dashboard mounted: "+JSON.stringify(timing));
     console.log("Dashboard refresh onboarding:",timing);
     await command("Page.removeScriptToEvaluateOnNewDocument",{identifier:script.identifier});
+    await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await wait(()=>evaluate("!document.querySelector('.cink-tour-popover') && !document.getElementById('root').inert"));
+    await evaluate("window.dispatchEvent(new Event('focus'))");
+    await sleep(800);
+    assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Deferred tour must not restart after progress refresh");
+    await evaluate("document.querySelector('.cink-tour-help button').click()");
+    await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
+    await evaluate("document.querySelector('.cink-tour-menu button').click()");
+    await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
     await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
     await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
   }
@@ -97,11 +115,20 @@ try {
       // A first visit may already have started the tour.
       if(!await evaluate("!!document.querySelector('.cink-tour-popover')")) {
         await evaluate("document.querySelector('.cink-tour-help button').click()");
-        await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
-        await evaluate("document.querySelector('.cink-tour-menu button').click()");
+        await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu, .cink-tour-popover')"));
+        if(await evaluate("!!document.querySelector('.cink-tour-menu') && !document.querySelector('.cink-tour-popover')"))
+          await evaluate("document.querySelector('.cink-tour-menu button').click()");
       }
       await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
       assert.equal(await evaluate("document.getElementById('root').inert"),true,"Workspace must be inert during tours");
+      assert.equal(await evaluate("getComputedStyle(document.documentElement).overflow"),"hidden","Workspace scrolling must be locked during tours");
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('.cink-tour-popover .driver-popover-arrow'),'::after').content"),'""',"Tour arrows must have an inner border fill");
+      if(width<=390){
+        const before=await evaluate("({x:scrollX,y:scrollY})");
+        await command("Input.dispatchMouseEvent",{type:"mouseWheel",x:10,y:10,deltaX:0,deltaY:600});
+        await sleep(150);
+        assert.deepEqual(await evaluate("({x:scrollX,y:scrollY})"),before,"Wheel must not move the workspace during tours");
+      }
       if(page==="sources"){
         const empty=await evaluate("(()=>{const e=document.querySelector('.source-empty');if(!e)return null;const p=e.getBoundingClientRect(),i=e.querySelector('.source-icon').getBoundingClientRect(),b=e.querySelector('b').getBoundingClientRect(),s=e.querySelector('small').getBoundingClientRect();return {center:Math.abs((i.left+i.right-p.left-p.right)/2),ordered:i.bottom<=b.top&&b.bottom<=s.top,display:getComputedStyle(e).display}})()");
         assert.ok(empty&&empty.center<2&&empty.ordered&&empty.display==="grid","Empty source state must be centered and stacked");
@@ -182,7 +209,11 @@ try {
         assert.ok(latency<1500,page+" tutorial replay took "+Math.round(latency)+" ms");
         assert.equal(await evaluate("document.querySelector('.cink-tour-popover .driver-popover-title').textContent"),page==="sync"?"Welcome to sync operations":"About sync sources");
         console.log(page+" tutorial replay:",Math.round(latency),"ms");
-        await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
+        if(page==="sync"){
+          await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+          await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+          await wait(()=>evaluate("!document.querySelector('.cink-tour-popover') && !document.getElementById('root').inert"));
+        }else await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
         await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
       }
     }
@@ -216,6 +247,7 @@ try {
     await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(button)+").click()");
     try {await wait(()=>evaluate("document.querySelector('dialog[open]')?.textContent.includes("+JSON.stringify(title)+")"));}
     catch(e){console.error("Backdrop test",page,await evaluate("[...document.querySelectorAll('dialog')].map(d=>({open:d.open,html:d.outerHTML.slice(0,450)}))"),await evaluate("document.body.innerText.slice(-2000)"));throw e;}
+    if(page!=="sync")assert.ok(await evaluate("(()=>{const d=document.querySelector('dialog[open]'),id=d.getAttribute('aria-labelledby');return !!id&&document.getElementById(id)?.textContent=== "+JSON.stringify(title)+"})()"),title+" needs an accessible name");
     const rect=await evaluate("(()=>{const d=document.querySelector('dialog[open]'),i=d.querySelector('input:not([type=checkbox])'),r=i.getBoundingClientRect(),b=d.getBoundingClientRect();return {x:r.x+12,y:r.y+r.height/2,left:r.left-b.left,right:b.right-r.right}})()");
     if(page==="users")assert.ok(Math.abs(rect.left-rect.right)<=2,"Unequal form padding: "+JSON.stringify(rect));
     const mouse=(type,x,y,buttons)=>command("Input.dispatchMouseEvent",{type,x,y,button:type==="mouseMoved"?"none":"left",buttons,clickCount:1});
@@ -230,6 +262,8 @@ try {
   await checkBackdrop("directories","Add directory","Add directory");
   await checkBackdrop("sources","Add source","Add source");
   await checkBackdrop("users","Add user","Add user");
+  assert.ok(await evaluate("(async()=>{const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({username:'smoke-managed-user',password:'isolated-test-password',role:'general'})});return r.ok})()"),"Create disposable user for account actions");
+  await command("Page.navigate",{url:url+"/ui/users"});
   for(const label of ["Edit access","Reset password","Delete"]) {
     await wait(()=>evaluate("[...document.querySelectorAll('.users-actions button')].some(b=>b.textContent.trim()==="+JSON.stringify(label)+")"));
     await evaluate("[...document.querySelectorAll('.users-actions button')].find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
@@ -549,6 +583,22 @@ try {
     assert.equal(await evaluate("document.querySelector('dialog.backup-password-dialog[open] input[name=old_password]').type"),"text");
     await evaluate("document.querySelector('dialog[open] button[aria-label=Close]').click()");
   }
+  // Compare the actual Settings layout at identical desktop viewport sizes.
+  for(const width of [1440,900]) {
+    await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+    const geometry=async(ui)=>{
+      const address=ui==="legacy"?url+"/?ui=legacy&case=geometry-"+width+"#settings/general":url+"/ui/settings?case=geometry-"+width+"#general";
+      await command("Page.navigate",{url:address});
+      const nav=ui==="legacy"?".settings-tabs":".react-settings-tabs";
+      await wait(()=>evaluate("location.href==="+JSON.stringify(address)+" && !!document.querySelector('#settings-panel') && !!document.querySelector("+JSON.stringify(nav)+") && document.querySelector('#settings-panel').textContent.includes('General')"));
+      return evaluate("(()=>{const r=e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height}};return {title:r(document.querySelector('main > header h1')),tabs:r(document.querySelector("+JSON.stringify(nav)+")),panel:r(document.querySelector('#settings-panel'))}})()");
+    };
+    const legacy=await geometry("legacy"),react=await geometry("react");
+    assert.ok(Math.abs(react.title.height-legacy.title.height)<=3,"Settings title wraps: "+JSON.stringify({width,legacy,react}));
+    assert.ok(Math.abs(react.panel.width-legacy.panel.width)<=4,"Settings panel width differs: "+JSON.stringify({width,legacy,react}));
+    const gap=g=>g.panel.y-g.tabs.y-g.tabs.height;
+    assert.ok(Math.abs(gap(react)-gap(legacy))<=4,"Settings panel spacing differs: "+JSON.stringify({width,legacy,react}));
+  }
   await setCritical(true);
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('#network-chart') && document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
@@ -629,7 +679,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.theme-controls')"));
   await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].find(b=>b.textContent==='User Profile').click()");
   await wait(()=>evaluate("!!document.querySelector('.profile-role')"));
-  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.5')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.6')"));
   assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
   await command("Page.navigate",{url:url+"/ui/sync"});
   await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));
@@ -673,8 +723,9 @@ try {
     }
   }
   }
-  console.log(process.env.CINK_ONBOARDING_ONLY?"Onboarding desktop/mobile checks passed.":"React and legacy smoke checks passed. Screenshots:",root);
+  console.log(process.env.CINK_ONBOARDING_ONLY?"Onboarding desktop/mobile checks passed.":"React and legacy smoke checks passed.");
 } finally {
-  ws?.close();edge?.kill();server.kill();
+  await closeIsolatedBrowser(ws);
+  await cleanupIsolatedRun(root, "cink-react-smoke-", [edge, server], process.env.CINK_SMOKE_EVIDENCE_DIR);
 }
 

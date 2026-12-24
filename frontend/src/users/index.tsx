@@ -1,5 +1,7 @@
 import {displayTimestamp} from "../dateFormat";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useWorkspaceSession } from "../sessionContext";
+import { canDeleteUser, watchUserRefresh } from "./userRefresh";
 import { apiRequest } from "../api";
 import { Modal } from "../Modal";
 import { PasswordStrength } from "../PasswordStrengthMeter";
@@ -38,6 +40,9 @@ function Secret({label,value,onChange,minLength=12}:{label:string;value:string;o
 }
 type Action={kind:"create"|"edit"|"password"|"mfa"|"delete";user?:User};
 export function UsersPage(){
+ const session=useWorkspaceSession();
+ const requestVersion=useRef(0);
+ const [refreshing,setRefreshing]=useState(false);
  const [users,setUsers]=useState<User[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [action,setAction]=useState<Action|null>(null),[username,setUsername]=useState(""),[role,setRole]=useState<Role>("general"),[enabled,setEnabled]=useState(true),[force,setForce]=useState(false),[password,setPassword]=useState(""),[confirm,setConfirm]=useState(""),[busy,setBusy]=useState(false),[formError,setFormError]=useState("");
  const [usernameError,setUsernameError]=useState("");
@@ -52,8 +57,17 @@ export function UsersPage(){
   }catch(e){setNotice("");setError(e instanceof Error?e.message:String(e));setResetUser(null)}
   finally{setBusy(false)}
  }
- const load=()=>apiRequest<{users:User[]}>("users").then(d=>{setUsers(d.users);setError("")}).catch(e=>setError(e.message)).finally(()=>setLoading(false));
- useEffect(()=>{void load()},[]);
+ const load=useCallback(async()=>{
+  const version=++requestVersion.current;setRefreshing(true);
+  try{const d=await apiRequest<{users:User[]}>("users");if(version===requestVersion.current){setUsers(d.users);setError("")}}
+  catch(e){if(version===requestVersion.current)setError(e instanceof Error?e.message:String(e))}
+  finally{if(version===requestVersion.current){setLoading(false);setRefreshing(false)}}
+ },[]);
+ useEffect(()=>{
+  void load();
+  const stop=watchUserRefresh(window,document,()=>void load());
+  return ()=>{stop();requestVersion.current++};
+ },[load]);
  function open(a:Action){setAction(a);setUsername(a.user?.username||"");setRole(a.user?.role||"general");setEnabled(a.user?.enabled??true);setForce(a.user?.force_mfa||false);setPassword("");setConfirm("");setFormError("");setUsernameError("")}
  async function submit(e:FormEvent){
   e.preventDefault();if(!action)return;
@@ -71,11 +85,11 @@ export function UsersPage(){
   }catch(e){const message=(e as Error).message;if(action.kind==="create"&&message.toLowerCase().includes("username"))setUsernameError(message);else setFormError(message)}finally{setBusy(false)}
  }
  const confirmOnly=action?.kind==="mfa"||action?.kind==="delete";
- return <section data-tour="users-list" data-tour-ready={!loading} className="users-page"><header><div><h2>User management</h2><p>Manage accounts, access and sign-in security.</p></div><button className="primary users-button" onClick={()=>open({kind:"create"})}><Icon name="plus"/>Add user</button></header>
+ return <section data-tour="users-list" data-tour-ready={!loading} className="users-page"><header><div><h2>User management</h2><p>Manage accounts, access and sign-in security.</p></div><div className="users-actions"><button className="users-button" disabled={refreshing} onClick={()=>void load()}>{refreshing?"Refreshing…":"Refresh"}</button><button className="primary users-button" onClick={()=>open({kind:"create"})}><Icon name="plus"/>Add user</button></div></header>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {loading?<p role="status">Loading users…</p>:!users.length?<p>No users found.</p>:<div className="users-list">{users.map(u=><article key={u.id}><header><span className="users-avatar"><ProfileAvatar avatar={u.avatar||null} username={u.username}/></span><div><h3>{u.username}</h3><div className="users-badges"><Badge tone={u.role}><Icon name="shield"/>{labels[u.role]}</Badge><Badge tone={u.enabled?"good":"muted"}>{u.enabled?"Enabled":"Disabled"}</Badge></div></div></header>
  <dl><div><dt><Icon name="clock"/>Last login</dt><dd>{stamp(u.last_login)}</dd></div><div><dt><Icon name="alert"/>Failed password attempts</dt><dd>{u.failed_attempts}</dd></div><div><dt><Icon name="shield"/>MFA</dt><dd><Badge tone={u.mfa_enabled?"good":u.force_mfa?"warn":"muted"}>{u.mfa_enabled?"Configured":u.force_mfa?"Required":"Not configured"}</Badge></dd></div><div><dt><Icon name="lock"/>Password change</dt><dd><Badge tone={u.must_change?"warn":"muted"}>{u.must_change?"Required":"Not required"}</Badge></dd></div></dl>
- <div className="users-actions">{([["edit","Edit access","edit"],["password","Reset password","key"],["mfa","Reset MFA","shield"],["delete","Delete","trash"]] as const).filter(([kind])=>kind!=="mfa"||u.mfa_enabled).map(([kind,label,icon])=><button key={kind} className={"users-button "+(kind==="delete"?"danger":"")} onClick={()=>open({kind,user:u})}><Icon name={icon}/>{label}</button>)}<button className="users-button" onClick={()=>{setError("");setNotice("");setResetUser(u)}}><Icon name="clock"/>Reset onboarding</button></div></article>)}</div>}
+ <div className="users-actions">{([["edit","Edit access","edit"],["password","Reset password","key"],["mfa","Reset MFA","shield"],["delete","Delete","trash"]] as const).filter(([kind])=>(kind!=="mfa"||u.mfa_enabled)&&(kind!=="delete"||canDeleteUser(u,session?.username))).map(([kind,label,icon])=><button key={kind} className={"users-button "+(kind==="delete"?"danger":"")} onClick={()=>open({kind,user:u})}><Icon name={icon}/>{label}</button>)}<button className="users-button" onClick={()=>{setError("");setNotice("");setResetUser(u)}}><Icon name="clock"/>Reset onboarding</button></div></article>)}</div>}
  {resetUser&&<Modal title="Reset onboarding" onClose={()=>{if(!busy)setResetUser(null)}}><div className="users-form users-confirm"><p>Reset guided tour progress for {resetUser.username}? Their tours will be available again from the beginning.</p><footer><button disabled={busy} onClick={()=>setResetUser(null)}>Cancel</button><button className="primary" disabled={busy} onClick={()=>void resetOnboarding()}>Reset onboarding</button></footer></div></Modal>}
  {action&&<Modal title={({create:"Add user",edit:"Edit user access",password:"Reset user password",mfa:"Reset user MFA",delete:"Delete user"})[action.kind]} onClose={()=>{if(!busy)setAction(null)}}>
  <form className={"users-form "+(confirmOnly?"users-confirm":"")} onSubmit={submit}>

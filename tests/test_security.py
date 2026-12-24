@@ -79,7 +79,8 @@ class Security(unittest.TestCase):
             self.assertEqual(request("PUT", "/api/connections/missing", json=settings).status_code, 404)
             capabilities = request("GET", "/api/providers").json()
             self.assertEqual(set(capabilities), {"local", "sftp", "ftp", "ftps", "webdav", "smb"})
-            self.assertEqual([p for p, features in capabilities.items() if features["destination"]], ["local"])
+            self.assertEqual({p for p, features in capabilities.items() if features["destination"]},
+                             {"local", "sftp", "webdav", "smb"})
 
     def test_files_and_browser(self):
         with foundation.server() as request:

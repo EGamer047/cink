@@ -84,7 +84,7 @@ class Directory(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     mount: str | None = None
     connection_id: str | None = None
-    path: str = "/"
+    path: str = ""
 
 
 class FailedFileRetry(BaseModel):

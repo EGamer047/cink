@@ -216,7 +216,9 @@ function jobForm(j){
  <div class="schedule-fields">
  <label>Repeat<select name="mode">${[['daily','Daily'],['weekly','Weekly'],['monthly','Monthly'],['minutes','Every few minutes'],['hours','Every few hours'],['cron','Advanced cron']].map(([v,l])=>option(v,l)).join('')}</select></label>
  <div class="pair repeat"><label>Every<input type="number" name="every" min="1" max="59" value="1"></label><label class="unit"> </label></div>
- <label class="time-field">Time<input type="time" name="time" value="02:00"></label>
+ <label class="time-field"><span class="time-label">Time</span><input type="time" name="time" value="02:00"></label>
+ <small class="hours-help" hidden>Repeats from the start time on each selected day.</small>
+ <small class="minutes-help" hidden>Minute repeats start at minute 00 of each hour. For example, 45 minutes runs at :00 and :45.</small>
  <div class="days"><small>Allowed weekdays</small>${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=>`<label><input type="checkbox" name="day${i}" checked>${d}</label>`).join('')}</div>
  <label class="month-day">Day of month<input type="number" name="monthday" min="1" max="28" value="1"></label>
  <label class="cron-field">Cron expression<input name="cron" placeholder="0 2 * * mon-fri"></label>
@@ -234,6 +236,7 @@ function jobForm(j){
  if(!a.remote&&a.mount===b.mount&&[src,dst].some(p=>!p||[src,dst].every(x=>(x+'/').startsWith(p+'/'))))throw Error('Choose separate folders that do not contain each other.')
  if(!data.name.trim())throw Error('Enter a sync job name.')
  if(data.enabled&&data.mode!=='monthly'&&data.mode!=='cron'&&!days.some((d,i)=>data['day'+i]))throw Error('Select at least one weekday.')
+ if(data.enabled&&['minutes','hours'].includes(data.mode)&&(!Number.isInteger(Number(data.every))||Number(data.every)<1||Number(data.every)>(data.mode==='hours'?24:59)))throw Error('Enter a valid repeat interval.')
  if(data.cron&&data.cron.trim().split(/\s+/).length!==5)throw Error('Enter all five cron fields.')
  if(data.delete_extras){
  const response=await fetch('/openapi.json',{cache:'no-store'})
@@ -317,7 +320,7 @@ function jobForm(j){
  const dow=selected.length===7?'*':selected.join(',')
  if(m==='cron')return f.elements.cron.value.trim()
  if(m==='minutes')return `*/${n} * * * ${dow}`
- if(m==='hours')return `${min} */${n} * * ${dow}`
+ if(m==='hours')return `${min} ${n>23-h?h:`${h}-23/${n}`} * * ${dow}`
  if(m==='monthly')return `${min} ${h} ${f.elements.monthday.value} * *`
  return `${min} ${h} * * ${dow}`
  }
@@ -326,6 +329,10 @@ function jobForm(j){
  q('.schedule-fields').hidden=!on
  q('.repeat').hidden=!['minutes','hours'].includes(m)
  q('.unit').textContent=m==='minutes'?'Minutes':'Hours'
+ f.elements.every.max=m==='hours'?'24':'59'
+ q('.time-label').textContent=m==='hours'?'Start time':'Time'
+ q('.hours-help').hidden=m!=='hours'
+ q('.minutes-help').hidden=m!=='minutes'
  q('.time-field').hidden=!['daily','weekly','monthly','hours'].includes(m)
  q('.days').hidden=['monthly','cron'].includes(m)
  q('.month-day').hidden=m!=='monthly'

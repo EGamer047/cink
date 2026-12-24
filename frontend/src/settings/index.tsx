@@ -15,6 +15,8 @@ import { NotificationControls } from "./NotificationControls";
 import { AvatarControls } from "./AvatarControls";
 import { ProfileSecurity } from "./ProfileSecurity";
 import { matchesSettings, searchableSettingsText } from "./settingsSearch";
+import {mergeSettingsPatches, subscribeSettingsPatch, type SettingsPatch, type VersionedSettingsPatches} from "./settingsChanges";
+import { SettingsSectionActivity } from "./sectionActivity";
 
 type Data = Record<string, any>;
 export function SettingsPage({section}:{section?:string} = {}) {
@@ -23,6 +25,8 @@ export function SettingsPage({section}:{section?:string} = {}) {
  const initialTab=()=>({general:"General",profile:"Profile",security:"Profile",notifications:"Notifications",logs:"Logs",theme:"Theme",backups:"Backups","app-details":"App details",changelog:"Changelog",all:"All settings"} as Record<string,string>)[location.hash.slice(1)]||"All settings";
  const restrictedTab=()=>initialTab()==="Theme"?"Theme":"Profile";
  const [tab,setTab]=useState(()=>restricted?restrictedTab():section||initialTab()),[search,setSearch]=useState(""),[data,setData]=useState<Data>({}),[session,setSession]=useState<Data>(currentSession||{}),[error,setError]=useState("");
+ const patchVersion=useRef(0),requestVersion=useRef(0);
+ const patches=useRef<VersionedSettingsPatches>(new Map());
  const [releaseNotice,setReleaseNotice]=useState<{version:string;unread:boolean}|null>(null);
  useEffect(()=>{if(!section&&!restricted)void apiRequest<{version:string;unread:boolean}>("changelog").then(setReleaseNotice).catch(()=>{})},[section,restricted]);
  useEffect(()=>{if(!section&&tab==="Changelog"&&releaseNotice?.unread){void apiRequest("changelog/seen","POST",{version:releaseNotice.version}).then(()=>setReleaseNotice(n=>n?{...n,unread:false}:n)).catch(e=>setError(e.message))}},[tab,releaseNotice,section]);
@@ -62,8 +66,19 @@ export function SettingsPage({section}:{section?:string} = {}) {
   window.addEventListener("popstate",restore);window.addEventListener("hashchange",restore);
   return()=>{window.removeEventListener("popstate",restore);window.removeEventListener("hashchange",restore)};
  },[restricted,section]);
- const reload=()=>Promise.all([apiRequest<Data>("settings"),apiRequest<Data>("auth/session")]).then(([d,s])=>{setData(d);setSession(s);}).catch(e=>setError(e.message));
- useEffect(()=>{void reload()},[]);
+ const reload=()=>{
+  const version=patchVersion.current,request=++requestVersion.current;
+  return Promise.all([apiRequest<Data>("settings"),apiRequest<Data>("auth/session")]).then(([d,s])=>{
+   if(request!==requestVersion.current)return;
+   setData(mergeSettingsPatches(d,patches.current,version));setSession(s);setError("");
+  }).catch(e=>{if(request===requestVersion.current)setError(e.message)});
+ };
+ useEffect(()=>subscribeSettingsPatch(window,patch=>{
+  const version=++patchVersion.current;
+  for(const [key,value] of Object.entries(patch))patches.current.set(key as keyof SettingsPatch,{version,value});
+  setData(d=>({...d,...patch}));
+ }),[]);
+ useEffect(()=>{void reload();return()=>{requestVersion.current++}},[]);
  if(data.critical_verification===undefined&& !restricted) return <Box role={error?"alert":"status"}>{error||"Loading settings…"}</Box>;
  return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&<div data-tour="settings-nav" className="settings-sticky-nav">{!restricted&&<Box className="settings-search-field" data-tour="settings-search"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
  <Box className="react-settings-mobile" data-tour="settings-mobile-tabs"><label>Settings section <select data-tour={!restricted?"settings-all-mobile":undefined} aria-label="Settings section" value={tab} onChange={e=>selectTab(e.target.value)}>{tabs.map(t=><option key={t} value={t}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t==="Changelog"&&releaseNotice?.unread?"Changelog (New)":t}</option>)}</select></label></Box>
@@ -75,7 +90,7 @@ export function SettingsPage({section}:{section?:string} = {}) {
  <summary style={{cursor:"pointer",padding:"12px",fontWeight:600}}>{t==="Profile"?"User Profile":t}</summary>
  <LazySection section={t}/>
  </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box data-tour="settings-panel" id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
- {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled} onSaved={()=>void reload()}/>}
+ {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled}/>}
  {tab==="Profile"&&<div className="profile-intro"><Text color="fg.muted">Manage your Cink account and sign-in security.</Text>
   <span className="profile-role">Role · {({admin:"Admin user",network:"Network user",general:"General user"} as Record<string,string>)[currentSession?.role||""]||"Unknown"}</span></div>}
  {tab==="Profile"&&<AvatarControls username={session.username} avatar={data.avatar||null} onSaved={()=>void reload()}/>}
@@ -91,16 +106,19 @@ export function SettingsPage({section}:{section?:string} = {}) {
 }
 
 function LazySection({section}:{section:string}) {
- const [opened,setOpened]=useState(true);
+ const [active,setActive]=useState(false);
  const ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const details=ref.current?.closest("details");
   if(!details)return;
-  const toggle=()=>{if(details.open)setOpened(true)};
-  details.addEventListener("toggle",toggle);
-  return()=>details.removeEventListener("toggle",toggle);
+  const update=()=>setActive(details.open&&!details.hidden);
+  update();
+  details.addEventListener("toggle",update);
+  const observer=new MutationObserver(update);
+  observer.observe(details,{attributes:true,attributeFilter:["open","hidden"]});
+  return()=>{details.removeEventListener("toggle",update);observer.disconnect()};
  },[]);
- return <div ref={ref} className="settings-subsection">{opened&&<SettingsPage section={section}/>}</div>;
+ return <div ref={ref} className="settings-subsection"><SettingsSectionActivity.Provider value={active}><SettingsPage section={section}/></SettingsSectionActivity.Provider></div>;
 }
 
 

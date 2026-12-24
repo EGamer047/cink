@@ -9,6 +9,21 @@ import test_foundation as foundation
 class DirectoriesAndProgress(unittest.TestCase):
     setUp = foundation.Foundation.setUp
 
+    def test_directory_defaults_to_source_root(self):
+        with foundation.server() as request:
+            local = request("POST", "/api/directories", json={"name": "Local root", "mount": "media"})
+            local.raise_for_status()
+            source = request("POST", "/api/connections", json={"name": "Fixture", "protocol": "sftp",
+                "host": "example.invalid", "port": 22, "username": "test", "password": "fixture-password"})
+            source.raise_for_status()
+            remote = request("POST", "/api/directories", json={"name": "Remote root", "connection_id": source.json()["id"]})
+            remote.raise_for_status()
+            rows = {row["id"]: row for row in request("GET", "/api/directories").json()}
+            self.assertEqual(rows[local.json()["id"]]["path"], "")
+            self.assertEqual(rows[remote.json()["id"]]["path"], "")
+            self.assertEqual(request("POST", "/api/directories", json={"name": "Unsafe", "mount": "media",
+                "path": "../outside"}).status_code, 400)
+
     def test_directory_references_and_progress(self):
         (self.mount / "source").mkdir()
         (self.mount / "target").mkdir()

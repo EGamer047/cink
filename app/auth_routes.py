@@ -104,8 +104,14 @@ def throttle(get_db, request, scope="login"):
 
 
 def clear_attempts(get_db, key):
-    with get_db() as c:
-        c.execute("DELETE FROM auth_attempts WHERE key IN (?, ?)", key)
+    local_key, global_key = key
+    with ATTEMPT_LOCK, get_db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("DELETE FROM auth_attempts WHERE key=?", (local_key,))
+        # Remove only this successful request from the global window. Other
+        # clients' failed attempts must survive a valid sign-in.
+        c.execute("DELETE FROM auth_attempts WHERE key=? AND count=1", (global_key,))
+        c.execute("UPDATE auth_attempts SET count=count-1 WHERE key=? AND count>1", (global_key,))
 
 
 def login_event(c, owner, username, status):
@@ -171,7 +177,7 @@ def router(get_db, get_cipher, get_version=lambda: ""):
                 c.execute("DELETE FROM sessions WHERE token_hash=?", (auth.token_hash(old),))
             token = auth.issue(c, purpose, owner["id"])
             if purpose == "session":
-                c.execute("UPDATE owner SET last_login=?,failed_attempts=0 WHERE id=?", (time.time(), owner["id"]))
+                c.execute("UPDATE owner SET last_login=? WHERE id=?", (time.time(), owner["id"]))
                 login_event(c, owner, owner["username"], "success")
         clear_attempts(get_db, key)
         return cookie_response(request, public(owner, purpose), token, purpose=purpose)
@@ -190,7 +196,7 @@ def router(get_db, get_cipher, get_version=lambda: ""):
             c.execute("DELETE FROM sessions WHERE token_hash=?",
                       (auth.token_hash(request.cookies[COOKIE]),))
             token = auth.issue(c, user_id=state[0]["id"])
-            c.execute("UPDATE owner SET last_login=?,failed_attempts=0 WHERE id=?", (time.time(), state[0]["id"]))
+            c.execute("UPDATE owner SET last_login=? WHERE id=?", (time.time(), state[0]["id"]))
             login_event(c, state[0], state[0]["username"], "success")
             device = None
             if data.remember_device:
