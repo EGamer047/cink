@@ -56,3 +56,11 @@ After recreation, verify container health, `/health`, `/openapi.json`, `/ui-conf
 ## Documentation maintenance
 
 Keep active operational instructions current and link to them from the README. Move superseded material into the archive with a note identifying the replacement and historical context. Preserve files and repair relative links. Record future releases and staging results with dates, provenance and verification status.
+
+## Versioning and changelog for major pull requests
+
+For each substantial feature or cleanup PR, increment the current application version by one in the final numeric component. For example, 1.0.7.6 becomes 1.0.7.7. Check the latest version on main before choosing the next number.
+
+Update the FastAPI version, frontend package version, version-specific smoke assertions and the newest entry in `app/release_notes.json` in the same PR. Describe user-visible changes and relevant compatibility or security behavior. Verify the changelog appears for the new installed version and run `scripts/check_version.py` with the intended release tag in `RELEASE_TAG`.
+
+A version bump and changelog do not publish a release. Obtain separate authorization before creating a release tag, publishing an image or deploying to staging.
