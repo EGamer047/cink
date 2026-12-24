@@ -37,26 +37,35 @@ function icon(direction:"back"|"next"|"done"){
  svg.append(path);return svg;
 }
 
-export function Onboarding({page,username,role}:{page:string;username?:string;role?:string}){
+export function Onboarding({page,username,role,automaticEnabled}:{page:string;username?:string;role?:string;automaticEnabled:boolean}){
  const [menu,setMenu]=useState(false),[progress,setProgress]=useState<Progress|null>(null);
  const [loadError,setLoadError]=useState(false);
  const progressRef=useRef<Progress|null>(null),writes=useRef(Promise.resolve());
+ const progressRequest=useRef(0),dismissedPages=useRef(new Set<string>());
  const accept=useCallback((value:Progress)=>{progressRef.current=value;setProgress(value)},[]);
- const reload=useCallback(()=>{if(username)void apiRequest<Progress>("onboarding").then(value=>{setLoadError(false);accept(value)}).catch(()=>setLoadError(true))},[username,accept]);
+ const reload=useCallback(()=>{
+  if(!username)return;
+  const request=++progressRequest.current;
+  void writes.current.then(()=>apiRequest<Progress>("onboarding")).then(value=>{
+   if(request!==progressRequest.current)return;
+   setLoadError(false);accept(value);
+  }).catch(()=>{if(request===progressRequest.current)setLoadError(true)});
+ },[username,accept]);
  const persist=useCallback((change:(p:Progress)=>Progress)=>{
   const current=progressRef.current;if(!current)return;
-  const next=change(current);accept(next);
+  const next=change(current);++progressRequest.current;accept(next);
   writes.current=writes.current.then(async()=>{
    try{await apiRequest<Progress>("onboarding","PUT",next)}
    catch(error){if(error instanceof ApiError&&error.status===409)reload();else console.error("Unable to save tutorial progress",error)}
   });
  },[accept,reload]);
  useEffect(()=>{
-  progressRef.current=null;setProgress(null);
+  ++progressRequest.current;dismissedPages.current.clear();progressRef.current=null;setProgress(null);
   let live=true;
   if(username)void takeProgress(username).then(value=>{if(live){setLoadError(false);accept(value)}}).catch(()=>{if(live)setLoadError(true)});
-  window.addEventListener("focus",reload);window.addEventListener("cink-onboarding-reset",reload);
-  return()=>{live=false;window.removeEventListener("focus",reload);window.removeEventListener("cink-onboarding-reset",reload)};
+  const reset=()=>{dismissedPages.current.clear();reload()};
+  window.addEventListener("focus",reload);window.addEventListener("cink-onboarding-reset",reset);
+  return()=>{live=false;++progressRequest.current;window.removeEventListener("focus",reload);window.removeEventListener("cink-onboarding-reset",reset)};
  },[username,reload,accept]);
  const help=useRef<HTMLButtonElement>(null),active=useRef<Driver|null>(null),generation=useRef(0);
  const cleanupShade=useRef<()=>void>(()=>{});
@@ -124,6 +133,9 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
    let shade:HTMLDivElement[]=[];
    const clear=()=>{shade.forEach(el=>el.remove());shade=[]};
    const decorate=(popover:PopoverDOM,opts:Parameters<NonNullable<import("driver.js").Config["onPopoverRender"]>>[1])=>{
+    // The workspace becomes inert before Driver mounts its popover. Move
+    // keyboard focus into the popover once it has been attached to the page.
+    queueMicrotask(()=>{if(popover.wrapper.isConnected&&!popover.wrapper.contains(document.activeElement))popover.closeButton.focus({preventScroll:true})});
     popover.wrapper.style.maxWidth=Math.max(0,document.documentElement.clientWidth-24)+"px";
     const last=opts.index===steps.length-1;
     popover.previousButton.replaceChildren(icon("back"));popover.previousButton.setAttribute("aria-label","Previous step");popover.previousButton.title="Previous step";
@@ -186,6 +198,7 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
     },
     onHighlightStarted:(element)=>{previews.forEach(p=>{p.style.display=p===element?"block":"none"});cleanupShade.current();updateShade(element)},
     onDestroyed:(_element,_step,options)=>{
+     dismissedPages.current.add(page);
      cleanupShade.current();releaseInteraction.current();releaseGroups.current();active.current=null;running.current=false;
      queueMicrotask(()=>setTourSample(null));
      if(outcome!=="defer"||options.reason==="done")
@@ -200,9 +213,11 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
    if(root)root.inert=true;
    const guardKeys=(event:KeyboardEvent)=>{
     const popover=document.querySelector(".cink-tour-popover");
+    if(event.key==="Escape"||event.code==="Escape"||event.key==="Esc"){
+     event.preventDefault();event.stopImmediatePropagation();instance.destroy();return;
+    }
     if(!popover)return;
     event.stopImmediatePropagation();
-    if(event.key==="Escape"){event.preventDefault();instance.destroy();return}
     if(event.key==="Tab"){
      const buttons=Array.from(popover.querySelectorAll<HTMLButtonElement>("button:not(:disabled):not([aria-disabled='true'])"))
       .filter(b=>b.getClientRects().length>0&&getComputedStyle(b).visibility!=="hidden");
@@ -225,7 +240,7 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
   }catch(error){releaseInteraction.current();releaseGroups.current();running.current=false;console.error("Unable to start tutorial",error)}
  },[username,allowed,page,persist]);
  useEffect(()=>{
-  if(!username||!allowed||!progress||progress.disabled||progress.seen.includes(page))return;
+  if(!automaticEnabled||!username||!allowed||!progress||progress.disabled||progress.seen.includes(page)||dismissedPages.current.has(page))return;
   if(progress.revision!=="initial"&&progress.seen.length===0&&page!=="dashboard"){
    location.assign("/ui/dashboard");return;
   }
@@ -233,7 +248,7 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
    // A tour can finish before React commits the progress state update.
    // Consult the current value to avoid starting the same tour again.
    const current=progressRef.current;
-   if(!current||current.disabled||current.seen.includes(page))return true;
+   if(!current||current.disabled||current.seen.includes(page)||dismissedPages.current.has(page))return true;
    if(document.querySelector("dialog[open], .driver-active")||!ready(page))return false;
    void start();return true;
   };
@@ -241,7 +256,7 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
   const observer=new MutationObserver(()=>{if(tryStart())observer.disconnect()});
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["open","class","hidden"]});
   return()=>observer.disconnect();
- },[username,allowed,page,start,progress]);
+ },[automaticEnabled,username,allowed,page,start,progress]);
  useEffect(()=>()=>{generation.current++;cleanupShade.current();active.current?.destroy();releaseInteraction.current();releaseGroups.current();active.current=null;running.current=false},[]);
  useEffect(()=>{
   if(!menu)return;

@@ -17,6 +17,7 @@ This register tracks reproducible application defects, fixes and verification ag
 | QA-011 | Settings | Change critical-action verification in All Settings, then open Backups. The backup password dialog retained the previous verification requirement until navigation. | Fixed. Browser retest passed in both directions and matched individual tabs. |
 | QA-012 | Settings performance | Open All Settings, then collapse App Details and Logs. Previously opened sections continued polling while collapsed. | Fixed. Browser network retest confirmed polling stops when collapsed and resumes when opened. Unsaved form state is retained. |
 | QA-013 | Settings visual parity | Compare General in legacy and React with the same dark theme and preferences. Tab height, divider position, panel width and header wrapping differed. | Fixed and retested at 1440, 900, 390 and 320 px. The 320 px layout retains an extra header row to keep all controls accessible. |
+| QA-014 | First-login dialogs | Start a first-login guided tour with an unread release. The What's New dialog can appear while the tour blocks pointer interaction. | Fixed. Release dismissal now precedes the tour. Independent browser retest and full smoke suite passed, including mouse, Escape, refresh and replay. |
 
 Record the route, state, steps, expected and actual behavior, and verification result for each additional defect. Record untested areas and fixture limitations alongside the results.
 

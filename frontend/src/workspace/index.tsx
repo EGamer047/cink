@@ -28,7 +28,8 @@ import { ProfileAvatar } from "../settings/AvatarControls"
 import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
 import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
 import { ConflictOutcomes } from "./ConflictOutcomes"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import {releasePresentation,withPresentationTimeout} from "../onboarding/presentation";
 import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
 
 type Job = { id:string; name:string; enabled:boolean; sync_mode?:string; delete_extras?:boolean; next_run?:string; interval?:number; [key:string]:unknown }
@@ -106,22 +107,28 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   return()=>{live=false;window.removeEventListener("focus",load);window.removeEventListener("cink-settings-change",load)};
  },[])
  const [release,setRelease]=useState<{version:string;summary:string;changes:Record<string,string[]>}|null>(null);
+ const [releaseGate,dispatchReleaseGate]=useReducer(releasePresentation,"checking");
  const releaseShown=useRef(false);
  useEffect(()=>{
-  if(role!=="admin")return;
+  if(role!=="admin"){dispatchReleaseGate({type:"checked",unread:false});return}
   let live=true,timer:ReturnType<typeof setInterval>|undefined;
-  void request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog").then(data=>{
+  void withPresentationTimeout(request<{version:string;unread:boolean;releases:Array<{version:string;summary:string;changes:Record<string,string[]>}>}>("changelog")).then(data=>{
    const current=data.releases.find(r=>r.version===data.version);
-   if(!live||!data.unread||!current||releaseShown.current)return;
-   const show=()=>{if(!live||document.querySelector("dialog[open]"))return;releaseShown.current=true;setRelease(current);if(timer)clearInterval(timer)};
+   if(!live)return;
+   const viewingChangelog=location.pathname==="/ui/settings"&&location.hash==="#changelog";
+   const unread=!!(data.unread&&current&&!releaseShown.current&&!viewingChangelog);
+   dispatchReleaseGate({type:"checked",unread});
+   if(!unread||!current)return;
+   const show=()=>{if(!live||document.querySelector("dialog[open], .driver-active, .cink-tour-popover"))return;releaseShown.current=true;setRelease(current);dispatchReleaseGate({type:"opened"});if(timer)clearInterval(timer)};
    show();if(!releaseShown.current)timer=setInterval(show,500);
-  }).catch(()=>{});
+  }).catch(()=>{if(live)dispatchReleaseGate({type:"checked",unread:false})});
   return()=>{live=false;if(timer)clearInterval(timer)};
  },[role]);
  function closeRelease(view=false){
   if(!release)return;
   const version=release.version;setRelease(null);
-  void request("changelog/seen","POST",{version}).catch(e=>notify(e.message,"error")).finally(()=>{
+  if(!view)dispatchReleaseGate({type:"closed"});
+  void withPresentationTimeout(request("changelog/seen","POST",{version})).catch(e=>notify(e.message,"error")).finally(()=>{
    if(view)location.assign(enabledPages.includes("settings")?"/ui/settings#changelog":"/?ui=legacy#settings/changelog");
   });
  }
@@ -150,7 +157,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
   <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
    <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
-   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role}/><NotificationHistory/>
+   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role} automaticEnabled={releaseGate==="ready"}/><NotificationHistory/>
    <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
    <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
    <button id="logout-button" aria-label="Sign out" title="Sign out" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><Icon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></button>

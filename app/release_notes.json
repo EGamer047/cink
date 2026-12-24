@@ -14,6 +14,7 @@
       ],
       "Interface": [
         "Give dialogs accessible names for assistive technology.",
+        "Show release notes before automatic guided tours so both remain dismissible.",
         "Keep settings sections synchronized after saving and pause polling in collapsed sections."
       ]
     }

@@ -78,7 +78,11 @@ try {
   await fill({current_password:"admin",password:"isolated-test-password",confirm:"isolated-test-password"});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .whats-new-content')"));
-  await evaluate("document.querySelector('dialog[open] .whats-new-content').parentElement.querySelector('footer button.primary').click()");
+  assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Tour must wait for release dialog");
+  const releaseButton=await evaluate("(()=>{const b=document.querySelector('dialog[open] .whats-new-footer button.primary'),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,clickable:b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}})()");
+  assert.equal(releaseButton.clickable,true,"Release dismissal must be mouse-accessible");
+  await command("Input.dispatchMouseEvent",{type:"mousePressed",x:releaseButton.x,y:releaseButton.y,button:"left",clickCount:1});
+  await command("Input.dispatchMouseEvent",{type:"mouseReleased",x:releaseButton.x,y:releaseButton.y,button:"left",clickCount:1});
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   if(process.env.CINK_TOUR_STARTUP){
     await evaluate("(async()=>{const p=await fetch('/api/onboarding').then(r=>r.json());const r=await fetch('/api/onboarding',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({...p,disabled:false,seen:[]})});if(!r.ok)throw Error('Reset failed')})()");
@@ -89,6 +93,16 @@ try {
     assert.ok(timing.delay<1500,"Automatic tour delayed after dashboard mounted: "+JSON.stringify(timing));
     console.log("Dashboard refresh onboarding:",timing);
     await command("Page.removeScriptToEvaluateOnNewDocument",{identifier:script.identifier});
+    await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    await wait(()=>evaluate("!document.querySelector('.cink-tour-popover') && !document.getElementById('root').inert"));
+    await evaluate("window.dispatchEvent(new Event('focus'))");
+    await sleep(800);
+    assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Deferred tour must not restart after progress refresh");
+    await evaluate("document.querySelector('.cink-tour-help button').click()");
+    await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
+    await evaluate("document.querySelector('.cink-tour-menu button').click()");
+    await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
     await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
     await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
   }
@@ -101,8 +115,9 @@ try {
       // A first visit may already have started the tour.
       if(!await evaluate("!!document.querySelector('.cink-tour-popover')")) {
         await evaluate("document.querySelector('.cink-tour-help button').click()");
-        await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
-        await evaluate("document.querySelector('.cink-tour-menu button').click()");
+        await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu, .cink-tour-popover')"));
+        if(await evaluate("!!document.querySelector('.cink-tour-menu') && !document.querySelector('.cink-tour-popover')"))
+          await evaluate("document.querySelector('.cink-tour-menu button').click()");
       }
       await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
       assert.equal(await evaluate("document.getElementById('root').inert"),true,"Workspace must be inert during tours");
@@ -186,7 +201,11 @@ try {
         assert.ok(latency<1500,page+" tutorial replay took "+Math.round(latency)+" ms");
         assert.equal(await evaluate("document.querySelector('.cink-tour-popover .driver-popover-title').textContent"),page==="sync"?"Welcome to sync operations":"About sync sources");
         console.log(page+" tutorial replay:",Math.round(latency),"ms");
-        await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
+        if(page==="sync"){
+          await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+          await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+          await wait(()=>evaluate("!document.querySelector('.cink-tour-popover') && !document.getElementById('root').inert"));
+        }else await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
         await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
       }
     }
