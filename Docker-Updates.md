@@ -11,7 +11,7 @@ The release workflow tests the tagged commit, publishes multi-platform images to
 3. Run the manager's check-update action. After reviewing the available update, finish active syncs and file operations, back up the database, credential key and private configuration, and retain the previous image. Pull and recreate the service with the same volumes, mounts and environment.
 4. Verify health, version, database integrity and record counts. Restore the previous image and configuration if health fails. Restore a pre-upgrade database and matching key only with the app stopped if migration prevents rollback.
 
-A locally built staging image has no GHCR tag to check. Switch staging to a verified published image only after registry access and deployment authorization are in place. The new `latest` tag is published on the next successful release workflow run containing this change.
+The `latest` tag is published by successful release workflow runs containing this change.
 
 ## In-app update check
 
