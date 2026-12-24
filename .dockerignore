@@ -2,6 +2,7 @@
 !Dockerfile
 !Dockerfile.updater
 !requirements.txt
+!release-public.pub
 !app/
 !app/**
 !tests/

@@ -2451,7 +2451,7 @@ def application_details():
         schema = c.execute("PRAGMA user_version").fetchone()[0]
         counts = {table: c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                   for table in ("jobs", "runs", "connections", "directories")}
-    return {'name':'Cink','version':app.version,'update_check_available':bool(os.getenv('CINK_RELEASE_URL')),
+    return {'name':'Cink','version':app.version,'update_check_available':True,
             'update_install_available':False,
             'schema_version':schema,'records':counts,'disk':{'total':usage.total,'used':usage.used,'free':usage.free}}
 
@@ -2787,11 +2787,12 @@ async def restore_backup(request: Request):
 
 @app.post('/api/settings/check-updates')
 def check_updates():
+    from urllib.error import HTTPError
     url=os.getenv('CINK_RELEASE_URL','')
     if url and not valid_service_url(url, https_only=True):
         raise HTTPException(503,'The configured release feed must use HTTPS.')
     try:
-        from .releases import github_latest_version, version_tuple
+        from .releases import github_latest_release, version_tuple
         if url:
             with requests.get(url,timeout=10,allow_redirects=False,stream=True) as response:
                 if response.status_code != 200:
@@ -2803,10 +2804,15 @@ def check_updates():
                         raise ValueError("Feed too large")
             latest=str(json.loads(body)['version']).removeprefix('v')
         else:
-            latest=github_latest_version(os.getenv('CINK_GITHUB_REPOSITORY','EGamer047/cink'),
-                                         os.getenv('CINK_GITHUB_TOKEN') or None)
+            latest=github_latest_release(os.getenv('CINK_GITHUB_REPOSITORY','EGamer047/cink'),
+                                         os.getenv('CINK_GITHUB_TOKEN') or None)['version']
         newer=version_tuple(latest)>version_tuple(app.version)
-    except Exception: raise HTTPException(502,'Could not check for updates. Check network access and release repository permissions.')
+    except HTTPError as exc:
+        if exc.code in (401, 403, 404):
+            raise HTTPException(502, 'GitHub denied access to release metadata. Check repository access, token permissions and API rate limits.') from None
+        raise HTTPException(502, 'GitHub release metadata is unavailable. Try again later.') from None
+    except Exception:
+        raise HTTPException(502, 'Could not check for updates. Check network access and release metadata verification.') from None
     event('info','Update check completed')
     return {'installed':app.version,'latest':latest,'update_available':newer,'install_available':False}
 

@@ -17,6 +17,7 @@ WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY release-public.pub ./release-public.pub
 COPY --from=frontend-build /app/react-static ./app/react-static
 
 FROM base AS test

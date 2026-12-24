@@ -52,7 +52,7 @@ try {
   }
   async function evaluate(expression) {
     const r=await command("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
-    if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
     return r.result.value;
   }
   async function fill(values) {
@@ -173,7 +173,8 @@ try {
       assert.ok(count>=2,page+" tour has too few steps");
       assert.equal(await evaluate("document.getElementById('root').inert"),false,"Workspace must be restored after tour");
       if(page==="sync"||page==="sources"){
-        await evaluate("document.querySelector('.cink-tour-help button').click()");
+        // The help menu may already be open after a tour restores focus.
+        await evaluate("(()=>{const b=document.querySelector('.cink-tour-help button');if(b.getAttribute('aria-expanded')!=='true')b.click()})()");
         await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
         await evaluate("(()=>{window.__tourStart=performance.now();const observer=new MutationObserver(()=>{if(document.querySelector('.cink-tour-popover')){window.__tourLatency=performance.now()-window.__tourStart;observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});document.querySelector('.cink-tour-menu button').click()})()");
         await wait(()=>evaluate("typeof window.__tourLatency==='number'"));
@@ -661,7 +662,7 @@ try {
   await fill({code:confirmed.recovery_codes[0]});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   await post("auth/logout",{});
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='7 days').click()");
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('input[name=username]')"));
   if(process.env.CINK_AUDIT_CAPTURE_DIR){
     const dest=process.env.CINK_AUDIT_CAPTURE_DIR;

@@ -72,3 +72,8 @@ jobs:
           pip install cryptography
           python -m app.sign_release --version "${RELEASE_TAG#v}" --image "$IMAGE" --key "$key" --output /tmp/latest.json
           python scripts/publish_metadata.py /tmp/latest.json
+      - name: Publish latest image tag after signing
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE_NAME:latest" "$IMAGE_NAME@$IMAGE_DIGEST"

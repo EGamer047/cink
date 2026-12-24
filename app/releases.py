@@ -2,6 +2,7 @@
 import base64
 import json
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener, Request
 
@@ -82,6 +83,10 @@ def fetch_release(url, public_key, repository, token=None):
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("A public HTTPS release feed is required")
     headers = {"Accept": "application/json"}
+    if parsed.hostname == "api.github.com" and parsed.port in (None, 443):
+        headers.update({"Accept": "application/vnd.github.raw+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                        "User-Agent": "Cink"})
     if token:
         # Never send a GitHub credential to another host or follow redirects.
         if parsed.hostname != "api.github.com" or parsed.port not in (None, 443):
@@ -94,3 +99,12 @@ def fetch_release(url, public_key, repository, token=None):
     if len(body) > 65536:
         raise ValueError("Release feed is too large")
     return verify_release(json.loads(body), public_key, repository)
+
+
+def github_latest_release(repository, token=None):
+    """Read the signed release produced after a successful image publication."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise ValueError("Invalid GitHub repository")
+    url = f"https://api.github.com/repos/{repository}/contents/latest.json?ref=release-metadata"
+    public_key = (Path(__file__).resolve().parent.parent / "release-public.pub").read_bytes()
+    return fetch_release(url, public_key, "ghcr.io/" + repository.lower(), token)
