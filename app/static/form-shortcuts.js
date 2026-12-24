@@ -47,6 +47,7 @@
   }
   const modifierNames = {Control:"Ctrl", Alt:"Alt", Shift:"Shift", Meta:"Meta"};
   const pendingModifiers = new Set();
+  const held = new Map();
   function handleShortcut(e, tap = "") {
     if (e.repeat || e.isComposing || (!tap && ["Alt","Shift","Control","Meta","AltGraph"].includes(e.key))) return;
     if (document.querySelector(".driver-active")) return;
@@ -76,14 +77,22 @@
       if (modifierNames[e.key]) pendingModifiers.add(e.key);
       else pendingModifiers.clear();
     }
-    handleShortcut(e);
+    let k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const code = e.code || e.key;
+    const prefix = [...held.entries()].filter(([c]) => c !== code).map(([,v]) => v);
+    const combo = !e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&prefix.length===1&&k.length===1
+      ? prefix[0].toUpperCase()+"+"+k.toUpperCase() : "";
+    if (!modifierNames[e.key]&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&k.length===1&&!e.repeat) held.set(code,k);
+    const hasCombo = combo && [...actions()].some(([id])=>bindings["form_"+id]===combo);
+    handleShortcut(e, hasCombo?combo:"");
   }, true);
   document.addEventListener("keyup", e => {
+    held.delete(e.code || e.key);
     const tap = pendingModifiers.has(e.key) ? modifierNames[e.key] : "";
     pendingModifiers.delete(e.key);
     if (tap) handleShortcut(e, tap);
   }, true);
-  window.addEventListener("blur", () => pendingModifiers.clear());
+  window.addEventListener("blur", () => {pendingModifiers.clear();held.clear()});
   let scheduled = false;
   new MutationObserver(() => {
     if (scheduled) return;

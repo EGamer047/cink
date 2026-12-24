@@ -1,6 +1,6 @@
 function resourceAction(label,action,symbol,bad=false){return '<button type="button" class="resource-action '+(bad?'bad':'')+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" data-do="'+esc(action)+'">'+icon(symbol)+'</button>'}
 function resourceAccess(kind,id){return '<button type="button" class="resource-action" title="Access controls" aria-label="Access controls" data-resource-access="'+kind+'" data-resource-id="'+esc(id)+'">'+icon('sftp')+'</button>'}
-paths.testConnection='M3 12l6 6L21 6'
+paths.testConnection='M8 8l3-3a5 5 0 0 1 7 7l-3 3M16 16l-3 3a5 5 0 0 1-7-7l3-3M8 16l8-8'
 let dirs=[],migratingDirs=false
 async function migrateDirectories(){
  if(migratingDirs)return

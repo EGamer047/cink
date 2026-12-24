@@ -62,6 +62,9 @@ def normalize_stroke(stroke: str) -> str:
     modifiers = []
     for part in parts[:-1]:
         modifier = MODIFIER_NAMES.get(part.lower())
+        if not modifier and len(part) == 1 and part.isascii() and part.isalnum() and part not in modifiers:
+            modifiers.append(part.upper())
+            continue
         if not modifier or modifier in modifiers:
             raise ValueError("Invalid or repeated modifier.")
         modifiers.append(modifier)
@@ -73,7 +76,8 @@ def normalize_stroke(stroke: str) -> str:
         key = KEY_NAMES[key.lower()]
     else:
         raise ValueError("Unsupported shortcut key.")
-    return "+".join([*(mod for mod in MODIFIERS if mod in modifiers), key])
+    return "+".join([*(mod for mod in MODIFIERS if mod in modifiers),
+                     *(mod for mod in modifiers if mod not in MODIFIERS), key])
 
 
 def validate_bindings(bindings: dict[str, str]) -> dict[str, str]:
@@ -99,9 +103,11 @@ def validate_bindings(bindings: dict[str, str]) -> dict[str, str]:
             raise ValueError(f"{action}: use a modifier with form shortcuts.")
         if action.startswith("form_") and len(normalized) == 1 and "+" not in normalized[0] and normalized[0] not in MODIFIERS:
             raise ValueError(f"{action}: use a modifier with form shortcuts.")
+        def equivalent(keys):
+            return "+".join(key.upper() if len(key) == 1 else key for key in keys)
         for other, existing in occupied.items():
             length = min(len(normalized), len(existing))
-            if normalized[:length] == existing[:length]:
+            if normalized[:length] == existing[:length] or equivalent(normalized) == equivalent(existing):
                 raise ValueError(f"{action} conflicts with {other}.")
         occupied[action] = normalized
         result[action] = " ".join(normalized)

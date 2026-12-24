@@ -26,6 +26,22 @@ export type ShortcutId=typeof shortcutActions[number]["id"];
 export type ShortcutMap=Record<string,string>;
 export const defaultShortcuts=Object.fromEntries(shortcutActions.map(a=>[a.id,a.binding]));
 const modifierKey:Record<string,string>={Control:"Ctrl",Alt:"Alt",Shift:"Shift",Meta:"Meta"};
+export function heldCombinations() {
+ const held=new Map<string,string>();
+ return {
+  down(e:KeyboardEvent) {
+   const key=keyStroke(e);
+   const plain=key&&!key.includes("+")?key:"";
+   const prefixes=[...held.entries()].filter(([code])=>code!==(e.code||e.key)).map(([,v])=>v);
+   const combo=key&&!key.includes("+")&&prefixes.length===1
+    ? prefixes[0].toUpperCase()+"+"+key.toUpperCase():key;
+   if(plain&&!e.repeat)held.set(e.code||e.key,plain);
+   return combo;
+  },
+  up(e:KeyboardEvent){held.delete(e.code||e.key)},
+  reset(){held.clear()}
+ };
+}
 export function modifierTaps() {
  const pending=new Set<string>();
  return {
@@ -55,7 +71,8 @@ export function bindingConflict(map:ShortcutMap):string {
  const entries=Object.entries(map).filter(([,v])=>v.trim());
  for(let i=0;i<entries.length;i++)for(let j=i+1;j<entries.length;j++){
   const [a,x]=entries[i],[b,y]=entries[j];
-  if(x===y||x.startsWith(y+" ")||y.startsWith(x+" ")){
+  const equivalent=(v:string)=>v.split(" ").length>1?v.split(" ").map(k=>k.length===1?k.toUpperCase():k).join("+"):v;
+  if(equivalent(x)===equivalent(y)||x.startsWith(y+" ")||y.startsWith(x+" ")){
    const label=(id:string)=>shortcutActions.find(s=>s.id===id)?.label||id;
    return `“${label(a)}” conflicts with “${label(b)}”.`;
   }
@@ -63,13 +80,16 @@ export function bindingConflict(map:ShortcutMap):string {
  return "";
 }
 export function Keycaps({binding}:{binding:string}){
- return binding?<span className="shortcut-keycaps">{binding.split(" ").map((step,i)=><span key={i} className="shortcut-step">{i>0&&<small>then</small>}{step.split("+").map((key,j)=><span key={j}>{j>0&&<small> + </small>}<kbd>{key.length===1?key.toUpperCase():key}</kbd></span>)}</span>)}</span>:<span className="shortcut-unassigned">Unassigned</span>
+ const steps=binding.split(" ");
+ const display=steps.length>1&&steps.every(k=>k.length===1)?[steps.join("+")]:steps;
+ return binding?<span className="shortcut-keycaps">{display.map((step,i)=><span key={i} className="shortcut-step">{i>0&&<small>then</small>}{step.split("+").map((key,j)=><span key={j}>{j>0&&<small> + </small>}<kbd>{key.length===1?key.toUpperCase():key}</kbd></span>)}</span>)}</span>:<span className="shortcut-unassigned">Unassigned</span>
 }
 export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:ShortcutMap;onClose:()=>void;onSave:(map:ShortcutMap)=>void;allowed:string[]}) {
  const [draft,setDraft]=useState<ShortcutMap>({...bindings}),[query,setQuery]=useState(""),[tab,setTab]=useState("All");
  const [editing,setEditing]=useState<ShortcutId|null>(null),[capture,setCapture]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const captureRef=useRef<HTMLInputElement>(null);
  const taps=useRef(modifierTaps());
+ const held=useRef(heldCombinations());
  const editButtonRef=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(editing)captureRef.current?.focus()},[editing]);
  const groups=["Navigation","Sync Operations","File Manager","General","Dashboard","Settings","Workspace actions","Forms"];
@@ -93,13 +113,11 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
   if(e.key==="Escape"){cancelEdit();return}
   if(e.key==="Enter"&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){finish();return}
   if(e.key==="Backspace"&&!e.ctrlKey&&!e.altKey&&!e.metaKey){setCapture("");setError("");return}
-  taps.current.down(e.nativeEvent);
-  const key=keyStroke(e.nativeEvent);if(!key)return;
-  setCapture(previous=>[...previous.split(" ").filter(Boolean),key].slice(0,3).join(" "));setError("");
+  const key=held.current.down(e.nativeEvent);if(!key)return;
+  setCapture(key);setError("");
  }
  function releaseKey(e:ReactKeyboardEvent<HTMLInputElement>){
-  const key=taps.current.up(e.nativeEvent);
-  if(key)setCapture(previous=>[...previous.split(" ").filter(Boolean),key].slice(0,3).join(" "));
+  held.current.up(e.nativeEvent);
  }
  async function save(){
   const conflict=bindingConflict(draft);if(conflict){setError(conflict);return}
@@ -127,11 +145,11 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
     {selected?<><p className="shortcut-editor-name">{selected.label}</p>
      <div><small>Current shortcut</small><Keycaps binding={draft[selected.id]}/></div>
      <label htmlFor="shortcut-capture-input">New shortcut</label>
-     <input id="shortcut-capture-input" ref={captureRef} readOnly aria-describedby="shortcut-capture-help" aria-label={`New shortcut for ${selected.label}`} placeholder="Press keys here" value={capture} onKeyDown={captureKey} onKeyUp={releaseKey} onBlur={()=>taps.current.reset()}/>
-     <p id="shortcut-capture-help">+ means hold keys together. “then” means press and release each step. Press Backspace to start over, or Enter to apply.</p>
+     <input id="shortcut-capture-input" ref={captureRef} readOnly aria-describedby="shortcut-capture-help" aria-label={`New shortcut for ${selected.label}`} placeholder="Press keys here" value={capture} onKeyDown={captureKey} onKeyUp={releaseKey} onBlur={()=>{taps.current.reset();held.current.reset()}}/>
+     <p id="shortcut-capture-help">Hold the keys together to record one combination. A new combination replaces the previous one. Press Backspace to clear, or Enter to apply.</p>
      {error&&<p role="alert" className="shortcut-error">{error}</p>}
      <div className="shortcut-editor-actions"><button type="button" className="primary" onClick={()=>finish()}>Apply</button><button type="button" onClick={()=>finish(true)}>Clear</button><button type="button" onClick={cancelEdit}>Cancel</button></div>
-    </>:<p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p>}
+    </>:<p>Select Edit beside any action to change its shortcut. Hold the keys together to record one combination.</p>}
    </div>
    </div>
    {error&&!editing&&<p role="alert" className="shortcut-error">{error}</p>}

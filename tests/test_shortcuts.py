@@ -22,6 +22,10 @@ class ShortcutValidation(unittest.TestCase):
         self.assertEqual(validate_bindings(upgraded), upgraded)
 
     def test_normalization(self):
+        result = validate_bindings({**DEFAULTS, "add_directory": "", "add_source": "",
+                                    "search": "A+D", "shortcuts": "A+S"})
+        self.assertEqual(result["search"], "A+D")
+        self.assertEqual(result["shortcuts"], "A+S")
         self.assertEqual(validate_bindings({**DEFAULTS, "search": "Ctrl Shift O"})["search"], "Ctrl Shift o")
         self.assertEqual(validate_bindings(DEFAULTS), DEFAULTS)
         self.assertEqual(normalize_stroke("shift+control+k"), "Ctrl+Shift+K")

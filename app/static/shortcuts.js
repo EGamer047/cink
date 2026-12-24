@@ -22,6 +22,16 @@
   return {down(e){if(e.repeat)return;if(names[e.key])pending.add(e.key);else pending.clear()},
    up(e){const k=pending.has(e.key)?names[e.key]:'';pending.delete(e.key);return k||''},reset(){pending.clear()}};
  }
+ function heldCombinations(){
+  const held=new Map();
+  return {down(e){
+   const k=key(e),code=e.code||e.key;
+   const prefix=[...held.entries()].filter(([c])=>c!==code).map(([,v])=>v);
+   const combo=k&&!k.includes('+')&&prefix.length===1?prefix[0].toUpperCase()+'+'+k.toUpperCase():k;
+   if(k&&!k.includes('+')&&!e.repeat)held.set(code,k);
+   return combo;
+  },up(e){held.delete(e.code||e.key)},reset(){held.clear()}};
+ }
  function key(e){
   if(['Control','Alt','Shift','Meta','AltGraph','Dead','Unidentified'].includes(e.key))return '';
   let k=e.key==='\\'?'Backslash':e.key===' '?'Space':e.key==='+'?'Plus':e.key;
@@ -34,7 +44,8 @@
   const pairs=Object.entries(map).filter(([,v])=>v);
   for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){
    const [a,x]=pairs[i],[b,y]=pairs[j];
-   if(x===y||x.startsWith(y+' ')||y.startsWith(x+' '))return 'Shortcut conflict between '+actions.find(v=>v[0]===a)?.[1]+' and '+actions.find(v=>v[0]===b)?.[1]+'.';
+   const equivalent=v=>v.split(' ').map(k=>k.length===1?k.toUpperCase():k).join('+');
+   if(equivalent(x)===equivalent(y)||x.startsWith(y+' ')||y.startsWith(x+' '))return 'Shortcut conflict between '+actions.find(v=>v[0]===a)?.[1]+' and '+actions.find(v=>v[0]===b)?.[1]+'.';
   }
   return '';
  }
@@ -140,12 +151,12 @@
      '<div class="legacy-shortcut-row"><span>'+esc(label)+'</span><div class="legacy-keycaps">'+caps(draft[id])+'</div><button type="button" data-edit="'+id+'" aria-pressed="'+(editing===id)+'" aria-label="Edit '+esc(label)+'">'+icon('edit')+' Edit</button></div>').join('')+'</section>';
    }).join('')||'<p>No shortcuts found.</p>';
    const selected=actions.find(a=>a[0]===editing);
-   editor.innerHTML=selected?'<h3>Edit shortcut</h3><p><b>'+esc(selected[1])+'</b></p><small>Current shortcut</small><div class="legacy-keycaps">'+caps(draft[editing])+'</div><label for="legacy-capture">New shortcut</label><input id="legacy-capture" readonly data-capture placeholder="Press keys here" value="'+esc(capture)+'"><p>+ means hold keys together. then means press and release each step. Press Backspace to start over, or Enter to apply.</p><p role="alert"></p><div class="legacy-editor-actions"><button type="button" class="primary" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':'<h3>Shortcut editor</h3><p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p><p role="alert"></p>';
+   editor.innerHTML=selected?'<h3>Edit shortcut</h3><p><b>'+esc(selected[1])+'</b></p><small>Current shortcut</small><div class="legacy-keycaps">'+caps(draft[editing])+'</div><label for="legacy-capture">New shortcut</label><input id="legacy-capture" readonly data-capture placeholder="Press keys here" value="'+esc(capture)+'"><p>Hold the keys together to record one combination. A new combination replaces the previous one. Press Backspace to clear, or Enter to apply.</p><p role="alert"></p><div class="legacy-editor-actions"><button type="button" class="primary" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':'<h3>Shortcut editor</h3><p>Select Edit beside any action to change its shortcut. Hold the keys together to record one combination.</p><p role="alert"></p>';
    err=editor.querySelector('[role=alert]');
    save.disabled=!!editing;
    editor.querySelector('[data-capture]')?.focus();
   }
-  function caps(value){return value?value.split(' ').map((s,i)=>(i?' <small>then</small> ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' <small>+</small> ')).join(''):'Unassigned'}
+  function caps(value){const steps=value.split(' ');const display=steps.length>1&&steps.every(k=>k.length===1)?[steps.join('+')]:steps;return value?display.map((s,i)=>(i?' <small>then</small> ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' <small>+</small> ')).join(''):'Unassigned'}
   function finish(clear=false){
    const next={...draft,[editing]:clear?'':capture};const issue=conflict(next);
    if(issue||(!clear&&!capture)){err.textContent=issue||'Press a key combination or choose Clear.';return}
@@ -165,20 +176,17 @@
     save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
    }
   });
-  const captureTaps=modifierTaps();
+  const captureTaps=heldCombinations();
   editor.addEventListener('keydown',e=>{
    if(!e.target.matches('[data-capture]')||e.key==='Tab')return;
    e.preventDefault();e.stopPropagation();
    if(e.key==='Escape'){editing='';err.textContent='';draw();return}
    if(e.key==='Enter'){finish();return}
    if(e.key==='Backspace'){capture='';e.target.value='';return}
-   captureTaps.down(e);
-   const k=key(e);if(k){capture=[...capture.split(' ').filter(Boolean),k].slice(0,3).join(' ');e.target.value=capture;err.textContent=''}
+   const k=captureTaps.down(e);if(k){capture=k;e.target.value=capture;err.textContent=''}
   });
   editor.addEventListener('keyup',e=>{
-   const k=captureTaps.up(e);if(k&&e.target.matches('[data-capture]')){
-    capture=[...capture.split(' ').filter(Boolean),k].slice(0,3).join(' ');e.target.value=capture;err.textContent='';
-   }
+   captureTaps.up(e);
   });
   editor.addEventListener('focusout',()=>captureTaps.reset());draw();
  }
@@ -243,6 +251,7 @@
   updateHint();
  }
  const playbackTaps=modifierTaps();
+ const playbackHeld=heldCombinations();
  function playback(e,tap=''){
   if(!signedIn||!loaded||mobile()||e.repeat||e.isComposing||e.defaultPrevented||document.querySelector('dialog[open]'))return;
   if(e.target.closest('input,textarea,select,[contenteditable=true]')){
@@ -271,9 +280,18 @@
   const exact=found.find(([,v])=>v===candidate);
   if(exact){sequence='';run(exact[0])}else{sequence=candidate;timer=setTimeout(()=>sequence='',1000)}
  }
- document.addEventListener('keydown',e=>{playbackTaps.down(e);playback(e)});
- document.addEventListener('keyup',e=>{const k=playbackTaps.up(e);if(k)playback(e,k)});
- window.addEventListener('blur',()=>{playbackTaps.reset();sequence='';clearTimeout(timer)});
+ document.addEventListener('keydown',e=>{
+  playbackTaps.down(e);
+  const combo=playbackHeld.down(e);
+  const steps=combo.split('+').map(k=>k.length===1?k.toLowerCase():k).join(' ');
+  if(combo!==key(e)&&Object.values(bindings).includes(combo)){playback(e,combo);return}
+  if(combo!==key(e)&&Object.values(bindings).includes(steps)){
+   sequence='';clearTimeout(timer);playback(e,steps);return;
+  }
+  playback(e);
+ });
+ document.addEventListener('keyup',e=>{playbackHeld.up(e);const k=playbackTaps.up(e);if(k)playback(e,k)});
+ window.addEventListener('blur',()=>{playbackTaps.reset();playbackHeld.reset();sequence='';clearTimeout(timer)});
  window.addEventListener('cink-legacy-session',()=>{void load()});
  window.addEventListener('cink-legacy-lock',()=>{sessionVersion++;loaded=false;bindings={...defaults};closeMenu()});
  setup();

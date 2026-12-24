@@ -3,7 +3,7 @@ import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
 import {setThemePreference} from "../theme";
-import {defaultShortcuts,extraActions,keyStroke,modifierTaps,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+import {defaultShortcuts,extraActions,keyStroke,modifierTaps,heldCombinations,ShortcutDialog,type ShortcutMap} from "./shortcuts";
 
 function runTarget(target:string,focus=false) {
  if(target==="theme-switch"){
@@ -69,11 +69,13 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
   let sequence="",timer:ReturnType<typeof setTimeout>|undefined;
   function reset(){sequence="";if(timer)clearTimeout(timer)}
   const taps=modifierTaps();
+  const held=heldCombinations();
   const handler=(e:KeyboardEvent,tap="")=>{
    const s=state.current;
    if(!s.role||!s.loaded||e.defaultPrevented||e.repeat||e.isComposing||e.getModifierState("AltGraph")||matchMedia("(max-width: 600px)").matches)return;
    const target=e.target as Element|null;
-   const key=tap||keyStroke(e);if(!key)return;
+   let key=tap||keyStroke(e);if(!key)return;
+   if(tap?.includes("+")&&!s.bindings.search?.startsWith(tap)&&!Object.values(s.bindings).includes(tap))key=keyStroke(e);
    if(document.querySelector("dialog[open],.driver-active")){reset();return}
    if(target?.closest("input,textarea,select,[contenteditable=true]")){
     const search=s.bindings.search;
@@ -134,9 +136,18 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    else if(id==="new_folder")requestPageAction("cink-file-new-folder");
    else if(id==="refresh")location.reload();
   };
-  const down=(e:KeyboardEvent)=>{taps.down(e);handler(e)};
-  const up=(e:KeyboardEvent)=>{const tap=taps.up(e);if(tap)handler(e,tap)};
-  const blur=()=>{taps.reset();reset()};
+  const down=(e:KeyboardEvent)=>{
+   taps.down(e);const combo=held.down(e);
+   if(combo.includes("+")&&combo!==keyStroke(e)){
+    const steps=combo.split("+").map(k=>k.length===1?k.toLowerCase():k).join(" ");
+    const values=Object.values(state.current.bindings);
+    if(values.includes(combo)){handler(e,combo);return}
+    if(values.includes(steps)){reset();handler(e,steps);return}
+   }
+   handler(e);
+  };
+  const up=(e:KeyboardEvent)=>{held.up(e);const tap=taps.up(e);if(tap)handler(e,tap)};
+  const blur=()=>{taps.reset();held.reset();reset()};
   window.addEventListener("keydown",down);
   window.addEventListener("keyup",up);
   window.addEventListener("blur",blur);

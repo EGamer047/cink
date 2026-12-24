@@ -30,6 +30,11 @@
   function input(parent,type,checked,name) {
     const n = el("input","",parent); n.type=type; n.checked=checked; if(name)n.name=name; return n;
   }
+  function infoCard(parent,text){
+    const card=el("div","",parent,"access-info-card");
+    icon(card,"M12 11v6m0-10v1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z");
+    el("span",text,card);
+  }
   function mode(parent,title,description,checked) {
     const card=el("label","",parent,"access-mode");
     const n=input(card,"radio",checked,"access-mode");
@@ -73,12 +78,12 @@
       const {policy,accounts,role,current_user_id}=await request(kind,id);
       content.replaceChildren();
       el("p","Choose who can access this "+({job:"sync job",directory:"directory",source:"sync source",mount:"mounted storage"}[kind])+".",content,"access-intro");
-      if(kind==="directory")el("p","General users access directories through File Manager. These rules also restrict directory access there.",content,"access-hint");
+      if(kind==="directory")infoCard(content,"General users access directories through File Manager. These rules also restrict directory access there.");
       const modes=el("div","",content,"access-modes");
       const everyone=mode(modes,"Everyone","Available to all signed-in users.",policy.everyone);
       const selected=mode(modes,"Selected roles or users","Only the roles and users you choose.",!policy.everyone);
       const limits=el("div","",content,"access-limits");
-      el("small","Your account is included individually when you save a restriction. Another authorized manager can remove your access.",limits,"access-hint");
+      infoCard(limits,"Your account is included individually to prevent accidental loss of access. Another authorized manager can remove your access.");
       const roleGroup=el("fieldset","",limits,"access-role-group"); el("legend","Roles",roleGroup);
       const roleInputs=new Map();
       for(const [value,label] of Object.entries(roles)){
@@ -93,6 +98,10 @@
       for(const account of accounts){
         const card=el("label","",userGroup,"access-choice access-user");
         const n=input(card,"checkbox",account.id===current_user_id||policy.users.includes(account.id)); n.disabled=account.id===current_user_id; userInputs.set(account.id,n);
+        if(account.id===current_user_id){
+          n.hidden=true;
+          const protection=el("span","",card,"access-protected");protection.title="Your access is protected";icon(protection,shield);
+        }
         avatar(card,account);
         const info=el("span","",card,"access-user-info");
         el("strong",account.username+(account.id===current_user_id?" (You)":""),info); badge(info,account.role);

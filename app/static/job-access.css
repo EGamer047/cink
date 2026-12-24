@@ -42,3 +42,12 @@ dialog.job-access-dialog {
 @media (max-width:480px) {
   .access-user-info {display:grid;gap:3px;justify-items:start;justify-content:start}
 }
+
+.access-info-card {display:flex;align-items:flex-start;gap:9px;padding:9px 10px;margin:5px 0;border:1px solid var(--edge);border-radius:7px;background:var(--hover);color:var(--soft);font-size:12px;line-height:1.45}
+.access-info-card svg {width:17px;height:17px;flex:none;color:var(--blue)}
+.access-protected {display:grid;place-items:center;color:var(--mint);width:16px;height:16px}
+.access-protected svg {width:16px;height:16px}
+.access-user .access-protected ~ .access-user-info {min-width:0}
+.access-choice input[hidden] {display:none!important}
+
+.access-limits {border-top:1px solid var(--edge);padding-top:12px;margin-top:4px;gap:10px}

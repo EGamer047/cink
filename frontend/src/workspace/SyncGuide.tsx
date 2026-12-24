@@ -102,13 +102,13 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
    .map(([v,label,description])=><label className="guide-mode" key={v}><input type="radio" name="guide-mode" checked={mode===v} onChange={()=>{setMode(v);setMirrorConfirmed(false)}}/><FeatureIcon name={v}/><span><b>{label}</b><small>{description}</small></span></label>)}</div></fieldset></>}
   {step===1&&<>{loading?<p>Loading directories…</p>:!options.length?<p>No available directories. Add mounted storage or a saved directory first.</p>:null}
   {([["Source directory",from,setFrom,"source"],["Destination directory",to,setTo,"dest"]] as const).map(([label,value,change,side])=><div className="guide-folder" key={label}><DirectoryPicker label={label} value={value} options={displayOptions} onChange={change}/>
-   {canAdd&&<button type="button" onClick={()=>setAdding(side)}>＋ Add directory</button>}</div>)}</>}
+   {canAdd&&<button type="button" onClick={()=>setAdding(side)}>＋ Add directory</button>}</div>)}
+   <label className="switch guide-verify"><input type="checkbox" checked={verifyContents} onChange={e=>setVerifyContents(e.target.checked)}/><span className="switch-track" aria-hidden="true"/>Compare local file contents</label></>}
   {step===2&&<><section className="guide-review"><h3><FeatureIcon name="review"/> {name}</h3><div className="guide-review-row"><FeatureIcon name={mode}/><div><small>Sync mode</small><b>{mode==="two_way"?"Two-way":mode==="mirror"?"Mirror":"Copy"}</b></div></div>
    {([["Source directory",from],["Destination directory",to]] as const).map(([label,value])=>{const o=displayOptions.find(option=>option.value===value);return <div className="guide-review-row guide-endpoint" key={label}>
     <FolderIcon remote={!!o&&!o.endpoint.startsWith("local:")} protocol={o?.protocol?.toLowerCase()}/><div><small>{label}</small><b>{o?.label||"Unavailable directory"}</b><small className="endpoint-path" title={o?.fullPath||o?.path}>{o?.fullPath||o?.path}</small></div>
     {o&&<span className="directory-badge" data-protocol={o.protocol?.toLowerCase()}>{o.protocol|| (o.endpoint.startsWith("local:")?"Local":"Remote")}</span>}
    </div>})}</section>
-   <label className="switch"><input type="checkbox" checked={verifyContents} onChange={e=>setVerifyContents(e.target.checked)}/><span className="switch-track" aria-hidden="true"/>Compare local file contents</label>
    {mode==="mirror"&&<label className="guide-warning"><input type="checkbox" checked={mirrorConfirmed} onChange={e=>setMirrorConfirmed(e.target.checked)}/> I understand Mirror can move destination-only files into Cink Trash.</label>}
    <p>Save this job for manual runs, or open the full form to configure scheduling and advanced settings.</p></>}
   {error&&error!=="Enter a job name."&&<p role="alert">{error}</p>}
