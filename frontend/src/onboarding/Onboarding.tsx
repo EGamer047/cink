@@ -230,6 +230,10 @@ export function Onboarding({page,username,role}:{page:string;username?:string;ro
    location.assign("/ui/dashboard");return;
   }
   const tryStart=()=>{
+   // A tour can finish before React commits the progress state update.
+   // Consult the current value to avoid starting the same tour again.
+   const current=progressRef.current;
+   if(!current||current.disabled||current.seen.includes(page))return true;
    if(document.querySelector("dialog[open], .driver-active")||!ready(page))return false;
    void start();return true;
   };

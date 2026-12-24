@@ -173,7 +173,8 @@ try {
       assert.ok(count>=2,page+" tour has too few steps");
       assert.equal(await evaluate("document.getElementById('root').inert"),false,"Workspace must be restored after tour");
       if(page==="sync"||page==="sources"){
-        await evaluate("document.querySelector('.cink-tour-help button').click()");
+        // The help menu may already be open after a tour restores focus.
+        await evaluate("(()=>{const b=document.querySelector('.cink-tour-help button');if(b.getAttribute('aria-expanded')!=='true')b.click()})()");
         await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
         await evaluate("(()=>{window.__tourStart=performance.now();const observer=new MutationObserver(()=>{if(document.querySelector('.cink-tour-popover')){window.__tourLatency=performance.now()-window.__tourStart;observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});document.querySelector('.cink-tour-menu button').click()})()");
         await wait(()=>evaluate("typeof window.__tourLatency==='number'"));
