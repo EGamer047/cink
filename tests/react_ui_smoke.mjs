@@ -446,7 +446,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Job name\"]')"));
   await evaluate("document.querySelectorAll('.guide-steps button')[2].click()");
   await wait(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='Save job')"));
-  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Advanced form').click()");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Advanced setting').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Sync job name\"]')"));
   await evaluate("(()=>{const input=document.querySelector('[aria-label=\"Sync job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Smoke job');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   for(const [label,name] of [["Source directory","source"],["Destination directory","destination"]]){

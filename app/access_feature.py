@@ -10,3 +10,8 @@ def enabled(c):
 def require(c):
     if not enabled(c):
         raise HTTPException(403, "Access controls are disabled.")
+
+
+def strict(c):
+    row = c.execute("SELECT value FROM preferences WHERE key='strict_resource_access'").fetchone()
+    return bool(enabled(c) and row and row[0] == "true")

@@ -41,7 +41,7 @@
   {"id":"theme_switch","label":"Switch theme","group":"General","binding":"v m","target":"theme-switch"},
   {"id":"form_cancel","label":"Cancel current form","group":"Forms","binding":"Alt+Shift+C","formKey":"cancel"},
   {"id":"form_next","label":"Next form step","group":"Forms","binding":"Alt+Shift+N","formKey":"next"},
-  {"id":"form_advanced","label":"Open advanced form","group":"Forms","binding":"Alt+Shift+A","formKey":"advanced"},
+  {"id":"form_advanced","label":"Open advanced setting","group":"Forms","binding":"Alt+Shift+A","formKey":"advanced"},
   {"id":"form_save","label":"Save current form","group":"Forms","binding":"Alt+Shift+S","formKey":"save"},
   {"id":"form_back","label":"Previous form step","group":"Forms","binding":"Alt+Shift+B","formKey":"back"},
   {"id":"form_apply","label":"Apply form changes","group":"Forms","binding":"Alt+Shift+P","formKey":"apply"}

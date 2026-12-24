@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="mint">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cink · Bandwidth schedule</title>
+<style>
+*{box-sizing:border-box}
+:root,[data-theme=dark]{color-scheme:dark;--bg:#0c1019;--card:#141a26;--edge:#263043;--ink:#f0f4fc;--soft:#a2aec4;--hover:#20293b;--mint:#54dcba;--blue:#75b2ff;--purple:#b9a0ff;--gold:#e7b96a;--red:#f18b91}
+[data-theme=light]{color-scheme:light;--bg:#f3f6fb;--card:#fff;--edge:#dce3ef;--ink:#172039;--soft:#54647c;--hover:#edf2fa;--mint:#087961;--blue:#2865b5;--purple:#7051b5;--gold:#986300;--red:#b42c38}
+:root,[data-accent=mint]{--accent:var(--mint)}
+[data-accent=blue]{--accent:var(--blue)}
+[data-accent=purple]{--accent:var(--purple)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:clamp(16px,4vw,36px)}
+h1,h2,h3,p{margin:0}h1{font-size:26px}h2{font-size:20px}h3{font-size:16px}
+small,.muted{color:var(--soft)}button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}button:hover{background:var(--hover)}button:disabled,input:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.toolbar,.row,.heading,.speed,.actions{display:flex;align-items:center;gap:10px}
+.toolbar,.row{justify-content:space-between;flex-wrap:wrap}.toolbar{margin-bottom:18px}
+.actions{flex-wrap:wrap}.surface{border:1px solid var(--edge);border-radius:10px;background:var(--card);padding:clamp(14px,3vw,24px);display:grid;gap:20px;box-shadow:0 5px 20px #0001}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.symbol{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;background:color-mix(in srgb,var(--accent) 12%,var(--card));color:var(--accent)}
+.tile{border:1px solid var(--edge);border-radius:8px;padding:14px;display:grid;gap:10px}
+.tile h3{display:flex;align-items:center;gap:8px}.tile h3 svg{color:var(--accent)}
+.speed{flex-wrap:wrap}.speed input[type=number]{width:115px}.unit{color:var(--soft);margin-left:-5px}
+.switch{position:relative;display:inline-flex;cursor:pointer;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.track{width:44px;height:25px;border:1px solid var(--edge);border-radius:20px;background:var(--hover);padding:3px;pointer-events:none}
+.track:after{content:"";display:block;width:17px;height:17px;border-radius:50%;background:var(--soft)}
+.switch input:checked+.track{background:var(--accent);border-color:var(--accent)}
+.switch input:checked+.track:after{background:var(--card);transform:translateX(19px)}
+.switch input:focus-visible+.track{outline:3px solid var(--blue);outline-offset:2px}
+.divider{border-top:1px solid var(--edge);padding-top:18px}
+.timeline{height:44px;position:relative;border:1px solid var(--edge);border-radius:7px;overflow:hidden;background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% / 24 - 1px),var(--edge) calc(100% / 24 - 1px),var(--edge) calc(100% / 24))}
+.period{position:absolute;top:4px;bottom:4px;border:1px solid var(--period);background:color-mix(in srgb,var(--period) 35%,var(--card));border-radius:3px;overflow:hidden;display:grid;place-items:center;color:var(--ink);font-size:12px;font-weight:600}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.timeline-block{display:grid;gap:8px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--soft);font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--period);margin-right:5px}
+.schedule-list{display:grid;gap:10px}
+.entry{border:1px solid var(--edge);border-left:3px solid var(--period);border-radius:8px;padding:12px;display:grid;gap:10px}
+.entry-grid{display:grid;grid-template-columns:1fr 1fr 1.2fr auto;gap:10px;align-items:end}
+.entry label,.field{display:grid;gap:4px;color:var(--soft)}
+.entry input{width:100%;min-width:0}
+.remove{display:flex;align-items:center;gap:6px}
+.primary{border-color:var(--accent);color:var(--accent);font-weight:600}
+.error{color:var(--red)}.error:empty{display:none}
+.summary{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.summary th,.summary td{text-align:left;border-bottom:1px solid var(--edge);padding:10px 8px;vertical-align:top}
+.summary th{color:var(--soft);font-size:13px;font-weight:600}
+.summary tr:last-child td{border-bottom:0}
+details{margin-top:16px}summary{cursor:pointer;color:var(--soft)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--edge);border-radius:6px;padding:12px}
+@media(max-width:650px){
+ .entry-grid{grid-template-columns:1fr 1fr}.entry-grid label:nth-child(3){grid-column:1/-1}.entry-grid .remove{justify-self:start}
+ .summary,.summary tbody,.summary tr,.summary td{display:block;width:100%}
+ .summary thead{display:none}.summary tr{border:1px solid var(--edge);border-radius:7px;margin:0 0 8px;padding:8px}
+ .summary td{display:flex;justify-content:space-between;gap:10px;padding:4px;border:0}
+ .summary td:before{content:attr(data-label);color:var(--soft)}
+ .scale span:nth-child(2),.scale span:nth-child(4){display:none}
+}
+
+/* Compact editor, with one row per period. */
+main{max-width:760px;padding:16px}
+.toolbar{margin-bottom:10px}.toolbar h1,.toolbar small{display:none}
+.surface{padding:12px;gap:8px;border-radius:7px;box-shadow:none}
+.compact-head,.speed,.period-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.compact-head h2{font-size:16px;margin-right:auto}.compact-head strong{font-size:14px}
+.compact-head.divider{justify-content:flex-start;padding-top:8px}
+.zone{margin-left:auto}.speed{font-size:13px}
+input,button,select{padding:4px 7px;border-radius:5px;min-height:30px}
+.speed input[type=number]{width:82px}.unit{margin-left:-3px}
+.track{width:34px;height:20px;padding:2px}.track:after{width:14px;height:14px}
+.switch input:checked+.track:after{transform:translateX(14px)}
+#scheduleContent{display:grid;gap:7px}#scheduleContent[hidden]{display:none}
+.timeline{height:18px;border-radius:4px}.period{top:1px;bottom:1px;font-size:10px}
+.timeline-block{gap:2px}.scale{font-size:10px}
+.period-head,.period-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) 30px;gap:6px;align-items:center}
+.period-head{color:var(--soft);font-size:11px}.period-head button{justify-self:end}
+.schedule-list{gap:4px}.period-row input{width:100%;min-width:0;font-size:13px}
+.period-row{border-left:2px solid var(--period);padding-left:5px}
+.remove,.primary{padding:2px 6px;min-height:28px;justify-content:center}
+.remove svg{width:15px;height:15px}.error{font-size:12px}
+@media(max-width:480px){main{padding:8px}.surface{padding:9px}.compact-head h2{width:100%}.period-head,.period-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) 28px;gap:3px}.period-row input{padding:3px;font-size:12px}.speed input[type=number]{width:72px}.remove{padding:2px}}
+@media(max-width:480px){.period-head{grid-template-columns:1fr 1fr 1fr 28px}.period-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) 28px}.period-row input[type=time]{font-size:11px;padding:2px}}
+.rate-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rate-pair .speed{gap:5px;min-width:0}
+.rate-pair .speed>span:first-child{font-weight:600;margin-right:auto}
+.period-head,.period-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 30px}
+@media(max-width:560px){.rate-pair{grid-template-columns:1fr;gap:5px}.period-head,.period-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}}
+</style>
+<main>
+<header class="toolbar"><div><h1>Bandwidth Control</h1><small>Cink · Rate comparison · Design proposal</small></div><div class="actions"><button id="theme">Switch to light</button><label>Accent <select id="accent"><option value="mint">Mint</option><option value="blue">Blue</option><option value="purple">Purple</option></select></label></div></header>
+<section class="surface" aria-label="Bandwidth settings">
+<div class="compact-head"><h2>Bandwidth Control</h2></div>
+<div class="rate-pair">
+ <div class="speed"><span>Normal rate</span><label class="switch"><input id="normalOn" type="checkbox" checked aria-label="Enable normal rate limit"><span class="track"></span></label><input id="normal" type="number" min="0" max="10485760" value="1024" aria-label="Normal rate in KiB per second"><span class="unit">KiB/s</span></div>
+ <div class="speed"><span>Scheduled rate</span><label class="switch"><input id="scheduleOn" type="checkbox" checked aria-label="Enable scheduled rates"><span class="track"></span></label><input id="scheduled" type="number" min="0" max="10485760" value="512" aria-label="Scheduled rate in KiB per second"><span class="unit">KiB/s</span></div>
+</div>
+<div id="scheduleContent">
+<div class="timeline-block"><div id="timeline" class="timeline" role="img" aria-label="Daily rate schedule"></div><div class="scale" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+<div class="period-head"><span>From</span><span>Until</span><button id="add" class="primary" aria-label="Add period" title="Add period">＋</button></div>
+<div id="entries" class="schedule-list"></div><small id="errors" class="error" role="status"></small>
+</div>
+</section>
+<details><summary>Proposed data and implementation notes</summary><p class="muted">The current API supports one scheduled override per job. Multiple periods require a backend and schema change, validation, persistence, and backup compatibility work. This proposal uses a periods array. Normal rate applies outside all periods. Overlapping periods are rejected, so no priority is required between them. Zero means unlimited. This mockup uses UTC and does not save changes.</p><pre id="payload"></pre></details>
+<p class="muted" style="margin-top:16px">Standalone proposal. No live jobs or settings are changed.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let nextId=3;
+let periods=[{id:1,start:'09:00',end:'12:00'},{id:2,start:'22:00',end:'06:00'}];
+const color=id=>['var(--accent)','var(--purple)','var(--blue)','var(--gold)'][(id-1)%4];
+const mins=t=>{if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(t))return NaN;return Number(t.slice(0,2))*60+Number(t.slice(3))};
+const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const ranges=p=>{const a=mins(p.start),b=mins(p.end);if(!Number.isFinite(a)||!Number.isFinite(b)||a===b)return [];return a<b?[[a,b]]:[[a,1440],[0,b]].filter(([x,y])=>y>x)};
+const validRate=n=>n!==''&&Number.isInteger(Number(n))&&Number(n)>=0&&Number(n)<=10485760;
+const rateText=n=>Number(n)?Number(n).toLocaleString()+' KiB/s':'Unlimited';
+const normalRate=()=>$('normalOn').checked?$('normal').value:0;
+function validate(){
+ const errors=[];
+ if($('scheduleOn').checked&&!validRate($('scheduled').value))errors.push('Enter a valid scheduled rate.');
+ if(!validRate(normalRate()))errors.push('Enter a valid normal rate.');
+ periods.forEach((p,i)=>{
+  if(!ranges(p).length)errors.push('Period '+(i+1)+' needs two different valid times.');
+
+ });
+ for(let i=0;i<periods.length;i++)for(let j=i+1;j<periods.length;j++){
+  if(ranges(periods[i]).some(([a,b])=>ranges(periods[j]).some(([c,d])=>a<d&&c<b)))errors.push('Periods '+(i+1)+' and '+(j+1)+' overlap.');
+ }
+ return errors;
+}
+function entries(){
+ $('entries').innerHTML=periods.map((p,i)=>'<div class="period-row" style="--period:'+color(p.id)+'"><input type="time" aria-label="Period '+(i+1)+' from" data-id="'+p.id+'" data-field="start" value="'+p.start+'"><input type="time" aria-label="Period '+(i+1)+' until" data-id="'+p.id+'" data-field="end" value="'+p.end+'"><button class="remove" data-remove="'+p.id+'" aria-label="Remove period '+(i+1)+'" title="Remove period">×</button></div>').join('');
+ if(!periods.length)$('entries').innerHTML='<small>No periods</small>';
+}
+function render(){
+ const active=$('scheduleOn').checked,errors=validate(),normal=normalRate();
+ $('add').disabled=periods.length>=5;
+ $('add').title='Maximum five periods';
+ $('normal').disabled=!$('normalOn').checked;
+ $('scheduled').disabled=!active;
+
+ $('scheduleContent').hidden=!active;
+ $('errors').textContent=active?errors.join(' '):'';
+ $('timeline').innerHTML='';
+ const segments=[];
+ if(active)periods.forEach((p,i)=>{
+  ranges(p).forEach(([a,b])=>{
+   const n=document.createElement('span');n.className='period';n.style.cssText='--period:'+color(p.id)+';left:'+a/1440*100+'%;width:'+(b-a)/1440*100+'%';
+   n.textContent=(b-a)>=120?String(i+1):'';$('timeline').append(n);
+   segments.push('Period '+(i+1)+' '+clock(a)+' to '+(b===1440?'24:00':clock(b))+', '+rateText($('scheduled').value));
+  });
+ });
+ $('timeline').setAttribute('aria-label','Daily timeline. Normal rate '+(validRate(normal)?rateText(normal):'invalid')+'. '+(segments.join('; ')||'No active periods')+(active&&errors.length?' . Schedule has validation errors.':''));
+ $('payload').textContent=errors.length?'Resolve validation errors to preview the proposed payload.':JSON.stringify({rate_kib:Number(normal),scheduled_rate_kib:active?Number($('scheduled').value):null,periods:active?periods.map(p=>({start:p.start,end:p.end})):[]},null,2);
+}
+$('entries').addEventListener('input',e=>{const t=e.target;if(!t.dataset.field)return;const p=periods.find(p=>p.id===Number(t.dataset.id));if(p){p[t.dataset.field]=t.value;render()}});
+$('entries').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(!b)return;periods=periods.filter(p=>p.id!==Number(b.dataset.remove));entries();render();$('add').focus()});
+$('add').onclick=()=>{
+ if(periods.length>=5)return;
+ let occupied=periods.flatMap(ranges),start=0;
+ while(start<1440&&occupied.some(([a,b])=>start>=a&&start<b))start+=15;
+ const end=Math.min(start+60,...occupied.filter(([a])=>a>start).map(([a])=>a),1440);
+ const id=nextId++;periods.push({id,start:start<1440&&end>start?clock(start):'',end:end>start?clock(end%1440):''});
+ entries();render();$('entries').querySelector('[data-id="'+id+'"][data-field=start]').focus();
+};
+['normalOn','normal','scheduleOn','scheduled'].forEach(id=>$(id).addEventListener('input',render));
+$('theme').onclick=()=>{const d=document.documentElement.dataset;d.theme=d.theme==='dark'?'light':'dark';$('theme').textContent=d.theme==='dark'?'Switch to light':'Switch to dark'};
+$('accent').onchange=e=>document.documentElement.dataset.accent=e.target.value;
+entries();render();
+</script>
+</html>
+

@@ -2,7 +2,7 @@
 (() => {
   const patterns = {
     cancel:/^cancel$/i, next:/^next(?: step)?$/i,
-    advanced:/^(?:advanced(?: options| settings| form)?|show advanced(?: options| settings)?)$/i,
+    advanced:/^(?:advanced(?: options| settings| setting| form)?|show advanced(?: options| settings)?)$/i,
     save:/^save(?: (?!as\b).+)?$/i, back:/^back$/i, apply:/^apply$/i
   };
   let bindings = {}, sequence = "", timer;

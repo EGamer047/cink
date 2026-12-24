@@ -12,6 +12,7 @@ import { FilterTester } from "./FilterTester";
 import {DirectoryPicker} from "./DirectoryPicker";
 import {Modal} from "../Modal";
 import {notify} from "../notifications";
+import {BandwidthControl,bandwidthError,normalizeBandwidth} from "./BandwidthControl";
 import "./template-dialog.css";
 
 type Row = Record<string, any>;
@@ -34,7 +35,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
     ...job, enabled:!!(job&&(job.cron||job.interval)), scheduleMode:job?.schedule_ui?.mode|| (job?.cron?"cron":job?.interval?"minutes":"monthly"),
     every:job?.schedule_ui?.every||1,time:job?.schedule_ui?.time||"02:00",
     monthday:job?.schedule_ui?.monthday||1,cronInput:job?.schedule_ui?.cron||job?.cron||"",
-    days:job?.schedule_ui?.days||days.map(()=>true),file_rules:job?.file_rules||{},bandwidth:job?.bandwidth||{}
+    days:job?.schedule_ui?.days||days.map(()=>true),file_rules:job?.file_rules||{},bandwidth:normalizeBandwidth((job?.bandwidth||initial?.settings?.bandwidth||{}) as Parameters<typeof normalizeBandwidth>[0])
   }));
   const [from,setFrom]=useState(job?.source_directory?"dir:"+job.source_directory:job?"existing:source":initial?.from||"");
   const [to,setTo]=useState(job?.dest_directory?"dir:"+job.dest_directory:job?"existing:dest":initial?.to||"");
@@ -89,6 +90,8 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
   async function save(e:FormEvent) {
     e.preventDefault();setError("");
     try {
+      const bandwidthIssue=bandwidthError(form.bandwidth);
+      if(bandwidthIssue)throw Error(bandwidthIssue);
       if(!from||!to)throw Error("Choose both directories.");
       const a=location(from),b=location(to),two=form.sync_mode==="two_way";
       const clean=(p:string)=>String(p||"").split("/").filter(Boolean).join("/");
@@ -168,10 +171,9 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
       <div className="box"><b>Schedule summary</b><small>{schedule({cron:expression(form)})} · {timezone}</small></div>
     </>}
     </section>
-    <details open={!!(job?.bandwidth?.rate_kib||job?.bandwidth?.scheduled_kib!=null)||undefined}><summary>Bandwidth limits</summary><Stack gap="2">
-      {["rate_kib","scheduled_kib","start","end"].map((k,i)=><Box key={k}><Text>{["Normal limit (KiB/s)","Scheduled limit (KiB/s)","From","Until"][i]}</Text><Input aria-label={["Normal limit (KiB/s)","Scheduled limit (KiB/s)","From","Until"][i]} type={i>1?"time":"number"} min="0" max={i<2?10485760:undefined} value={form.bandwidth[k]??(i===0?0:"")} onChange={e=>update("bandwidth",{...form.bandwidth,[k]:i>1?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
-      <small>Zero means unlimited. Leave the scheduled limit and times blank to disable the daily schedule. Times use {timezone}. Parallel transfers share the job limit.</small>
-    </Stack></details>
+    <details className="bandwidth-section" open={!!(job?.bandwidth?.rate_kib||job?.bandwidth?.scheduled_kib!=null)||undefined}><summary>Bandwidth control</summary>
+      <BandwidthControl value={form.bandwidth} onChange={v=>update("bandwidth",v)}/>
+    </details>
     <details open={!!(job?.include_patterns||job?.exclude_patterns||Object.values(job?.file_rules||{}).some(v=>v!=null&&v!==''))||undefined}><summary>File filters</summary><Stack gap="2">
       <small>One name or directory pattern per line</small>
       {["include","exclude"].map(k=><Box key={k}><Text>{k==="include"?"Include":"Exclude"}</Text><textarea aria-label={k==="include"?"Include":"Exclude"} value={form[k+"_patterns"]??""} onChange={e=>update(k+"_patterns",e.target.value)}/></Box>)}

@@ -524,15 +524,17 @@ function jobLocation(job:Job,side:"source"|"dest",locations:Locations){
 type JobAction=(j:Job,k:string)=>Promise<boolean>;
 function JobFolder({job,side,locations}:{job:Job;side:"source"|"dest";locations:Locations}){
  const source=side==="source", two=job.sync_mode==="two_way";
- const {path,relative,name,provider,icon}=jobLocation(job,side,locations);
+ const restricted=!!job[side+"_restricted"];
+ const {path,relative,name,provider,icon}=restricted?{path:"Restricted directory",relative:"Access restricted",name:"Restricted directory",provider:"Restricted",icon:folderIcon}:jobLocation(job,side,locations);
  return <div className="job-folder" title={path}><span className="job-folder-icon"><Icon path={icon}/></span><div><small>{two?(source?"Left":"Right"):(source?"Source":"Destination")} · {provider}</small><b>{name}</b><span className="job-folder-path">{relative}</span></div></div>;
 }
 export function JobActionGroup({job,active,action,progress,onEdit,onDetails}:{job:Job;active:boolean;action:JobAction;progress?:Record<string,unknown>;onEdit:()=>void;onDetails:()=>void}){
+ const restricted=!!(job.source_restricted||job.dest_restricted);
  const sync=active?[["Progress","progress"],["Cancel run","cancel"],["Run log","log"]]:[["Sync now","run"],["Analyze","analyze"],["Run log","log"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[])];
  const manage=active?[["Details","details"]]:[["Edit","edit"],["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"],["Details","details"]];
  const [showProgress,setShowProgress]=useState(false);
  const [showLog,setShowLog]=useState(false);
- return <>{[[ "Sync",sync],["Manage",manage]].map(([label,items])=><div className="action-group" key={label as string}><small>{label as string}</small><div>{(items as string[][]).map(([text,key])=><button key={key} className={"icon-action"+(key==="delete"?" bad":"")} data-action={key} aria-label={text} title={text} onClick={()=>{
+ return <>{[[ "Sync",sync],["Manage",manage]].map(([label,items])=><div className="action-group" key={label as string}><small>{label as string}</small><div>{(items as string[][]).map(([text,key])=><button key={key} disabled={restricted&&["edit","duplicate","toggle"].includes(key)} className={"icon-action"+(key==="delete"?" bad":"")} data-action={key} aria-label={text} title={restricted&&["edit","duplicate","toggle"].includes(key)?"Directory access restricted":text} onClick={()=>{
   if(key==="edit")onEdit();else if(key==="details")onDetails();else if(key==="progress")setShowProgress(true);else if(key==="log")setShowLog(true);else void action(job,key);
  }}><Icon path={key==="toggle"?scheduleIcon(!!job.enabled):actionIcons[key]}/></button>)}</div></div>)}
  {showProgress&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setShowProgress(false)}/>}
@@ -546,10 +548,11 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  async function failedFiles(){try{setFailed(await request("jobs/"+job.id+"/failed-files"))}catch(e){setError((e as Error).message)}}
  async function retry(path:string){try{await request("jobs/"+job.id+"/retry-file","POST",{path});setFailed(null);notify("File retry requested.")}catch(e){setError((e as Error).message)}}
  const mode=job.sync_mode==="two_way"?"Two-way":job.delete_extras?"Mirror":"One-way";
- const actions=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],["Edit","edit"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[]),["Duplicate","duplicate"],["Reset state","reset"],["Delete","delete"]];
+ const actions=active?[["Progress","progress"],["Cancel run","cancel"]]:[["Sync now","run"],["Analyze","analyze"],...(!(job.source_restricted||job.dest_restricted)?[["Edit","edit"],...((job.cron||job.interval)?[[job.enabled?"Pause schedule":"Enable schedule","toggle"]]:[]),["Duplicate","duplicate"]]:[]),["Reset state","reset"],["Delete","delete"]];
  const [progressOpen,setProgressOpen]=useState(false);
  const [logOpen,setLogOpen]=useState(false);
- const source=jobLocation(job,"source",locations),dest=jobLocation(job,"dest",locations);
+ const restrictedLocation={name:"Restricted directory",path:"Access restricted",remote:false,icon:folderIcon};
+ const source=job.source_restricted?restrictedLocation:jobLocation(job,"source",locations),dest=job.dest_restricted?restrictedLocation:jobLocation(job,"dest",locations);
  return createPortal(<dialog aria-label={`Sync job details: ${job.name}`} ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body"><div className="job-detail-info">
  {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
@@ -563,7 +566,7 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  {logOpen&&<RunLogDialog jobId={job.id} onClose={()=>setLogOpen(false)}/>}
  {progressOpen&&<ProgressDetails job={job} progress={progress} autoOpen onClose={()=>setProgressOpen(false)}/>}
  {failed&&<Modal title="Failed files" onClose={()=>setFailed(null)}><div className="notice-list">{failed.length?failed.map(f=><article key={f.path} className="notice-entry error"><b>{f.path}</b><small>{f.reason}</small><button onClick={()=>void retry(f.path)}>Retry file</button></article>):<p>No failed files recorded.</p>}</div></Modal>}
- <DependencyControl jobId={job.id}/><JobNoticeControl jobId={job.id}/><JobRevisions jobId={job.id}/>
+ <DependencyControl jobId={job.id}/><JobNoticeControl jobId={job.id}/>{!(job.source_restricted||job.dest_restricted)&&<JobRevisions jobId={job.id}/>}
  {!!job.watch_enabled&&<MonitorHealth jobId={job.id}/>}
  {error&&<p role="alert">{error}</p>}<h2>Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
  </div></dialog>,document.body);

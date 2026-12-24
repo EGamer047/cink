@@ -233,6 +233,11 @@ def filter_test(data: FilterTest):
 
 @router.get("/api/jobs/{jid}/revisions")
 def job_revisions(jid: str):
+    from . import resource_access
+    with core().db() as c:
+        row = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        if row and not all(resource_access.job_locations(c, core().MOUNTS, row, job_access.current_user.get())):
+            raise HTTPException(403, "Revision details are unavailable for restricted directories.")
     with core().db() as c:
         if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
             raise HTTPException(404, "Job not found.")

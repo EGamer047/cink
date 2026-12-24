@@ -14,7 +14,7 @@ The following shortcuts activate the corresponding visible, enabled button in th
 | --- | --- |
 | Cancel | `Alt+Shift+C` |
 | Next | `Alt+Shift+N` |
-| Advanced form | `Alt+Shift+A` |
+| Advanced setting | `Alt+Shift+A` |
 | Save | `Alt+Shift+S` |
 | Back | `Alt+Shift+B` |
 | Apply | `Alt+Shift+P` |

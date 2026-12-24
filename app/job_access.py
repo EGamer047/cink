@@ -54,15 +54,10 @@ def visible(c, jid, user=None):
     # resource paths no longer exist to check. Restrict orphan history to admins.
     if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
         return user["role"] == "admin"
-    from . import resource_access, main
-    cache = policy_cache.get()
-    key = ("job-resources", jid)
-    if cache is not None and key in cache:
-        return cache[key]
-    result = resource_access.job_allowed(c, main.MOUNTS, jid, user)
-    if cache is not None:
-        cache[key] = result
-    return result
+    if access_feature.strict(c):
+        from . import resource_access, main
+        return resource_access.job_allowed(c, main.MOUNTS, jid, user)
+    return True
 
 
 def require(c, jid, user=None):

@@ -80,13 +80,14 @@
       el("p","Choose who can access this "+({job:"sync job",directory:"directory",source:"sync source",mount:"mounted storage"}[kind])+".",content,"access-intro");
       if(kind==="directory")infoCard(content,"General users access directories through File Manager. These rules also restrict directory access there.");
       const modes=el("div","",content,"access-modes");
-      const everyone=mode(modes,"Everyone","Available to all signed-in users.",policy.everyone);
+      const everyone=mode(modes,"Everyone",kind==="source"?"Available to all network and admin users for source management.":"Available to all signed-in users.",policy.everyone);
       const selected=mode(modes,"Selected roles or users","Only the roles and users you choose.",!policy.everyone);
       const limits=el("div","",content,"access-limits");
       infoCard(limits,"Your account is included individually to prevent accidental loss of access. Another authorized manager can remove your access.");
       const roleGroup=el("fieldset","",limits,"access-role-group"); el("legend","Roles",roleGroup);
       const roleInputs=new Map();
       for(const [value,label] of Object.entries(roles)){
+        if(kind==="source"&&value==="general")continue;
         if(role==="network"&&value==="admin")continue;
         const card=el("label","",roleGroup,"access-choice");
         const n=input(card,"checkbox",policy.roles.includes(value)); roleInputs.set(value,n);
@@ -96,6 +97,7 @@
       const userGroup=el("fieldset","",limits,"access-user-group"); el("legend","Individual users",userGroup);
       const userInputs=new Map();
       for(const account of accounts){
+        if(kind==="source"&&account.role==="general")continue;
         const card=el("label","",userGroup,"access-choice access-user");
         const n=input(card,"checkbox",account.id===current_user_id||policy.users.includes(account.id)); n.disabled=account.id===current_user_id; userInputs.set(account.id,n);
         if(account.id===current_user_id){
