@@ -1,10 +1,11 @@
 import base64
 import json
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from app.releases import verify_release, version_tuple, latest_tag_version
+from app.releases import verify_release, version_tuple, latest_tag_version, github_latest_release
 
 
 class ReleaseVerification(unittest.TestCase):
@@ -41,3 +42,14 @@ class ReleaseVerification(unittest.TestCase):
     def test_reject_unpinned_image(self):
         with self.assertRaises(ValueError):
             verify_release(self.envelope(self.repo + ":latest"), self.public, self.repo)
+
+    def test_github_release_uses_expected_repository(self):
+        with patch("app.releases.fetch_release", return_value={"version": "1.0.3"}) as fetch:
+            self.assertEqual(github_latest_release("Owner/Cink", "token")["version"], "1.0.3")
+            url, key, image_repo, token = fetch.call_args.args
+            self.assertEqual(url, "https://api.github.com/repos/Owner/Cink/contents/latest.json?ref=release-metadata")
+            self.assertIn(b"PUBLIC KEY", key)
+            self.assertEqual(image_repo, "ghcr.io/owner/cink")
+            self.assertEqual(token, "token")
+        with self.assertRaises(ValueError):
+            github_latest_release("../other/repo")
