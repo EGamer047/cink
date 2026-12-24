@@ -24,6 +24,7 @@ class JobAccessTests(unittest.TestCase):
                     request("POST", "/api/users", json={"username": name, "role": role,
                             "password": "initial-password-123"}).raise_for_status()
                 with main.db() as c:
+                    c.execute("INSERT OR REPLACE INTO preferences VALUES('resource_access_enabled','true')")
                     for jid in ("visible", "private"):
                         c.execute("INSERT INTO jobs(id,name,created) VALUES(?,?,?)", (jid, jid, time.time()))
                         c.execute("INSERT INTO runs(id,job_id,start,status) VALUES(?,?,?,'success')",
@@ -48,6 +49,7 @@ class JobAccessTests(unittest.TestCase):
                 self.assertEqual(request("GET", access).status_code, 404)
                 self.assertEqual(request("POST", "/api/jobs/private/duplicate").status_code, 404)
                 self.assertEqual(request("GET", "/api/runs/run-private").status_code, 404)
+                self.assertNotIn("run-private", str(request("GET", "/api/runs").json()))
                 self.assertEqual(request("GET", "/api/runs?job_id=private").status_code, 404)
                 self.assertNotIn("private", str(request("GET", "/api/operations/search?q=private").json()))
                 self.assertNotIn("private", str(request("GET", "/api/operations/health").json()))
@@ -61,9 +63,15 @@ class JobAccessTests(unittest.TestCase):
                         "password": "test-password-123"}).raise_for_status()
                 self.assertIn("private", [j["id"] for j in request("GET", "/api/jobs").json()])
                 request("PUT", access, json={"everyone": False, "roles": ["admin"], "users": []}).raise_for_status()
+                # A new run created after the restriction must follow the same policy.
+                with main.db() as c:
+                    c.execute("INSERT INTO runs(id,job_id,start,status) VALUES(?,?,?,'success')",
+                              ("run-private-new", "private", time.time()))
                 login("net1")
                 self.assertNotIn("private", [j["id"] for j in request("GET", "/api/jobs").json()])
                 self.assertEqual(request("PUT", access, json={"everyone": True}).status_code, 404)
+                self.assertNotIn("run-private-new", str(request("GET", "/api/runs").json()))
+                self.assertEqual(request("GET", "/api/runs/run-private-new").status_code, 404)
                 request("POST", "/api/auth/logout").raise_for_status()
                 request("POST", "/api/auth/login", json={"username": "admin",
                         "password": "test-password-123"}).raise_for_status()

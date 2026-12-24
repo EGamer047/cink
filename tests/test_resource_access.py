@@ -21,6 +21,7 @@ class ResourceAccessTests(unittest.TestCase):
             env = {"APP_DATA_DIR": str(root / "data"), "SYNC_MOUNTS": str(media),
                    "CREDENTIAL_KEY": Fernet.generate_key().decode(), "CINK_BACKUP_DIR": str(root / "backups")}
             with patch.dict(os.environ, env), server() as request:
+                request("PUT", "/api/settings/resource-access", json={"enabled": True}).raise_for_status()
                 for name, role in (("net1", "network"), ("net2", "network"), ("gen", "general")):
                     request("POST", "/api/users", json={"username": name, "role": role,
                             "password": "initial-password-123"}).raise_for_status()

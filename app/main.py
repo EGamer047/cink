@@ -54,7 +54,7 @@ from . import operations_insights
 from . import automation
 from . import notice_delivery
 from . import shortcuts
-from . import job_access, resource_access
+from . import access_feature, job_access, resource_access
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -770,6 +770,9 @@ async def protect_browser(request, call_next):
                 if request.method == "GET" and path in {"/api/connections", "/api/directories", "/api/providers"}:
                     allowed = True
                 if role == "network":
+                    if request.method in {"GET", "PUT"} and path.startswith("/api/mounts/") and (
+                            len(path.removeprefix("/api/mounts/").split("/")) == 2 and path.endswith("/access")):
+                        allowed = True
                     if request.method in {"GET", "PUT"} and any(
                         path.startswith(prefix) and len(path.removeprefix(prefix).split("/")) == 2
                         and path.endswith("/access") for prefix in ("/api/directories/", "/api/connections/")
@@ -1710,7 +1713,11 @@ def refresh_schedule():
 @app.get('/health')
 def health(): return {'status':'ok'}
 @app.get('/api/mounts')
-def mounts(): return [{'id':k,'path':str(v),'available':v.is_dir()} for k,v in MOUNTS.items()]
+def mounts():
+    with db() as c:
+        return [{'id': k, 'path': str(v), 'available': v.is_dir(),
+                 'can_manage_access': resource_access.manage(c, "mount", k, job_access.current_user.get())}
+                for k, v in MOUNTS.items() if resource_access.allowed(c, MOUNTS, "local", k)]
 
 @app.post('/api/ssh/inspect')
 def inspect_ssh(x: SSHHost):
@@ -2029,7 +2036,8 @@ def get_job_access(jid: str, request: Request):
         if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone() or not job_access.can_manage(c, jid, user):
             raise HTTPException(404, "Job not found.")
         accounts = access_accounts(c, user)
-        return {"policy": job_access.policy(c, jid), "accounts": accounts, "role": user["role"]}
+        return {"policy": job_access.policy(c, jid), "accounts": accounts, "role": user["role"],
+                "current_user_id": user["id"]}
 
 
 def access_accounts(c, user):
@@ -2044,10 +2052,13 @@ def access_accounts(c, user):
 
 
 def resource_editor(c, kind, rid, user):
-    table = {"directory": "directories", "source": "connections"}[kind]
-    row = c.execute(f"SELECT * FROM {table} WHERE id=?", (rid,)).fetchone()
-    accessible = row and (resource_access.directory_allowed(c, MOUNTS, row, user) if kind == "directory"
-                          else resource_access.allowed(c, MOUNTS, "remote", rid, user=user))
+    if kind == "mount":
+        accessible = rid in MOUNTS and resource_access.allowed(c, MOUNTS, "local", rid, user=user)
+    else:
+        table = {"directory": "directories", "source": "connections"}[kind]
+        row = c.execute(f"SELECT * FROM {table} WHERE id=?", (rid,)).fetchone()
+        accessible = row and (resource_access.directory_allowed(c, MOUNTS, row, user) if kind == "directory"
+                              else resource_access.allowed(c, MOUNTS, "remote", rid, user=user))
     if not accessible or not resource_access.manage(c, kind, rid, user):
         raise HTTPException(404, "Resource not found.")
 
@@ -2062,12 +2073,17 @@ def get_source_access(rid: str, request: Request):
     return get_resource_access("source", rid, request)
 
 
+@app.get("/api/mounts/{rid}/access")
+def get_mount_access(rid: str, request: Request):
+    return get_resource_access("mount", rid, request)
+
+
 def get_resource_access(kind, rid, request):
     user = request.state.user
     with db() as c:
         resource_editor(c, kind, rid, user)
         return {"policy": resource_access.policy(c, kind, rid), "accounts": access_accounts(c, user),
-                "role": user["role"]}
+                "role": user["role"], "current_user_id": user["id"]}
 
 
 @app.put("/api/directories/{rid}/access")
@@ -2078,6 +2094,11 @@ def set_directory_access(rid: str, data: job_access.Policy, request: Request):
 @app.put("/api/connections/{rid}/access")
 def set_source_access(rid: str, data: job_access.Policy, request: Request):
     return set_resource_access("source", rid, data, request)
+
+
+@app.put("/api/mounts/{rid}/access")
+def set_mount_access(rid: str, data: job_access.Policy, request: Request):
+    return set_resource_access("mount", rid, data, request)
 
 
 def set_resource_access(kind, rid, data, request):
@@ -2430,6 +2451,7 @@ def settings(request: Request):
     with db() as c:
         idle = auth.idle_minutes(c)
     return {'timezone':app_timezone(),'idle_minutes':idle,'dashboard_show_manual':preference('dashboard_show_manual',False),
+            'resource_access_enabled':preference('resource_access_enabled',False),
             'critical_verification':preference('critical_verification',True),
             'clock_hours':preference('clock_hours','24'),'clock_date':preference('clock_date','short'),
             'avatar':preference('avatar' if user["id"] == 1 else f'avatar:{user["id"]}',None),
@@ -2648,6 +2670,34 @@ def verify_recovery_owner(data, request):
 
 class CriticalVerificationChange(Reauthenticate):
     enabled: bool
+
+
+class ResourceAccessChange(BaseModel):
+    enabled: bool
+    confirm_wipe: bool = False
+
+
+@app.get("/api/settings/resource-access")
+def resource_access_settings():
+    with db() as c:
+        return {"enabled": access_feature.enabled(c), "restricted_count":
+                c.execute("SELECT (SELECT count(*) FROM job_access) + "
+                          "(SELECT count(*) FROM resource_access)").fetchone()[0]}
+
+
+@app.put("/api/settings/resource-access")
+def set_resource_access_settings(data: ResourceAccessChange):
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if access_feature.enabled(c) and not data.enabled:
+            if not data.confirm_wipe:
+                raise HTTPException(409, "Confirm permanent removal of all access controls.")
+            c.execute("DELETE FROM job_access")
+            c.execute("DELETE FROM resource_access")
+        c.execute("INSERT OR REPLACE INTO preferences(key,value) VALUES('resource_access_enabled',?)",
+                  ("true" if data.enabled else "false",))
+    event("info", "Resource access controls " + ("enabled" if data.enabled else "disabled"))
+    return {"status": "saved", "enabled": data.enabled}
 
 
 def verify_critical_owner(data, request):

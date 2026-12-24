@@ -17,6 +17,11 @@
   return authState?.role==='admin'||(!['users','directories','sources'].includes(id)||(authState?.role==='network'&&id!=='users'));
  };
  function closeMenu(focus=false){if(!menu)return;menu.hidden=true;trigger.setAttribute('aria-expanded','false');if(focus)trigger.focus()}
+ function modifierTaps(){
+  const names={Control:'Ctrl',Alt:'Alt',Shift:'Shift',Meta:'Meta'},pending=new Set();
+  return {down(e){if(e.repeat)return;if(names[e.key])pending.add(e.key);else pending.clear()},
+   up(e){const k=pending.has(e.key)?names[e.key]:'';pending.delete(e.key);return k||''},reset(){pending.clear()}};
+ }
  function key(e){
   if(['Control','Alt','Shift','Meta','AltGraph','Dead','Unidentified'].includes(e.key))return '';
   let k=e.key==='\\'?'Backslash':e.key===' '?'Space':e.key==='+'?'Plus':e.key;
@@ -135,12 +140,12 @@
      '<div class="legacy-shortcut-row"><span>'+esc(label)+'</span><div class="legacy-keycaps">'+caps(draft[id])+'</div><button type="button" data-edit="'+id+'" aria-pressed="'+(editing===id)+'" aria-label="Edit '+esc(label)+'">'+icon('edit')+' Edit</button></div>').join('')+'</section>';
    }).join('')||'<p>No shortcuts found.</p>';
    const selected=actions.find(a=>a[0]===editing);
-   editor.innerHTML=selected?'<h3>Edit shortcut</h3><p><b>'+esc(selected[1])+'</b></p><small>Current shortcut</small><div class="legacy-keycaps">'+caps(draft[editing])+'</div><label for="legacy-capture">New shortcut</label><input id="legacy-capture" readonly data-capture placeholder="Press keys here" value="'+esc(capture)+'"><p>Press up to three keys or combinations in sequence. Press Backspace to start over, or Enter to apply.</p><p role="alert"></p><div class="legacy-editor-actions"><button type="button" class="primary" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':'<h3>Shortcut editor</h3><p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p><p role="alert"></p>';
+   editor.innerHTML=selected?'<h3>Edit shortcut</h3><p><b>'+esc(selected[1])+'</b></p><small>Current shortcut</small><div class="legacy-keycaps">'+caps(draft[editing])+'</div><label for="legacy-capture">New shortcut</label><input id="legacy-capture" readonly data-capture placeholder="Press keys here" value="'+esc(capture)+'"><p>+ means hold keys together. then means press and release each step. Press Backspace to start over, or Enter to apply.</p><p role="alert"></p><div class="legacy-editor-actions"><button type="button" class="primary" data-apply>Apply</button><button type="button" data-clear>Clear</button><button type="button" data-cancel>Cancel</button></div>':'<h3>Shortcut editor</h3><p>Select Edit beside any action to change its shortcut. You can use a key combination or a sequence of up to three keystrokes.</p><p role="alert"></p>';
    err=editor.querySelector('[role=alert]');
    save.disabled=!!editing;
    editor.querySelector('[data-capture]')?.focus();
   }
-  function caps(value){return value?value.split(' ').map((s,i)=>(i?' / ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' ')).join(''):'Unassigned'}
+  function caps(value){return value?value.split(' ').map((s,i)=>(i?' <small>then</small> ':'')+s.split('+').map(k=>'<kbd>'+esc(k.length===1?k.toUpperCase():k)+'</kbd>').join(' <small>+</small> ')).join(''):'Unassigned'}
   function finish(clear=false){
    const next={...draft,[editing]:clear?'':capture};const issue=conflict(next);
    if(issue||(!clear&&!capture)){err.textContent=issue||'Press a key combination or choose Clear.';return}
@@ -160,14 +165,22 @@
     save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
    }
   });
+  const captureTaps=modifierTaps();
   editor.addEventListener('keydown',e=>{
    if(!e.target.matches('[data-capture]')||e.key==='Tab')return;
    e.preventDefault();e.stopPropagation();
    if(e.key==='Escape'){editing='';err.textContent='';draw();return}
    if(e.key==='Enter'){finish();return}
    if(e.key==='Backspace'){capture='';e.target.value='';return}
+   captureTaps.down(e);
    const k=key(e);if(k){capture=[...capture.split(' ').filter(Boolean),k].slice(0,3).join(' ');e.target.value=capture;err.textContent=''}
-  });draw();
+  });
+  editor.addEventListener('keyup',e=>{
+   const k=captureTaps.up(e);if(k&&e.target.matches('[data-capture]')){
+    capture=[...capture.split(' ').filter(Boolean),k].slice(0,3).join(' ');e.target.value=capture;err.textContent='';
+   }
+  });
+  editor.addEventListener('focusout',()=>captureTaps.reset());draw();
  }
  function searchDialog(){
   const d=dialog('Search workspace','<div class="legacy-shortcut-body"><label>Search jobs, directories, sources and runs<input type="search" placeholder="Enter at least two characters"></label><div data-results role="status">Enter a name or run status.</div></div>');
@@ -229,14 +242,25 @@
   });
   updateHint();
  }
- document.addEventListener('keydown',e=>{
+ const playbackTaps=modifierTaps();
+ function playback(e,tap=''){
   if(!signedIn||!loaded||mobile()||e.repeat||e.isComposing||e.defaultPrevented||document.querySelector('dialog[open]'))return;
   if(e.target.closest('input,textarea,select,[contenteditable=true]')){
-   const k=key(e),search=bindings.search;
+   const k=tap||key(e),search=bindings.search;
+   if(!k)return;
+   if(search&&/^(Ctrl|Alt|Shift|Meta) /.test(search)){
+    const candidate=sequence?sequence+' '+k:k;
+    if(search===candidate||search.startsWith(candidate+' ')){
+     clearTimeout(timer);sequence='';
+     if(search===candidate){e.preventDefault();searchDialog()}
+     else{sequence=candidate;timer=setTimeout(()=>sequence='',1000)}
+     return;
+    }
+   }
    if((search.includes('+')&&k===search)||(['Ctrl+K','v k'].includes(search)&&['Ctrl+K','Meta+K','Ctrl+Shift+K','Meta+Shift+K'].includes(k))){e.preventDefault();searchDialog()}
    sequence='';return;
   }
-  const k=key(e);if(!k)return;
+  const k=tap||key(e);if(!k)return;
   const entries=Object.entries(bindings).filter(([id,v])=>v&&!id.startsWith('form_')&&allowed(id)&&(id==='new_job'?page===1:id==='upload'||id==='new_folder'?page===5:true));
   const match=s=>entries.filter(([,v])=>v===s||v.startsWith(s+' '));
   let candidate=sequence?sequence+' '+k:k,found=match(candidate);
@@ -246,7 +270,10 @@
   e.preventDefault();clearTimeout(timer);
   const exact=found.find(([,v])=>v===candidate);
   if(exact){sequence='';run(exact[0])}else{sequence=candidate;timer=setTimeout(()=>sequence='',1000)}
- });
+ }
+ document.addEventListener('keydown',e=>{playbackTaps.down(e);playback(e)});
+ document.addEventListener('keyup',e=>{const k=playbackTaps.up(e);if(k)playback(e,k)});
+ window.addEventListener('blur',()=>{playbackTaps.reset();sequence='';clearTimeout(timer)});
  window.addEventListener('cink-legacy-session',()=>{void load()});
  window.addEventListener('cink-legacy-lock',()=>{sessionVersion++;loaded=false;bindings={...defaults};closeMenu()});
  setup();

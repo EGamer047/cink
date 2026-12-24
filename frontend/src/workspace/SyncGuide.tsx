@@ -25,6 +25,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
  const [step,setStep]=useState(0),[name,setName]=useState(preview?"Weekly media backup":""),[from,setFrom]=useState(""),[to,setTo]=useState("");
  const [visited,setVisited]=useState(0),[busy,setBusy]=useState(false),[mirrorConfirmed,setMirrorConfirmed]=useState(false);
  const [confirmDelete,setConfirmDelete]=useState(false);
+ const [verifyContents,setVerifyContents]=useState(false);
  const [mode,setMode]=useState<GuideValues["mode"]>("copy"),[error,setError]=useState(""),[loading,setLoading]=useState(!preview);
  const [templates,setTemplates]=useState<Template[]>([]),[template,setTemplate]=useState("");
  const [templateNotice,setTemplateNotice]=useState("");
@@ -34,6 +35,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
   if(!t)return;
   const selectedMode=t.settings.sync_mode==="two_way"?"two_way":t.settings.delete_extras?"mirror":"copy";
   setMode(selectedMode);
+  setVerifyContents(!!t.settings.verify_contents);
   const src=typeof t.settings.source_ref==="string"?options.find(o=>o.value===t.settings.source_ref):undefined;
   const dst=typeof t.settings.dest_ref==="string"?options.find(o=>o.value===t.settings.dest_ref):undefined;
   const sourceOk=!!src&&(selectedMode!=="two_way"||src.writable);
@@ -73,14 +75,14 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
   const base=mount?.path.replace(/[\\/]$/,"");
   return {...o,protocol,fullPath:base?base+"/"+o.path.replace(/^[/\\]+/,""):o.path||"/"};
  });
- function advanced(){if(validate(2))onContinue({name:name.trim(),from,to,mode,settings:jobSettings(templates.find(t=>t.id===template)?.settings)})}
+ function advanced(){if(validate(2))onContinue({name:name.trim(),from,to,mode,settings:{...jobSettings(templates.find(t=>t.id===template)?.settings),verify_contents:verifyContents}})}
  async function save(){
   if(!validate(2)||mode==="mirror"&&!mirrorConfirmed)return;
   const a=options.find(o=>o.value===from)!,b=options.find(o=>o.value===to)!;
   const endpoint=(o:typeof a)=>{const [kind,id]=o.endpoint.split(":");return {mount:kind==="local"?id:null,remote:kind==="remote"?id:null,path:o.path.split("/").filter(Boolean).join("/"),dir:o.value.startsWith("dir:")?o.value.slice(4):null}};
   const src=endpoint(a),dst=endpoint(b);
   setBusy(true);try{
-   await apiRequest("jobs","POST",{...jobSettings(templates.find(t=>t.id===template)?.settings),name:name.trim(),
+   await apiRequest("jobs","POST",{...jobSettings(templates.find(t=>t.id===template)?.settings),verify_contents:verifyContents,name:name.trim(),
     source_type:src.remote?"connection":"local",source_mount:src.mount,source_connection:src.remote,source_directory:src.dir,source_path:src.path,
     dest_mount:dst.mount||"",dest_connection:dst.remote,dest_directory:dst.dir,dest_path:dst.path,
     sync_mode:mode==="two_way"?"two_way":"one_way",delete_extras:mode==="mirror",
@@ -106,6 +108,7 @@ export function SyncGuide({onClose,onContinue,onDirect,onSaved,preview=false}:{o
     <FolderIcon remote={!!o&&!o.endpoint.startsWith("local:")} protocol={o?.protocol?.toLowerCase()}/><div><small>{label}</small><b>{o?.label||"Unavailable directory"}</b><small className="endpoint-path" title={o?.fullPath||o?.path}>{o?.fullPath||o?.path}</small></div>
     {o&&<span className="directory-badge" data-protocol={o.protocol?.toLowerCase()}>{o.protocol|| (o.endpoint.startsWith("local:")?"Local":"Remote")}</span>}
    </div>})}</section>
+   <label className="switch"><input type="checkbox" checked={verifyContents} onChange={e=>setVerifyContents(e.target.checked)}/><span className="switch-track" aria-hidden="true"/>Compare local file contents</label>
    {mode==="mirror"&&<label className="guide-warning"><input type="checkbox" checked={mirrorConfirmed} onChange={e=>setMirrorConfirmed(e.target.checked)}/> I understand Mirror can move destination-only files into Cink Trash.</label>}
    <p>Save this job for manual runs, or open the full form to configure scheduling and advanced settings.</p></>}
   {error&&error!=="Enter a job name."&&<p role="alert">{error}</p>}

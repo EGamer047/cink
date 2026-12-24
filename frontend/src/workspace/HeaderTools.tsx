@@ -1,7 +1,8 @@
+import {ProfileAvatar} from "../settings/AvatarControls";
 import {useEffect,useRef,useState} from "react";
 import {Onboarding} from "../onboarding/Onboarding";
 import {NotificationHistory} from "../notifications";
-import {ProfileAvatar} from "../settings/AvatarControls";
+
 import {arrowFocus} from "./useKeyboardShortcuts";
 
 const paths:Record<string,string>={

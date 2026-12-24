@@ -868,7 +868,10 @@ document.addEventListener('click',async e=>{
   break
  }
  case 'progress':openProgress(id);break
- case 'history':modal('Run history · '+zone,runList(runs));break
+ case 'history':{
+  const fresh=await api('runs');
+  runs=fresh;modal('Run history · '+zone,runList(fresh));break
+ }
  case 'logs':{
  const r=await api('runs/'+id)
  showRun(r)

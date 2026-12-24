@@ -5,6 +5,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
+from . import access_feature
 
 current_user = ContextVar("job_access_user", default=None)
 policy_cache = ContextVar("job_access_policy_cache", default=None)
@@ -42,11 +43,17 @@ def permits(p, user):
 
 
 def visible(c, jid, user=None):
+    if not access_feature.enabled(c):
+        return True
     user = user or current_user.get()
     if not permits(policy(c, jid), user):
         return False
     if not user:
         return True
+    # Deleted jobs retain run records and their explicit policies, but their
+    # resource paths no longer exist to check. Restrict orphan history to admins.
+    if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
+        return user["role"] == "admin"
     from . import resource_access, main
     cache = policy_cache.get()
     key = ("job-resources", jid)
@@ -71,6 +78,8 @@ def require_run(c, rid, user=None):
 
 
 def can_manage(c, jid, user):
+    if not access_feature.enabled(c):
+        return False
     if not user or user["role"] not in ("admin", "network"):
         return False
     if not visible(c, jid, user):
@@ -80,6 +89,7 @@ def can_manage(c, jid, user):
 
 
 def save(c, jid, user, data):
+    access_feature.require(c)
     if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone() or not can_manage(c, jid, user):
         raise HTTPException(404, "Job not found.")
     if data.everyone:
@@ -98,7 +108,7 @@ def save(c, jid, user, data):
         if "admin" in roles or any(accounts[uid] == "admin" for uid in users):
             raise HTTPException(403, "Network users cannot restrict administrators.")
         users.add(user["id"])
-    elif "admin" not in roles:
+    else:
         users.add(user["id"])
     c.execute("INSERT OR REPLACE INTO job_access VALUES(?,?,?,?)",
               (jid, json.dumps(sorted(roles)), json.dumps(sorted(users)), user["role"]))

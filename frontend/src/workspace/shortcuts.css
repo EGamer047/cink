@@ -143,3 +143,6 @@ html .cink-react.cink-react.cink-react .header-tools > .notice-anchor > #notific
  .shortcut-workspace .shortcut-list {height:auto;max-height:30vh}
  .shortcut-editor {padding:10px}
 }
+
+.source-actions button:has(> svg),.directory-row > button:has(> svg) {display:inline-grid;place-items:center;min-width:34px;width:34px;height:34px;padding:6px}
+.source-actions button svg,.directory-row > button svg {width:18px;height:18px}

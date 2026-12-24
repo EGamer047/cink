@@ -5,7 +5,7 @@ import posixpath
 from pathlib import Path
 
 from fastapi import HTTPException
-from . import job_access
+from . import access_feature, job_access
 
 
 def policy(c, kind, rid):
@@ -16,14 +16,15 @@ def policy(c, kind, rid):
 
 
 def manage(c, kind, rid, user):
-    return bool(user and user["role"] in ("admin", "network") and
+    return bool(access_feature.enabled(c) and user and user["role"] in ("admin", "network") and
                 (user["role"] == "admin" or
                  (policy(c, kind, rid)["authority"] != "admin" and job_access.permits(policy(c, kind, rid), user))))
 
 
 def save(c, kind, rid, user, data):
-    table = {"directory": "directories", "source": "connections"}[kind]
-    if not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (rid,)).fetchone() or not manage(c, kind, rid, user):
+    access_feature.require(c)
+    table = {"directory": "directories", "source": "connections", "mount": None}[kind]
+    if (table and not c.execute(f"SELECT 1 FROM {table} WHERE id=?", (rid,)).fetchone()) or not manage(c, kind, rid, user):
         raise HTTPException(404, "Resource not found.")
     if data.everyone:
         c.execute("DELETE FROM resource_access WHERE kind=? AND resource_id=?", (kind, rid))
@@ -65,11 +66,13 @@ def identity(connection):
 
 def remote_settings_allowed(c, settings, path="", recursive=False, user=None):
     user = user or job_access.current_user.get()
-    if not user:
+    if not user or not access_feature.enabled(c):
         return True
     target = remote_path(settings, path)
     ident = identity(settings)
     for row in c.execute("SELECT * FROM resource_access"):
+        if row["kind"] == "mount":
+            continue
         p = {"everyone": False, "roles": json.loads(row["roles"]), "users": json.loads(row["users"]),
              "authority": row["authority"]}
         if job_access.permits(p, user):
@@ -90,7 +93,7 @@ def remote_settings_allowed(c, settings, path="", recursive=False, user=None):
 
 def allowed(c, mounts, kind, rid, path="", recursive=False, user=None):
     user = user or job_access.current_user.get()
-    if not user or not rid:
+    if not user or not rid or not access_feature.enabled(c):
         return True
     target = local_path(mounts, rid, path) if kind == "local" else None
     connection = None
@@ -110,6 +113,11 @@ def allowed(c, mounts, kind, rid, path="", recursive=False, user=None):
         p = {"everyone": False, "roles": json.loads(row["roles"]), "users": json.loads(row["users"]),
              "authority": row["authority"]}
         if job_access.permits(p, user):
+            continue
+        if row["kind"] == "mount":
+            root = local_path(mounts, row["resource_id"], "") if kind == "local" else None
+            if root and overlaps(root):
+                return False
             continue
         if row["kind"] == "source":
             if kind != "remote":

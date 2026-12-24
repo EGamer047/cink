@@ -45,8 +45,10 @@
       button.setAttribute("data-cink-form-key", binding);
     }
   }
-  document.addEventListener("keydown", e => {
-    if (e.repeat || e.isComposing || ["Alt","Shift","Control","Meta","AltGraph"].includes(e.key)) return;
+  const modifierNames = {Control:"Ctrl", Alt:"Alt", Shift:"Shift", Meta:"Meta"};
+  const pendingModifiers = new Set();
+  function handleShortcut(e, tap = "") {
+    if (e.repeat || e.isComposing || (!tap && ["Alt","Shift","Control","Meta","AltGraph"].includes(e.key))) return;
     if (document.querySelector(".driver-active")) return;
     let key = e.key === " " ? "Space" : e.key === "+" ? "Plus" : e.key === "\\" ? "Backslash" : e.key;
     const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Meta"].filter(Boolean);
@@ -55,6 +57,7 @@
       if (key.length === 1) key = mods.length ? key.toUpperCase() : key.toLowerCase();
       key = [...mods, key].join("+");
     }
+    if (tap) key = tap;
     const available = [...actions()].map(([id,button]) => [bindings["form_"+id],button]);
     const find = candidate => available.filter(([binding]) => binding === candidate || binding.startsWith(candidate+" "));
     let candidate = sequence ? sequence+" "+key : key;
@@ -67,7 +70,20 @@
     const exact = matches.find(([binding]) => binding === candidate);
     if (exact) exact[1].click();
     else { sequence = candidate; timer = setTimeout(() => { sequence = ""; }, 1000); }
+  }
+  document.addEventListener("keydown", e => {
+    if (!e.repeat) {
+      if (modifierNames[e.key]) pendingModifiers.add(e.key);
+      else pendingModifiers.clear();
+    }
+    handleShortcut(e);
   }, true);
+  document.addEventListener("keyup", e => {
+    const tap = pendingModifiers.has(e.key) ? modifierNames[e.key] : "";
+    pendingModifiers.delete(e.key);
+    if (tap) handleShortcut(e, tap);
+  }, true);
+  window.addEventListener("blur", () => pendingModifiers.clear());
   let scheduled = false;
   new MutationObserver(() => {
     if (scheduled) return;

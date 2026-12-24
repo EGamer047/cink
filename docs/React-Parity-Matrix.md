@@ -20,6 +20,8 @@ Pages remain disabled by default. “Implemented” means a React implementation
 
 ## Keyboard navigation and workspace tools
 
+[Access controls and shortcut review](Access-Controls-Visual-QA.md) records the latest annotated React and legacy checks, including the global setting, mount access and profile preview.
+
 React and legacy implement the compact workspace tools menu, per-user shortcut configuration and keyboard navigation. [Visual QA](Shortcut-Visual-QA.md) records desktop, tablet and mobile checks, evidence and remaining limits. React and legacy smoke tests passed with disposable data. Legacy dark-theme screenshots and exhaustive role-specific visual comparisons remain unverified. No 99% pixel similarity score has been measured.
 
 ## Local verification

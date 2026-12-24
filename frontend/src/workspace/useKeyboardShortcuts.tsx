@@ -3,7 +3,7 @@ import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
 import {setThemePreference} from "../theme";
-import {defaultShortcuts,extraActions,keyStroke,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+import {defaultShortcuts,extraActions,keyStroke,modifierTaps,ShortcutDialog,type ShortcutMap} from "./shortcuts";
 
 function runTarget(target:string,focus=false) {
  if(target==="theme-switch"){
@@ -68,14 +68,24 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
  useEffect(()=>{
   let sequence="",timer:ReturnType<typeof setTimeout>|undefined;
   function reset(){sequence="";if(timer)clearTimeout(timer)}
-  const handler=(e:KeyboardEvent)=>{
+  const taps=modifierTaps();
+  const handler=(e:KeyboardEvent,tap="")=>{
    const s=state.current;
    if(!s.role||!s.loaded||e.defaultPrevented||e.repeat||e.isComposing||e.getModifierState("AltGraph")||matchMedia("(max-width: 600px)").matches)return;
    const target=e.target as Element|null;
-   const key=keyStroke(e);if(!key)return;
+   const key=tap||keyStroke(e);if(!key)return;
    if(document.querySelector("dialog[open],.driver-active")){reset();return}
    if(target?.closest("input,textarea,select,[contenteditable=true]")){
     const search=s.bindings.search;
+    if(search&&/^(Ctrl|Alt|Shift|Meta) /.test(search)){
+     const candidate=sequence?sequence+" "+key:key;
+     if(search===candidate||search.startsWith(candidate+" ")){
+      reset();
+      if(search===candidate){e.preventDefault();window.dispatchEvent(new Event("cink-open-search"))}
+      else {sequence=candidate;timer=setTimeout(reset,1000)}
+      return;
+     }
+    }
     if(search&&((search.includes("+")&&key===search)||(["Ctrl+K","v k"].includes(search)&&["Ctrl+K","Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)))){
      e.preventDefault();reset();window.dispatchEvent(new Event("cink-open-search"));
     }else reset();
@@ -124,8 +134,13 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    else if(id==="new_folder")requestPageAction("cink-file-new-folder");
    else if(id==="refresh")location.reload();
   };
-  window.addEventListener("keydown",handler);
-  return()=>{window.removeEventListener("keydown",handler);reset()};
+  const down=(e:KeyboardEvent)=>{taps.down(e);handler(e)};
+  const up=(e:KeyboardEvent)=>{const tap=taps.up(e);if(tap)handler(e,tap)};
+  const blur=()=>{taps.reset();reset()};
+  window.addEventListener("keydown",down);
+  window.addEventListener("keyup",up);
+  window.addEventListener("blur",blur);
+  return()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up);window.removeEventListener("blur",blur);blur()};
  },[]);
  return {open,searchBinding:bindings.search,dialog:dialog?<ShortcutDialog bindings={bindings} allowed={allowed} onSave={setBindings} onClose={()=>setDialog(false)}/>:null};
 }

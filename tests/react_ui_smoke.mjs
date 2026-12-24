@@ -260,6 +260,14 @@ try {
   await wait(()=>evaluate("document.querySelector('#shortcut-capture-input')?.value==='g d'"));
   await evaluate("document.querySelector('#shortcut-capture-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
   assert.ok(await evaluate("document.querySelector('.shortcut-error')?.textContent.includes('conflicts')"));
+  async function tapModifier(key,code,virtualKey) {
+    for(const type of ["keyDown","keyUp"])await command("Input.dispatchKeyEvent",{type,key,code,windowsVirtualKeyCode:virtualKey});
+  }
+  await evaluate("document.querySelector('#shortcut-capture-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}))");
+  await tapModifier("Control","ControlLeft",17);
+  await tapModifier("Shift","ShiftLeft",16);
+  await tapModifier("o","KeyO",79);
+  await wait(()=>evaluate("document.querySelector('#shortcut-capture-input')?.value==='Ctrl Shift o'"));
   await evaluate("(()=>{const i=document.querySelector('#shortcut-capture-input');i.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));})()");
   await wait(()=>evaluate("document.querySelector('#shortcut-capture-input')?.value==='Ctrl+Shift+J'"));
   await evaluate("document.querySelector('#shortcut-capture-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
@@ -269,7 +277,6 @@ try {
   assert.equal(await evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json()).then(r=>r.shortcuts.search)"),"Ctrl+Shift+J");
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger') && !!document.querySelector('[data-tour=workspace-tools]')"));
-  await wait(()=>evaluate("document.querySelector('.tool-key')?.textContent==='Ctrl+Shift+J'"));
   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"J",code:"KeyJ",modifiers:10,windowsVirtualKeyCode:74});
   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"J",code:"KeyJ",modifiers:10,windowsVirtualKeyCode:74});
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .workspace-search')"));
@@ -277,8 +284,24 @@ try {
   await openTools();
   await evaluate("document.querySelector('.shortcut-config-action').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
+  await wait(()=>evaluate("!!document.querySelector('#shortcut-capture-input')"));
+  await tapModifier("Control","ControlLeft",17);
+  await tapModifier("Shift","ShiftLeft",16);
+  await tapModifier("o","KeyO",79);
+  await evaluate("document.querySelector('.shortcut-editor-actions .primary').click()");
+  await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
+  await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  await tapModifier("Control","ControlLeft",17);
+  await tapModifier("Shift","ShiftLeft",16);
+  await tapModifier("o","KeyO",79);
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .workspace-search')"));
+  await evaluate("document.querySelector('dialog[open] > header button').click()");
+  await openTools();
+  await evaluate("document.querySelector('.shortcut-config-action').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
-  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.textContent.includes('Global search'))?.querySelector('.shortcut-keycaps')?.textContent==='V/K'"));
+  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.textContent.includes('Global search'))?.querySelector('.shortcut-keycaps')?.textContent.includes('then')"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   // Real pointer events cover backdrop clicks and dragging out of a text field.

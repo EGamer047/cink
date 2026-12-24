@@ -53,6 +53,8 @@ MODIFIER_NAMES.update({"control": "Ctrl", "cmd": "Meta", "command": "Meta", "opt
 
 
 def normalize_stroke(stroke: str) -> str:
+    if stroke.lower() in MODIFIER_NAMES:
+        return MODIFIER_NAMES[stroke.lower()]
     parts = stroke.split("+")
     if not parts or any(not part for part in parts):
         raise ValueError("Use Plus for the + key.")
@@ -87,12 +89,16 @@ def validate_bindings(bindings: dict[str, str]) -> dict[str, str]:
         strokes = value.split()
         if len(strokes) > 3:
             raise ValueError(f"{action}: use at most three keystrokes.")
-        if action.startswith("form_") and not all("+" in stroke for stroke in strokes):
-            raise ValueError(f"{action}: use a modifier with each form shortcut key.")
         try:
             normalized = tuple(normalize_stroke(stroke) for stroke in strokes)
         except ValueError as exc:
             raise ValueError(f"{action}: {exc}") from None
+        if action.startswith("form_") and not all("+" in stroke or stroke in MODIFIERS for stroke in normalized[:-1]):
+            raise ValueError(f"{action}: start form shortcuts with a modifier.")
+        if action.startswith("form_") and len(normalized) > 1 and "+" not in normalized[-1] and normalized[-1] not in MODIFIERS and normalized[-2] not in MODIFIERS:
+            raise ValueError(f"{action}: use a modifier with form shortcuts.")
+        if action.startswith("form_") and len(normalized) == 1 and "+" not in normalized[0] and normalized[0] not in MODIFIERS:
+            raise ValueError(f"{action}: use a modifier with form shortcuts.")
         for other, existing in occupied.items():
             length = min(len(normalized), len(existing))
             if normalized[:length] == existing[:length]:

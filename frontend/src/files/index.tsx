@@ -1,3 +1,4 @@
+import {ActionIcon} from "./ResourceActionIcon";
 import { listenPageAction } from "../pageActions";
 import {useTourSample} from "../onboarding/tourSample";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Legacy API payloads contain heterogeneous fields. */
@@ -19,6 +20,11 @@ function useRows(path:string) {
   const [rows,setRows]=useState<Row[]>([]);
   const [error,setError]=useState("");
   const [version,refresh]=useState(0);
+  useEffect(()=>{
+   const reload=()=>refresh(v=>v+1);
+   window.addEventListener("focus",reload);window.addEventListener("cink-settings-change",reload);
+   return()=>{window.removeEventListener("focus",reload);window.removeEventListener("cink-settings-change",reload)};
+  },[]);
   useEffect(()=>{let active=true; request(path).then(d=>{if(active){setRows(Array.isArray(d)?d:[]);setError("");}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[path,version]);
   return {rows,error,reload:()=>refresh(v=>v+1)};
 }
@@ -49,7 +55,7 @@ export function SourcesPage(){
  <ErrorText error={list.error||error}/>
  {!rows.length&&<div className="source-empty"><ProtocolIcon protocol="remote"/><b>No remote sources</b><small>Add an account to use its folders in Cink.</small></div>}
  {rows.map(r=><div className="source-row" id={example?undefined:"source-"+r.id} key={r.id} inert={example||undefined}><ProtocolIcon protocol={r.protocol}/><div className="source-grow"><b>{r.name}</b><small>{String(r.protocol).toUpperCase()} · {r.host}:{r.port}{r.path}</small><small>Credentials saved · {r.username}</small></div><div className="source-actions">
- <button onClick={()=>setEdit(r)}>Edit</button><button disabled={!!busy} onClick={()=>void test(r)}>{busy===r.id?"Testing…":"Test connection"}</button><button className="bad" onClick={()=>setRemove(r)}>Remove</button>{r.can_manage_access&&<button type="button" data-resource-access="source" data-resource-id={r.id}>Access controls</button>}</div></div>)}
+ <button aria-label="Edit source" title="Edit" onClick={()=>setEdit(r)}><ActionIcon name="edit"/></button><button aria-label="Remove source" title="Remove" className="bad" onClick={()=>setRemove(r)}><ActionIcon name="remove"/></button><button aria-label="Test connection" title="Test connection" disabled={!!busy} onClick={()=>void test(r)}><ActionIcon name="test"/></button>{r.can_manage_access&&<button type="button" data-resource-access="source" data-resource-id={r.id} aria-label="Access controls" title="Access controls"><ActionIcon name="access"/></button>}</div></div>)}
  </article>
  <article data-tour="source-local" className="source-card"><header><h2>Local source</h2><span className="source-badge paused">Built in</span></header><p>Uses folders mounted into the app by the host. Select a mount and root folder in Cink Directories.</p><button onClick={()=>{window.location.href="/ui/directories"}}>Manage local directories</button></article>
  {review&&<Modal title="Review SSH server key" onClose={()=>{reviewResult.current?.(false);setReview("")}}><p>{review}</p><footer className="source-review-footer"><button onClick={()=>{reviewResult.current?.(false);setReview("")}}>Cancel</button><button className="primary" onClick={()=>{reviewResult.current?.(true);setReview("")}}>Confirm</button></footer></Modal>}

@@ -1,5 +1,7 @@
 # Keyboard shortcuts
 
+The editor shows `+` for keys held together and `then` for steps pressed and released in order. For example, `Ctrl + Shift + O` is a held chord, while `Ctrl then Shift then O` uses three separate presses. Navigation such as `G then D` also uses separate presses. Both styles can be configured in the editor. Browser and operating-system shortcuts may be intercepted before Cink receives them.
+
 ## Form actions
 
 The following shortcuts activate the corresponding visible, enabled button in the current dialog or focused form. Edit them under Configure shortcuts → Forms. Each keystroke must include a modifier.

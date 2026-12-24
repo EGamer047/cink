@@ -120,3 +120,6 @@
  .settings-panel .avatar-settings {flex-wrap:wrap;align-items:center}
  .settings-panel .avatar-settings .avatar-preview {width:72px;height:72px;align-self:auto}
 }
+
+.settings-panel .avatar-settings .avatar-preview {width:64px!important;height:64px!important;min-width:64px;flex:0 0 64px!important;align-self:center!important;aspect-ratio:1;display:block;position:relative}
+.settings-panel .avatar-settings .profile-avatar {display:block!important;width:100%!important;height:100%!important;position:absolute;inset:0;object-fit:cover}

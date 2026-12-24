@@ -1,6 +1,6 @@
 # SQLite database schema
 
-Reference for schema version 27. The baseline was generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
+Reference for schema version 28. The baseline was generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
 
 ## Relationships
 
@@ -514,7 +514,7 @@ CREATE TABLE user_login_events (
 
 ### `resource_access`
 
-Role and account restrictions for saved directories and sync sources. Missing rows grant everyone access.
+Role and account restrictions for saved directories, sync sources and mounted storage. Missing rows grant everyone access.
 
 | Column | Type | Nullable | Default | Primary key position |
 | --- | --- | --- | --- | --- |
@@ -528,7 +528,7 @@ Role and account restrictions for saved directories and sync sources. Missing ro
 
 ```sql
 CREATE TABLE resource_access (
-    kind TEXT NOT NULL CHECK(kind IN ('directory','source')),
+    kind TEXT NOT NULL CHECK(kind IN ('directory','source','mount')),
     resource_id TEXT NOT NULL, roles TEXT NOT NULL, users TEXT NOT NULL,
     authority TEXT NOT NULL CHECK(authority IN ('network','admin')),
     PRIMARY KEY(kind,resource_id));
