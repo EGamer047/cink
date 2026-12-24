@@ -55,7 +55,7 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
  const captureRef=useRef<HTMLInputElement>(null);
  const editButtonRef=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(editing)captureRef.current?.focus()},[editing]);
- const groups=["Navigation","Sync Operations","File Manager","General","Dashboard","Settings","Workspace actions"];
+ const groups=["Navigation","Sync Operations","File Manager","General","Dashboard","Settings","Workspace actions","Forms"];
  const filtered=shortcutActions.filter(a=>allowed.includes(a.id)&&(tab==="All"||a.group===tab)&&[a.label,a.group,draft[a.id]].join(" ").toLowerCase().includes(query.toLowerCase()));
  function finish(clear=false){
   if(!editing)return;

@@ -28,6 +28,13 @@ class ShortcutValidation(unittest.TestCase):
         self.assertEqual(normalize_stroke("?"), "?")
         self.assertEqual(normalize_stroke("cmd+arrowleft"), "Meta+ArrowLeft")
 
+    def test_form_bindings_require_modifiers(self):
+        self.assertEqual(validate_bindings(DEFAULTS)["form_save"], "Alt+Shift+S")
+        for binding in ("s", "Alt+S n"):
+            with self.subTest(binding=binding), self.assertRaises(ValueError):
+                validate_bindings({**DEFAULTS, "form_save": binding})
+        self.assertEqual(validate_bindings({**DEFAULTS, "form_save": ""})["form_save"], "")
+
     def test_conflicts_and_invalid_input(self):
         for value in ("g d", "g", "Ctrl+Ctrl+K", "notakey", "a b c d", "Ctrl+"):
             with self.subTest(value=value), self.assertRaises(ValueError):

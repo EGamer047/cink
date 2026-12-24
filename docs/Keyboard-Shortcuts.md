@@ -1,5 +1,20 @@
 # Keyboard shortcuts
 
+## Form actions
+
+The following shortcuts activate the corresponding visible, enabled button in the current dialog or focused form. Edit them under Configure shortcuts → Forms. Each keystroke must include a modifier.
+
+| Action | Default |
+| --- | --- |
+| Cancel | `Alt+Shift+C` |
+| Next | `Alt+Shift+N` |
+| Advanced form | `Alt+Shift+A` |
+| Save | `Alt+Shift+S` |
+| Back | `Alt+Shift+B` |
+| Apply | `Alt+Shift+P` |
+
+Form shortcuts use the same account preferences and conflict validation as workspace shortcuts. They are inactive in the shortcut editor and during guided tours.
+
 ## File selection shortcuts
 
 | Action | Default |

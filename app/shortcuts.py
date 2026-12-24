@@ -87,6 +87,8 @@ def validate_bindings(bindings: dict[str, str]) -> dict[str, str]:
         strokes = value.split()
         if len(strokes) > 3:
             raise ValueError(f"{action}: use at most three keystrokes.")
+        if action.startswith("form_") and not all("+" in stroke for stroke in strokes):
+            raise ValueError(f"{action}: use a modifier with each form shortcut key.")
         try:
             normalized = tuple(normalize_stroke(stroke) for stroke in strokes)
         except ValueError as exc:

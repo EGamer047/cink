@@ -2,9 +2,14 @@ import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from
 import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
+import {setThemePreference} from "../theme";
 import {defaultShortcuts,extraActions,keyStroke,ShortcutDialog,type ShortcutMap} from "./shortcuts";
 
 function runTarget(target:string,focus=false) {
+ if(target==="theme-switch"){
+  setThemePreference(localStorage.getItem("theme")==="dark"?"light":"dark");
+  return;
+ }
  if(target.startsWith("job-")){
   window.dispatchEvent(new CustomEvent("cink-job-shortcut",{detail:target.slice(4)}));
   return;
@@ -28,6 +33,9 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
  const [bindings,setBindings]=useState<ShortcutMap>(defaultShortcuts),[dialog,setDialog]=useState(false);
  const [loaded,setLoaded]=useState(false);
  const [attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+  if(loaded)window.dispatchEvent(new CustomEvent("cink-form-bindings",{detail:bindings}));
+ },[loaded,bindings]);
  useEffect(()=>{
   if(!role)return;
   let live=true;
@@ -74,7 +82,7 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
     return;
    }
    // Page-specific actions are available only where their controls exist.
-   const ids=s.allowed.filter(id=>id==="new_job"?s.current==="sync":id==="upload"||id==="new_folder"?s.current==="files":true);
+   const ids=s.allowed.filter(id=>!id.startsWith("form_")&&(id==="new_job"?s.current==="sync":id==="upload"||id==="new_folder"?s.current==="files":true));
    const entries=ids.map(id=>[id,s.bindings[id]] as const).filter(([,v])=>!!v);
    const matches=(candidate:string)=>entries.filter(([,v])=>v===candidate||v.startsWith(candidate+" "));
    let candidate=sequence?sequence+" "+key:key;

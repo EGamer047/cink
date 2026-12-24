@@ -6,7 +6,7 @@
   ['search','Global search','General'],['shortcuts','Open shortcut help','General'],['sidebar','Toggle sidebar','General'],['refresh','Refresh current page','General']
  ];
  const glyphs={tools:'M5 12h.01M12 12h.01M19 12h.01',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M9 8a3 3 0 1 1 5 3c-2 1-2 2-2 4m0 3h.1',keys:'M2 6h20v12H2zM5 9h1m3 0h1m3 0h1m3 0h2M5 12h14M8 15h8',down:'M6 9l6 6 6-6'};
- const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(k==='tools'?'<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></g>':'<path d="'+(glyphs[k]||paths[k])+'"/>')+'</svg>';
+ const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(k==='tools'?'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z':(glyphs[k]||paths[k]))+'"/></svg>';
  let bindings={...defaults},loaded=false,menu,trigger,sequence='',timer,sessionVersion=0,extra=[];
  const mobile=()=>matchMedia('(max-width:600px)').matches;
  const allowed=id=>{
@@ -40,7 +40,7 @@
     extra=r.actions;Object.assign(defaults,r.defaults);
     actions.push(...extra.map(a=>[a.id,a.label,a.group]));
    }
-   bindings=r.shortcuts;loaded=true;updateHint();
+   bindings=r.shortcuts;loaded=true;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));
   }}catch{}
  }
  function navigate(id){
@@ -125,7 +125,7 @@
   const d=dialog('Keyboard shortcuts','<div class="legacy-shortcut-body"><p>View and customize keyboard shortcuts for Cink</p><input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts…"><div class="legacy-shortcut-tabs"></div><div class="legacy-shortcut-workspace"><div class="legacy-shortcut-list"></div><div class="legacy-shortcut-editor" role="region" aria-label="Shortcut editor"></div></div><footer><small>Changes are saved to your account.</small><button type="button" data-reset>Reset to default</button><button type="button" class="primary" data-save>Save shortcuts</button></footer></div>');
   const body=d.querySelector('.legacy-shortcut-body'),tabs=body.querySelector('.legacy-shortcut-tabs'),list=body.querySelector('.legacy-shortcut-list'),editor=body.querySelector('.legacy-shortcut-editor'),save=body.querySelector('[data-save]');
   let err;
-  const groups=['All','Navigation','Sync Operations','File Manager','General','Dashboard','Settings','Workspace actions'];
+  const groups=['All','Navigation','Sync Operations','File Manager','General','Dashboard','Settings','Workspace actions','Forms'];
   function draw(){
    tabs.innerHTML=groups.map(g=>'<button type="button" aria-pressed="'+(group===g)+'" data-group="'+esc(g)+'">'+esc(g)+'</button>').join('');
    const visible=actions.filter(([id,label,g])=>allowed(id)&&(group==='All'||group===g)&&(label+' '+g+' '+draft[id]).toLowerCase().includes(query.toLowerCase()));
@@ -157,7 +157,7 @@
    else if(b.hasAttribute('data-reset')){draft={...defaults};editing='';err.textContent='';draw()}
    else if(b===save){
     const issue=conflict(draft);if(issue){err.textContent=issue;return}
-    save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
+    save.disabled=true;try{const r=await api('preferences/shortcuts','PUT',{shortcuts:draft});bindings=r.shortcuts;updateHint();window.dispatchEvent(new CustomEvent('cink-form-bindings',{detail:bindings}));d.close()}catch(ex){err.textContent=ex.message;save.disabled=false}
    }
   });
   editor.addEventListener('keydown',e=>{
@@ -201,12 +201,12 @@
   const header=$('main > header'),notice=$('#notification-button'),theme=$('#theme'),profile=$('#profile-button'),logout=$('#logout-button');
   if(!header||!notice)return;
   const wrap=document.createElement('div');wrap.className='legacy-header-tools';
-  wrap.innerHTML='<button type="button" class="legacy-tools-trigger" aria-label="Workspace tools" aria-expanded="false" aria-controls="legacy-tools-menu">'+svg('tools')+svg('down')+'</button><div id="legacy-tools-menu" class="legacy-tools-menu" hidden></div>';
-  header.insertBefore(wrap,$('#action'));menu=wrap.querySelector('.legacy-tools-menu');trigger=wrap.querySelector('button');
+  wrap.innerHTML='<button type="button" class="legacy-tools-trigger" aria-label="Workspace tools" aria-expanded="false" aria-controls="legacy-tools-menu">'+svg('tools')+'</button><div id="legacy-tools-menu" class="legacy-tools-menu" hidden></div>';
+  header.insertBefore(wrap,$('#action'));header.insertBefore(notice,wrap);menu=wrap.querySelector('.legacy-tools-menu');trigger=wrap.querySelector('button');
   function item(label,k,fn){const b=document.createElement('button');b.type='button';b.innerHTML=svg(k)+'<span>'+esc(label)+'</span>';b.onclick=()=>{closeMenu(true);fn()};return b}
   const search=item('Global search','search',searchDialog);search.innerHTML+='<kbd data-shortcut-hint></kbd>';
   const tutorial=item('Tutorial & onboarding','help',help);tutorial.dataset.shortcutTutorial='';
-  menu.append(search,tutorial,notice,theme);
+  menu.append(search,tutorial);theme.hidden=true;theme.style.display="none";
   notice.addEventListener('click',()=>closeMenu());
   const divider=document.createElement('div');divider.className='legacy-tools-divider';menu.append(divider);
   const config=item('Configure shortcuts','keys',configDialog);config.classList.add('legacy-config-action');menu.append(config,profile,logout);
@@ -237,7 +237,7 @@
    sequence='';return;
   }
   const k=key(e);if(!k)return;
-  const entries=Object.entries(bindings).filter(([id,v])=>v&&allowed(id)&&(id==='new_job'?page===1:id==='upload'||id==='new_folder'?page===5:true));
+  const entries=Object.entries(bindings).filter(([id,v])=>v&&!id.startsWith('form_')&&allowed(id)&&(id==='new_job'?page===1:id==='upload'||id==='new_folder'?page===5:true));
   const match=s=>entries.filter(([,v])=>v===s||v.startsWith(s+' '));
   let candidate=sequence?sequence+' '+k:k,found=match(candidate);
   if(!found.length&&sequence){sequence='';candidate=k;found=match(k)}
