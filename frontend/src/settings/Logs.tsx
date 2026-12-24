@@ -5,16 +5,17 @@ import {useEffect,useState} from "react";
 import {Box,Flex,Input,Stack,Text} from "@chakra-ui/react";
 import {apiRequest} from "../api";
 import {RunDetails,stampRun} from "../workspace";
+import {startSettingsPolling,useSettingsSectionActivity} from "./sectionActivity";
 type Entry={ts?:number;start?:number;level?:string;message?:string;status?:string;job_id?:string;id?:string;[key:string]:unknown};
 type Item={time:number;type:"events"|"runs";level:string;text:string;id?:string};
 export function Logs() {
+ const active=useSettingsSectionActivity();
  const [kind,setKind]=useState("all"),[events,setEvents]=useState<Entry[]>([]),[runs,setRuns]=useState<Entry[]>([]),[filter,setFilter]=useState(""),[size,setSize]=useState(20),[page,setPage]=useState(0),[error,setError]=useState(""),[jobs,setJobs]=useState<{id:string;name:string}[]>([]),[clock,setClock]=useState({timezone:"UTC",clock_hours:"24",clock_date:"short"});
  async function load(){try{const [a,b,j,c]=await Promise.all([apiRequest<Entry[]>("logs"),apiRequest<Entry[]>("logs/runs"),apiRequest<{id:string;name:string}[]>("jobs"),apiRequest<{timezone:string;clock_hours:string;clock_date:string}>("settings")]);setClock(c);setEvents(a);setRuns(b);setJobs(j);setError("")}catch(e){setError((e as Error).message)}}
  useEffect(()=>{
-  void load();
-  const timer=setInterval(()=>{if(!document.hidden&&!document.querySelector("dialog[open]"))void load()},5000);
-  return()=>clearInterval(timer);
- },[]);
+  if(!active)return;
+  return startSettingsPolling(()=>{void load()},()=>!document.hidden&&!document.querySelector("dialog[open]"));
+ },[active]);
  const items:Item[]=[...events.map(e=>({time:e.ts||0,type:"events" as const,level:e.level||"info",text:friendlyEvent(e.message||"",jobs)})),...runs.map(e=>({time:e.start||0,type:"runs" as const,level:e.status||"",text:jobs.find(j=>j.id===e.job_id)?.name||"Deleted sync job",id:e.id}))];
  const filtered=items.filter(e=>(kind==="all"||kind===e.type||kind==="errors"&&["error","interrupted"].includes(e.level))&&(e.text+" "+e.level).toLowerCase().includes(filter.toLowerCase())).sort((a,b)=>b.time-a.time);
  const pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(page,pages-1);

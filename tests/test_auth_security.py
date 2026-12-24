@@ -1,15 +1,39 @@
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
 from app import auth, main
 from app import admin
+from app import auth_routes
+from app.database import connect
+from fastapi import HTTPException
 import test_foundation as foundation
 
 
 class AuthSecurity(unittest.TestCase):
     setUp = foundation.Foundation.setUp
+
+    def test_success_does_not_clear_other_clients_global_throttle(self):
+        with foundation.server():
+            get_db = lambda: connect(self.db)
+            with get_db() as c:
+                c.execute("DELETE FROM auth_attempts")
+            for client in range(11):
+                request = SimpleNamespace(client=SimpleNamespace(host=f"fixture-{client}"))
+                for _ in range(9):
+                    auth_routes.throttle(get_db, request)
+            successful = SimpleNamespace(client=SimpleNamespace(host="successful-fixture"))
+            key = auth_routes.throttle(get_db, successful)
+            auth_routes.clear_attempts(get_db, key)
+            with get_db() as c:
+                row = c.execute("SELECT count FROM auth_attempts WHERE key='global:login'").fetchone()
+                self.assertEqual(row[0] if row else 0, 99)
+            auth_routes.throttle(get_db, successful)
+            with self.assertRaises(HTTPException) as raised:
+                auth_routes.throttle(get_db, successful)
+            self.assertEqual(raised.exception.status_code, 429)
 
     def test_host_and_browser_security_headers(self):
         with foundation.server(authenticated=False) as request:

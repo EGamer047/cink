@@ -18,6 +18,22 @@ class Scheduling(unittest.TestCase):
         self.job = dict(name="Scheduled", source_type="local", source_mount="media",
                         source_path="source", dest_mount="media", dest_path="target")
 
+    def test_hourly_repeat_window(self):
+        trigger = CronTrigger.from_crontab("30 2-23/4 * * mon", timezone="UTC")
+        now = datetime(2026, 12, 21, 0, tzinfo=timezone.utc)
+        fires = []
+        previous = None
+        for _ in range(7):
+            previous = trigger.get_next_fire_time(previous, now)
+            fires.append(previous)
+            now = previous
+        self.assertEqual([d.hour for d in fires[:6]], [2, 6, 10, 14, 18, 22])
+        self.assertTrue(all(d.minute == 30 for d in fires))
+        self.assertEqual(fires[6].day, 28)
+        CronTrigger.from_crontab("30 9 * * *", timezone="UTC")
+        with self.assertRaises(ValueError):
+            CronTrigger.from_crontab("30 */59 * * *", timezone="UTC")
+
     def test_interval_survives_refresh_timezone_and_restart(self):
         with foundation.server() as request:
             jid = request("POST", "/api/jobs", json=self.job | {"interval": 3600}).json()["id"]

@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -177,6 +177,14 @@ def initialize(path, cipher):
         if version < 24:
             connection.execute("ALTER TABLE automation_tokens ADD COLUMN created_by TEXT")
             connection.execute("PRAGMA user_version = 24")
+
+        if version < 25:
+            # Preserve failures already recorded in the retained login history.
+            # The request throttle uses auth_attempts independently of this total.
+            connection.execute("""UPDATE owner SET failed_attempts=max(failed_attempts,
+                (SELECT count(*) FROM user_login_events e
+                 WHERE e.user_id=owner.id AND e.status='failed'))""")
+            connection.execute("PRAGMA user_version = 25")
 
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'

@@ -345,7 +345,7 @@ export function RunDetails({id,label,onOpen,onClose,autoOpen=false}:{id:string;l
  try{if(run?.summary)summary=typeof run.summary==="string"?JSON.parse(run.summary):run.summary as Record<string,unknown>}catch{/* unavailable summary */}
  const progress=summary.progress as Record<string,unknown>|undefined;
  return <>{!autoOpen&&<button className="link run-status-link" data-status={label} onClick={()=>void open()}>{label}</button>}
- {createPortal(<dialog className="dashboard-dialog" ref={dialog} onClose={onClose}>
+ {createPortal(<dialog aria-label={`Run details: ${jobName}`} className="dashboard-dialog" ref={dialog} onClose={onClose}>
  <header><h2>{jobName}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body">{error?<p role="alert">{error}</p>:run?<>
  <p>{runLabel(String(run.status))} · {stampRun(Number(run.end||run.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
@@ -427,7 +427,7 @@ function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress
   runId.current=progress?.run_id;setCurrent(progress);setFinished(null);dialog.current?.showModal();setOpen(true);
  }
  return <>{!autoOpen&&<Button size="sm" variant="outline" onClick={show}>Progress</Button>}
- {createPortal(<dialog ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
+ {createPortal(<dialog aria-label={`Run progress: ${job.name}`} ref={dialog} className="dashboard-dialog live-progress-dialog" onClose={()=>{setOpen(false);onClose?.()}}>
  <header><h2>{job.name}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body progress-content">
  {finished?<><p>{runLabel(String(finished.status))} · {stampRun(Number(finished.end||finished.start),getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)} · {getDisplayClock().timezone}</p>
@@ -445,7 +445,7 @@ function HistoryButton({compact=false}:{compact?:boolean}){
  const [jobs,setJobs]=useState<Job[]>([]);
  async function open(){dialog.current?.showModal();try{const [r,j]=await Promise.all([request<Run[]>("runs"),request<Job[]>("jobs")]);setRuns(r);setJobs(j)}catch(e){setError((e as Error).message)}}
  return <><button data-tour={!compact?"sync-history":undefined} className={compact?"compact-tool":"link history-link"} aria-label={compact?"History":undefined} title={compact?"History":undefined} onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/><span className={compact?"tool-label":undefined}>History</span></button>
- <dialog ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
+ <dialog aria-label="Run history" ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
  {!runs.length&&<p>No recent activity</p>}</div></dialog></>
 }
@@ -519,7 +519,7 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  const [progressOpen,setProgressOpen]=useState(false);
  const [logOpen,setLogOpen]=useState(false);
  const source=jobLocation(job,"source",locations),dest=jobLocation(job,"dest",locations);
- return createPortal(<dialog ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
+ return createPortal(<dialog aria-label={`Sync job details: ${job.name}`} ref={dialog} className="dashboard-dialog job-detail-dialog" onCancel={onClose}><header><h2>{job.name}</h2><button aria-label="Close" onClick={onClose}><CloseIcon/></button></header>
  <div className="dashboard-dialog-body"><div className="job-detail-info">
  {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
  ["Schedule",schedule(job),getDisplayClock().timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],

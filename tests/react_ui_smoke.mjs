@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomBytes, createHmac } from "node:crypto";
 import { createServer } from "node:net";
 import assert from "node:assert/strict";
+import { cleanupIsolatedRun, closeIsolatedBrowser } from "./isolated_process_cleanup.mjs";
 
 const root=await mkdtemp(join(tmpdir(),"cink-react-smoke-"));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -46,7 +47,10 @@ try {
     const id=++sequence;
     const result=new Promise(r=>pending.set(id,r));
     ws.send(JSON.stringify({id,method,params}));
-    const reply=await Promise.race([result,sleep(method==="Page.captureScreenshot"?20000:7000).then(()=>{pending.delete(id);throw Error("Browser command timed out: "+method);})]);
+    let timer;
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{pending.delete(id);reject(Error("Browser command timed out: "+method));},method==="Page.captureScreenshot"?20000:7000);});
+    let reply;
+    try { reply=await Promise.race([result,timeout]); } finally { clearTimeout(timer); }
     if(reply.error)throw Error(reply.error.message);
     return reply.result;
   }
@@ -216,6 +220,7 @@ try {
     await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="+JSON.stringify(button)+").click()");
     try {await wait(()=>evaluate("document.querySelector('dialog[open]')?.textContent.includes("+JSON.stringify(title)+")"));}
     catch(e){console.error("Backdrop test",page,await evaluate("[...document.querySelectorAll('dialog')].map(d=>({open:d.open,html:d.outerHTML.slice(0,450)}))"),await evaluate("document.body.innerText.slice(-2000)"));throw e;}
+    if(page!=="sync")assert.ok(await evaluate("(()=>{const d=document.querySelector('dialog[open]'),id=d.getAttribute('aria-labelledby');return !!id&&document.getElementById(id)?.textContent=== "+JSON.stringify(title)+"})()"),title+" needs an accessible name");
     const rect=await evaluate("(()=>{const d=document.querySelector('dialog[open]'),i=d.querySelector('input:not([type=checkbox])'),r=i.getBoundingClientRect(),b=d.getBoundingClientRect();return {x:r.x+12,y:r.y+r.height/2,left:r.left-b.left,right:b.right-r.right}})()");
     if(page==="users")assert.ok(Math.abs(rect.left-rect.right)<=2,"Unequal form padding: "+JSON.stringify(rect));
     const mouse=(type,x,y,buttons)=>command("Input.dispatchMouseEvent",{type,x,y,button:type==="mouseMoved"?"none":"left",buttons,clickCount:1});
@@ -230,6 +235,8 @@ try {
   await checkBackdrop("directories","Add directory","Add directory");
   await checkBackdrop("sources","Add source","Add source");
   await checkBackdrop("users","Add user","Add user");
+  assert.ok(await evaluate("(async()=>{const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({username:'smoke-managed-user',password:'isolated-test-password',role:'general'})});return r.ok})()"),"Create disposable user for account actions");
+  await command("Page.navigate",{url:url+"/ui/users"});
   for(const label of ["Edit access","Reset password","Delete"]) {
     await wait(()=>evaluate("[...document.querySelectorAll('.users-actions button')].some(b=>b.textContent.trim()==="+JSON.stringify(label)+")"));
     await evaluate("[...document.querySelectorAll('.users-actions button')].find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
@@ -549,6 +556,22 @@ try {
     assert.equal(await evaluate("document.querySelector('dialog.backup-password-dialog[open] input[name=old_password]').type"),"text");
     await evaluate("document.querySelector('dialog[open] button[aria-label=Close]').click()");
   }
+  // Compare the actual Settings layout at identical desktop viewport sizes.
+  for(const width of [1440,900]) {
+    await command("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+    const geometry=async(ui)=>{
+      const address=ui==="legacy"?url+"/?ui=legacy&case=geometry-"+width+"#settings/general":url+"/ui/settings?case=geometry-"+width+"#general";
+      await command("Page.navigate",{url:address});
+      const nav=ui==="legacy"?".settings-tabs":".react-settings-tabs";
+      await wait(()=>evaluate("location.href==="+JSON.stringify(address)+" && !!document.querySelector('#settings-panel') && !!document.querySelector("+JSON.stringify(nav)+") && document.querySelector('#settings-panel').textContent.includes('General')"));
+      return evaluate("(()=>{const r=e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height}};return {title:r(document.querySelector('main > header h1')),tabs:r(document.querySelector("+JSON.stringify(nav)+")),panel:r(document.querySelector('#settings-panel'))}})()");
+    };
+    const legacy=await geometry("legacy"),react=await geometry("react");
+    assert.ok(Math.abs(react.title.height-legacy.title.height)<=3,"Settings title wraps: "+JSON.stringify({width,legacy,react}));
+    assert.ok(Math.abs(react.panel.width-legacy.panel.width)<=4,"Settings panel width differs: "+JSON.stringify({width,legacy,react}));
+    const gap=g=>g.panel.y-g.tabs.y-g.tabs.height;
+    assert.ok(Math.abs(gap(react)-gap(legacy))<=4,"Settings panel spacing differs: "+JSON.stringify({width,legacy,react}));
+  }
   await setCritical(true);
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('#network-chart') && document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
@@ -629,7 +652,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.theme-controls')"));
   await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].find(b=>b.textContent==='User Profile').click()");
   await wait(()=>evaluate("!!document.querySelector('.profile-role')"));
-  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.5')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.6')"));
   assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
   await command("Page.navigate",{url:url+"/ui/sync"});
   await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));
@@ -673,8 +696,9 @@ try {
     }
   }
   }
-  console.log(process.env.CINK_ONBOARDING_ONLY?"Onboarding desktop/mobile checks passed.":"React and legacy smoke checks passed. Screenshots:",root);
+  console.log(process.env.CINK_ONBOARDING_ONLY?"Onboarding desktop/mobile checks passed.":"React and legacy smoke checks passed.");
 } finally {
-  ws?.close();edge?.kill();server.kill();
+  await closeIsolatedBrowser(ws);
+  await cleanupIsolatedRun(root, "cink-react-smoke-", [edge, server], process.env.CINK_SMOKE_EVIDENCE_DIR);
 }
 

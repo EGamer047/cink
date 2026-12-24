@@ -174,6 +174,8 @@ main > header #profile-button .profile-avatar { display:block; width:100%; heigh
 
 /* Keep scrollbar thumbs clear of content in every scrollable surface. */
 @supports selector(::-webkit-scrollbar) {
+ html[data-cink-theme]::-webkit-scrollbar {width:8px;height:8px}
+ html[data-cink-theme]::-webkit-scrollbar-thumb {border:2px solid var(--cink-card);border-radius:20px}
  html[data-cink-theme], html[data-cink-theme] * {
   scrollbar-width: auto;
   scrollbar-color: auto;
@@ -209,8 +211,18 @@ html[data-cink-theme] :is(input:not([type]), input[type="text"], input[type="pas
 
 /* Match the legacy viewport gutter while retaining wider internal scrollbars. */
 @supports selector(::-webkit-scrollbar) {
+ html[data-cink-theme] {scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 45%,var(--card)) transparent}
  html[data-cink-theme]::-webkit-scrollbar {width:8px;height:8px}
  html[data-cink-theme]::-webkit-scrollbar-thumb {border:2px solid var(--card);border-radius:20px}
+}
+
+/* Keep workspace titles on one line beside the desktop controls. */
+@media(min-width:871px) {
+ .cink-react .workspace-header h1 {flex:none;white-space:nowrap}
+}
+@media(min-width:871px) and (max-width:950px) {
+ .cink-react .workspace-header {gap:5px}
+ .cink-react .workspace-header:has(.source-header-action) {flex-wrap:wrap}
 }
 
 /* Align navigation row rhythm with the legacy workspace. */

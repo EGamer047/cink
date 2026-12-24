@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {createServer} from "node:net";
 import {randomBytes} from "node:crypto";
+import {cleanupIsolatedRun,closeIsolatedBrowser} from "../tests/isolated_process_cleanup.mjs";
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const root=await mkdtemp(join(tmpdir(),"cink-parity-"));
@@ -218,4 +219,4 @@ try{
  }
  }
  console.log("Evidence:",evidence);
-}finally{ws?.close();edge.kill();server.kill()}
+}finally{await closeIsolatedBrowser(ws);await cleanupIsolatedRun(root,"cink-parity-",[edge,server]);}

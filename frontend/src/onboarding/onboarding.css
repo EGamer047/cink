@@ -93,6 +93,26 @@
 @media(max-width:420px){
  html .cink-react.cink-react.cink-react main > .workspace-header .cink-tour-help > button{width:32px;height:32px;padding:6px}
 }
+
+/* Keep the clock below the compact action row when all controls fit. */
+@media(min-width:366px) and (max-width:600px){
+ html .cink-react.cink-react.cink-react main > .workspace-header{
+  grid-template-columns:32px minmax(0,1fr) repeat(6,32px)!important;
+  grid-template-areas:"menu title search notifications theme profile logout help" "clock clock clock clock clock clock clock clock"!important;
+  gap:4px!important;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > h1{
+  font-size:18px;white-space:normal;overflow-wrap:normal;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > :is(#menu,#theme,#profile-button,#logout-button,button[aria-label="Global search"]),
+ html .cink-react.cink-react.cink-react main > .workspace-header > .notice-anchor > #notification-button,
+ html .cink-react.cink-react.cink-react main > .workspace-header .cink-tour-help > button{
+  width:32px!important;height:32px!important;min-width:32px!important;max-width:32px!important;max-height:32px!important;padding:4px!important;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > .source-header-action{
+  grid-column:1/-1!important;grid-row:3!important;
+ }
+}
 .cink-tour-actual-wizard{
  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
  width:min(600px,calc(100vw - 40px));max-height:75dvh;overflow:auto;

@@ -403,11 +403,16 @@ html body .react-settings-layout .settings-backup-fields .chakra-native-select__
 
 /* Match the legacy navigation-to-panel spacing and nested surfaces. */
 .react-settings-layout .react-settings-tabs {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   padding-bottom: 8px;
   gap: 5px;
+  border-bottom: 1px solid var(--cink-edge);
+}
+.react-settings-layout .settings-sticky-nav .react-settings-tabs {
+  border-bottom: 1px solid var(--cink-edge);
 }
 .react-settings-layout .react-settings-tabs button {
+  min-height: 42px;
   font-weight: 500;
   font-size: 14px;
   color: var(--cink-soft);

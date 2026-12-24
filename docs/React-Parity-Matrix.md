@@ -22,7 +22,7 @@ Pages remain disabled by default. “Implemented” means a React implementation
 
 From the repository root, run `python -m unittest discover -s tests -v`. In `frontend`, run `pnpm install --frozen-lockfile --ignore-scripts`, `pnpm run build`, `pnpm run lint` and `pnpm run test`. The build writes `app/react-static`.
 
-On Windows, run `node tests/react_ui_smoke.mjs` from the repository root. It creates a temporary database, credential key, media folder and Edge profile. Screenshots are written to the temporary directory printed by the test. Set `CINK_TEST_PYTHON` or `CINK_TEST_EDGE` to override executable paths.
+On Windows, run `node tests/react_ui_smoke.mjs` from the repository root. It creates a temporary database, credential key, media folder and Edge profile and removes them on completion. Set `CINK_SMOKE_EVIDENCE_DIR` to retain screenshots in a chosen directory. Set `CINK_TEST_PYTHON` or `CINK_TEST_EDGE` to override executable paths.
 
 For an isolated local server, configure a disposable `APP_DATA_DIR`, `CREDENTIAL_KEY_FILE` and `SYNC_MOUNTS`, then start `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`. Use `CINK_UI=react` and `CINK_UI_PAGES=dashboard` to test one page. Use `CINK_UI=legacy` for full UI rollback. The legacy page link remains available in the React shell. Restart after changing environment variables.
 

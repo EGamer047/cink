@@ -3,10 +3,49 @@ import unittest
 import requests
 import test_foundation as foundation
 from app import auth
+from app.database import connect, initialize
 
 
 class UserAccessQA(unittest.TestCase):
     setUp = foundation.Foundation.setUp
+
+    def test_failed_password_count_survives_successful_login(self):
+        with foundation.server() as admin, requests.Session() as client:
+            client.trust_env = False
+            client.headers["X-Cink-Request"] = "1"
+            base = admin("GET", "/health").url.removesuffix("/health")
+            user = admin("POST", "/api/users", json={"username": "counter-user",
+                "password": "initial-password-123"}).json()
+            def count():
+                return next(u["failed_attempts"] for u in admin("GET", "/api/users").json()["users"]
+                            if u["id"] == user["id"])
+            self.assertEqual(client.post(base + "/api/auth/login", json={
+                "username": "counter-user", "password": "wrong"}).status_code, 401)
+            self.assertEqual(count(), 1)
+            self.assertEqual(client.post(base + "/api/auth/login", json={
+                "username": "counter-user", "password": "initial-password-123"}).status_code, 200)
+            self.assertEqual(count(), 1)
+            self.assertEqual(client.post(base + "/api/auth/login", json={
+                "username": "counter-user", "password": "wrong"}).status_code, 401)
+            self.assertEqual(count(), 2)
+            history = admin("GET", "/api/users/login-history").json()["events"]
+            self.assertEqual([e["status"] for e in history if e["user_id"] == user["id"]],
+                             ["failed", "success", "failed"])
+
+    def test_existing_failure_history_is_backfilled_once(self):
+        initialize(self.db, self.cipher)
+        with connect(self.db) as c:
+            c.execute("INSERT INTO owner(username,password_hash,must_change) VALUES(?,?,0)",
+                      ("history-user", auth.password_hash("initial-password-123")))
+            uid = c.execute("SELECT id FROM owner WHERE username='history-user'").fetchone()[0]
+            for status in ("failed", "success", "failed", "mfa_failed"):
+                c.execute("INSERT INTO user_login_events(user_id,username,ts,status) VALUES(?,?,0,?)",
+                          (uid, "history-user", status))
+            c.execute("PRAGMA user_version=24")
+        initialize(self.db, self.cipher)
+        initialize(self.db, self.cipher)
+        with connect(self.db) as c:
+            self.assertEqual(c.execute("SELECT failed_attempts FROM owner WHERE id=?", (uid,)).fetchone()[0], 2)
 
     def test_disabled_login_counts_only_incorrect_passwords(self):
         with foundation.server() as request:

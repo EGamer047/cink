@@ -100,8 +100,11 @@
 .cink-react main > .workspace-header {z-index:8}
 .settings-sticky-nav {
  top:var(--workspace-header-height,0px);z-index:7;
- margin-inline:calc(-1 * var(--workspace-gutter,0px));
- padding:6px var(--workspace-gutter,0px);
+ margin-inline:0;
+ margin-bottom:12px;
+ padding:0;
+ gap:14px;
+ border-bottom:0;
 }
 .settings-panel .avatar-settings {align-items:stretch;flex-wrap:nowrap}
 .settings-panel .avatar-settings .avatar-preview {

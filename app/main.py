@@ -637,7 +637,7 @@ async def lifespan(app):
         EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.5", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.6", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -1716,7 +1716,7 @@ def connections():
 @app.get('/api/providers')
 def providers():
     return {protocol: {
-        "list": True, "read": True, "destination": protocol == "local",
+        "list": True, "read": True, "destination": protocol == "local" or protocol in remote_write.SUPPORTED,
         "compare_mtime": protocol in ("local", "sftp", "smb"),
         "default_port": DEFAULT_PORTS.get(protocol),
     } for protocol in ("local", *DEFAULT_PORTS)}
