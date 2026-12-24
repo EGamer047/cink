@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="mint">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cink · Bandwidth timeline concepts</title>
+<style>
+*{box-sizing:border-box}
+:root,[data-theme=dark]{color-scheme:dark;--bg:#0c1019;--card:#141a26;--edge:#263043;--ink:#f0f4fc;--soft:#a2aec4;--hover:#20293b;--mint:#54dcba;--blue:#75b2ff;--purple:#b9a0ff}
+[data-theme=light]{color-scheme:light;--bg:#f3f6fb;--card:#fff;--edge:#dce3ef;--ink:#172039;--soft:#54647c;--hover:#edf2fa;--mint:#087961;--blue:#2865b5;--purple:#7051b5}
+:root,[data-accent=mint]{--accent:var(--mint)}
+[data-accent=blue]{--accent:var(--blue)}
+[data-accent=purple]{--accent:var(--purple)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:clamp(16px,4vw,36px)}
+h1,h2,h3,p{margin:0}h1{font-size:28px}h2{font-size:20px}h3{font-size:16px}
+small,.muted{color:var(--soft)}
+button,input,select{font:inherit;color:inherit}
+button,input,select{background:var(--card);border:1px solid var(--edge);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}button:hover{background:var(--hover)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card));color:var(--accent)}
+[hidden]{display:none!important}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.row,.toolbar,.speed,.heading{display:flex;align-items:center;gap:10px}
+.row,.toolbar{justify-content:space-between;flex-wrap:wrap}
+.toolbar{margin-bottom:16px}.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 24px}nav a{color:var(--ink);text-decoration:none;border:1px solid var(--edge);border-radius:20px;padding:5px 12px}
+article{margin:0 0 32px;scroll-margin-top:12px}
+.caption{display:flex;gap:12px;align-items:start;margin-bottom:12px}
+.index,.symbol{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:8px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card));font-weight:700}
+.surface{border:1px solid var(--edge);background:var(--card);border-radius:10px;padding:clamp(14px,3vw,24px);display:grid;gap:18px;box-shadow:0 5px 20px #0001}
+.heading{align-items:center}.heading small{display:block}
+.speed{gap:12px;flex-wrap:wrap}.speed input[type=number]{width:110px;min-width:0}
+.speed .unit{color:var(--soft);margin-left:-6px}
+.switch{position:relative;display:inline-flex;align-items:center;cursor:pointer;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.track{width:44px;height:25px;border:1px solid var(--edge);border-radius:20px;background:var(--hover);padding:3px;pointer-events:none}
+.track:after{content:"";display:block;width:17px;height:17px;border-radius:50%;background:var(--soft);transition:transform .15s}
+.switch input:checked+.track{background:var(--accent);border-color:var(--accent)}
+.switch input:checked+.track:after{background:var(--card);transform:translateX(19px)}
+.switch input:focus-visible+.track{outline:3px solid var(--blue);outline-offset:2px}
+.divider{border-top:1px solid var(--edge);padding-top:16px}
+.timeline-wrap{display:grid;gap:8px}
+.timeline{height:42px;position:relative;border:1px solid var(--edge);border-radius:7px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% / 24 - 1px),var(--edge) calc(100% / 24 - 1px),var(--edge) calc(100% / 24));touch-action:pan-y;cursor:crosshair;overflow:hidden;user-select:none}
+.timeline[aria-disabled=true]{opacity:.6;cursor:default}
+.selection{position:absolute;top:4px;bottom:4px;border-radius:4px;background:color-mix(in srgb,var(--accent) 35%,var(--card));border:1px solid var(--accent);pointer-events:none}
+.selection:before,.selection:after{content:"";position:absolute;top:6px;bottom:6px;width:3px;border-radius:3px;background:var(--accent)}
+.selection:before{left:3px}.selection:after{right:3px}
+.timescale{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--soft);font-size:13px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--accent);margin-right:5px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fields label,.field{display:grid;gap:5px;color:var(--soft)}
+.fields input{width:100%;min-width:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.status{padding:12px;border:1px solid var(--edge);border-radius:8px;background:var(--hover);display:flex;gap:8px;align-items:center}
+.status svg{color:var(--accent)}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.tile{border:1px solid var(--edge);border-radius:8px;padding:14px;display:grid;align-content:start;gap:10px}
+.tile h3{display:flex;gap:8px;align-items:center}
+.tile h3 svg{color:var(--accent)}
+.rate-strip{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rate-strip .speed{margin-left:auto}
+summary{cursor:pointer;color:var(--soft)}
+details{margin-top:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--edge);border-radius:6px;padding:12px;margin:8px 0 0}
+.error{color:#e67e83}
+@media(max-width:650px){.split{grid-template-columns:1fr}.rate-strip .speed{margin-left:0}.timeline{touch-action:pan-y}.speed{gap:9px}.timescale span:nth-child(2),.timescale span:nth-child(4){display:none}}
+@media(prefers-reduced-motion:reduce){.track:after{transition:none}}
+</style>
+<main>
+<header class="toolbar"><div><h1>Bandwidth timeline concepts</h1><small>Cink · Sync job editor · Design review</small></div><div class="tools"><button id="theme">Switch to light</button><label>Accent <select id="accent"><option value="mint">Mint</option><option value="blue">Blue</option><option value="purple">Purple</option></select></label></div></header>
+<p class="muted">Four timeline-based proposals. Drag a new time range, use the time fields, or select the start and end on touch screens. Each example is independent.</p>
+<nav aria-label="Concepts"><a href="#v1">01 Daily window</a><a href="#v2">02 Schedule first</a><a href="#v3">03 Rate comparison</a><a href="#v4">04 Single rate</a></nav>
+<div id="board"></div>
+<p class="muted">Standalone design proposals. No live jobs or settings are changed.</p>
+</main>
+<script>
+const paths={
+ gauge:'<path d="M4 17a9 9 0 1 1 16 0"/><path d="m12 13 4-5"/><circle cx="12" cy="13" r="1.5"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+ layers:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+ bolt:'<path d="m13 2-9 12h7l-1 8 10-13h-7l0-7Z"/>'
+};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+paths[k]+'</svg>';
+const configs=[
+ ['Daily window','A compact timeline below the normal rate. The scheduled rate overrides it inside the selected window.','gauge'],
+ ['Schedule first','Start with the daily window, then adjust the scheduled and normal rates in context.','calendar'],
+ ['Rate comparison','Side-by-side rate cards show the two values and which applies during the selected window.','layers'],
+ ['Single rate schedule','One rate applies only during the selected hours. Outside the window the job is unlimited.','clock']
+];
+const states=configs.map((_,i)=>({normal:1024,scheduled:512,enabled:true,active:true,all:false,start:540,end:1020,select:null,one:i===3}));
+const time=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const mins=s=>/^\d\d:\d\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):NaN;
+const sw=(action,label)=>'<label class="switch"><input type="checkbox" data-action="'+action+'" aria-label="'+label+'"><span class="track"></span></label>';
+function speed(key,label,toggle=false){return '<div class="speed"><strong>'+label+'</strong>'+(toggle?sw('normalEnabled','Enable normal speed limit'):'')+'<input type="number" data-rate="'+key+'" min="0" max="10485760" aria-label="'+label+' in KiB per second"><span class="unit">KiB/s</span></div>'}
+function timeline(){return '<div class="timeline-wrap"><div class="row"><strong>Daily time window</strong><small>Time zone · UTC</small></div><div class="timeline" aria-hidden="true"></div><div class="timescale"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><div class="legend"><span><i class="dot"></i>Scheduled window</span><span class="window-label"></span></div><small>Drag across the timeline to replace the window.</small><div class="actions"><button data-action="pickStart">Set start</button><button data-action="pickEnd">Set end</button><button data-action="all">All day</button></div><small class="pick-help" role="status"></small><div class="fields"><label>From<input type="time" data-time="start"></label><label>Until<input type="time" data-time="end"></label></div></div>'}
+function schedule(){return '<div class="divider row"><div class="heading">'+icon('clock')+'<div><strong>Throttle schedule</strong><br><small>Enable a daily rate window</small></div></div>'+sw('schedule','Enable throttle schedule')+speed('scheduled','Scheduled limit')+'</div>'}
+function heading(i){return '<div class="heading"><span class="symbol">'+icon(configs[i][2])+'</span><div><h3>Bandwidth Control</h3><small>Sync job · Shared transfer limit</small></div></div>'}
+const layouts=[
+ speed('normal','Normal speed limit',true)+schedule()+'<div class="schedule-content">'+timeline()+'</div>',
+ schedule()+'<div class="schedule-content">'+timeline()+'</div><div class="divider">'+speed('normal','Outside window',true)+'</div>',
+ '<div class="split"><div class="tile"><h3>'+icon('gauge')+' Normal rate</h3>'+speed('normal','Speed limit',true)+'<small>Used outside the window.</small></div><div class="tile"><h3>'+icon('clock')+' Scheduled rate</h3><div class="row"><small>Daily override</small>'+sw('schedule','Enable throttle schedule')+speed('scheduled','Speed limit')+'</div></div></div><div class="schedule-content divider">'+timeline()+'</div>',
+ schedule()+'<div class="schedule-content">'+timeline()+'</div><div class="status">'+icon('clock')+'<span>Outside the selected window, transfers are unlimited.</span></div>',
+];
+const board=document.getElementById('board');
+configs.forEach(([title,desc],i)=>{
+ const a=document.createElement('article');a.id='v'+(i+1);
+ a.innerHTML='<div class="caption"><span class="index">0'+(i+1)+'</span><div><h2>'+title+'</h2><p class="muted">'+desc+'</p></div></div><section class="surface" aria-label="'+title+'">'+heading(i)+layouts[i]+'<div class="status summary">'+icon('bolt')+'<span></span></div><small class="error" role="status"></small></section><details><summary>API mapping and payload</summary><p class="muted">'+(i===3?'Single-rate policy uses rate_kib=0 and scheduled_kib for the window.':'Normal rate_kib applies outside the window. scheduled_kib takes priority inside it.')+' All-day mode maps to a constant normal rate and clears the schedule because equal start/end times are invalid. This conversion does not preserve a separate inactive rate in the API.</p><pre></pre></details>';
+ board.append(a);
+ a.addEventListener('click',e=>action(i,e));a.addEventListener('input',e=>input(i,e));
+ const line=a.querySelector('.timeline');
+ let drag=null;
+ line.addEventListener('pointerdown',e=>{
+  const s=states[i];if(!s.active||s.all||s.select)return;
+  e.preventDefault();const n=position(line,e.clientX);drag={id:e.pointerId,anchor:n};line.setPointerCapture(e.pointerId);s.start=n;s.end=n;render(i);
+ });
+ line.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const n=position(line,e.clientX);states[i].start=Math.min(drag.anchor,n);states[i].end=Math.max(drag.anchor,n);render(i)});
+ const finish=e=>{if(!drag||drag.id!==e.pointerId)return;const s=states[i];if(s.start===s.end)s.end=Math.min(1439,s.start+15);drag=null;render(i)};
+ line.addEventListener('pointerup',finish);line.addEventListener('pointercancel',finish);
+ line.addEventListener('click',e=>{const s=states[i];if(!s.active||s.all||!s.select)return;const n=position(line,e.clientX);if(s.select==='start'){s.start=n;s.select='end'}else{s.end=n;s.select=null}render(i)});
+ render(i);
+});
+function position(line,x){const r=line.getBoundingClientRect();return Math.max(0,Math.min(1439,Math.round((x-r.left)/r.width*1440/15)*15))}
+function action(i,e){
+ const t=e.target.closest('button[data-action]');if(!t)return;
+ const s=states[i],a=t.dataset.action;
+ if(a==='pickStart'){s.select=s.select==='start'?null:'start'}
+ if(a==='pickEnd'){s.select=s.select==='end'?null:'end'}
+ if(a==='all'){s.all=!s.all;s.select=null}
+ render(i);
+}
+function input(i,e){
+ const t=e.target,s=states[i];
+ if(t.dataset.action==='schedule'){s.active=t.checked;s.select=null}
+ else if(t.dataset.action==='normalEnabled'){s.enabled=t.checked}
+ else if(t.dataset.rate){s[t.dataset.rate]=t.value===''?'':Number(t.value)}
+ else if(t.dataset.time){s[t.dataset.time]=mins(t.value);s.select=null}
+ else return;
+ render(i,t);
+}
+function render(i,active){
+ const root=document.getElementById('v'+(i+1)),s=states[i],q=x=>root.querySelector(x);
+ const content=q('.schedule-content');content.hidden=!s.active;
+ q('[data-action=schedule]').checked=s.active;
+ const normal=q('[data-action=normalEnabled]');if(normal)normal.checked=s.enabled;
+ root.querySelectorAll('[data-rate]').forEach(t=>{if(t!==active)t.value=s[t.dataset.rate];if(t.dataset.rate==='normal')t.disabled=!s.enabled;else t.disabled=!s.active});
+ root.querySelectorAll('[data-time]').forEach(t=>{if(t!==active)t.value=Number.isFinite(s[t.dataset.time])?time(s[t.dataset.time]):'';t.disabled=s.all});
+ q('[data-action=all]').setAttribute('aria-pressed',String(s.all));
+ q('[data-action=pickStart]').setAttribute('aria-pressed',String(s.select==='start'));
+ q('[data-action=pickEnd]').setAttribute('aria-pressed',String(s.select==='end'));
+ q('[data-action=pickStart]').disabled=s.all;q('[data-action=pickEnd]').disabled=s.all;
+ q('.pick-help').textContent=s.select?'Tap or click the timeline to set '+s.select+'.':'Use Set start / Set end for touch selection, or enter exact times.';
+ const line=q('.timeline');line.setAttribute('aria-disabled',String(!s.active));
+ const ranges=s.all?[[0,1440]]:s.start<s.end?[[s.start,s.end]]:[[s.start,1440],[0,s.end]];
+ line.innerHTML=ranges.filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).map(([a,b])=>'<i class="selection" style="left:'+a/1440*100+'%;width:'+(b-a)/1440*100+'%"></i>').join('');
+ const validTime=Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.start!==s.end;
+ const label=s.all?'All day':validTime?time(s.start)+' – '+time(s.end)+(s.start>s.end?' · Next day':''):'Choose different times';
+ q('.window-label').textContent=label;
+ const validRate=n=>n!==''&&Number.isInteger(n)&&n>=0&&n<=10485760;
+ const normalRate=s.one?0:s.enabled?s.normal:0;
+ const valid=validRate(normalRate)&&(!s.active||validRate(s.scheduled)&&(s.all||validTime));
+ q('.error').textContent=valid?'':'Enter valid rates and different start and end times.';
+ let payload={rate_kib:normalRate,scheduled_kib:null,start:'',end:''};
+ if(s.active){if(s.all)payload.rate_kib=s.scheduled;else Object.assign(payload,{scheduled_kib:s.scheduled,start:time(s.start),end:time(s.end)})}
+ const rateLabel=n=>n?Number(n).toLocaleString()+' KiB/s':'Unlimited';
+ q('.summary span').textContent=s.active?(s.all?'All day · '+rateLabel(s.scheduled):label+' · '+rateLabel(s.scheduled)+' · Outside window '+rateLabel(normalRate)):'Schedule off · '+rateLabel(normalRate);
+ q('pre').textContent=valid?JSON.stringify(payload,null,2):'Complete the fields to preview the payload.';
+}
+document.getElementById('theme').onclick=()=>{const d=document.documentElement.dataset;d.theme=d.theme==='dark'?'light':'dark';document.getElementById('theme').textContent=d.theme==='dark'?'Switch to light':'Switch to dark'};
+document.getElementById('accent').onchange=e=>document.documentElement.dataset.accent=e.target.value;
+</script>
+</html>
