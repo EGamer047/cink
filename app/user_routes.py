@@ -110,7 +110,7 @@ def router(get_db):
             if uid in (1, actor): raise HTTPException(400, "Cannot delete this administrator.")
             revoke(c, uid)
             c.execute("DELETE FROM owner WHERE id=?", (uid,))
-            c.execute("DELETE FROM preferences WHERE key IN (?,?,?,?)", (f"profile:{uid}", f"avatar:{uid}", f"theme:{uid}", f"onboarding:{uid}"))
+            c.execute("DELETE FROM preferences WHERE key IN (?,?,?,?,?)", (f"profile:{uid}", f"avatar:{uid}", f"theme:{uid}", f"onboarding:{uid}", f"shortcuts:{uid}"))
         return {"status": "deleted"}
 
     @routes.post("/{uid}/onboarding/reset")

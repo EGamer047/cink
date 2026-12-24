@@ -64,7 +64,7 @@ try{
   await ev("window.scrollTo(0,0)");
   await ev("document.querySelector('[aria-label=\"Activity center\"]')?.click()");await until(()=>ev("!!document.querySelector('.activity-center')"));await shot("audit-activity");
   await ev("[...document.querySelectorAll('dialog[open] button[aria-label^=Close]')].at(-1)?.click()");
-  await ev("document.querySelector('[aria-label=\"Global search\"]')?.click()");await until(()=>ev("!!document.querySelector('dialog[open] input[type=search]')"));
+  await ev("document.querySelector('.header-tools-trigger')?.click()");await until(()=>ev("document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')==='true'"));await ev("document.querySelector('[aria-label=\"Global search\"]')?.click()");await until(()=>ev("!!document.querySelector('dialog[open] input[type=search]')"));
   await ev("(()=>{const i=document.querySelector('dialog[open] input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Parity');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await until(()=>ev("!!document.querySelector('.search-group-heading')"));await shot("audit-search");
   await ev("[...document.querySelectorAll('dialog[open] button[aria-label^=Close]')].at(-1)?.click()");
@@ -109,8 +109,8 @@ try{
   console.log("Keyboard selector closed:",await ev("!document.querySelector('.directory-options')"));
   await ev("[...document.querySelectorAll('dialog[open] button[aria-label^=Close]')].at(-1)?.click()");
   await send("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  await nav(base+"/ui/dashboard");await until(()=>ev("!!document.querySelector('[aria-label=\"Global search\"]')"));
-  await click("Got it");await ev("document.querySelector('[aria-label=\"Global search\"]').click()");
+  await nav(base+"/ui/dashboard");await until(()=>ev("!!document.querySelector('.header-tools-trigger')"));
+  await click("Got it");await ev("document.querySelector('.header-tools-trigger')?.click()");await until(()=>ev("document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')==='true'"));await ev("document.querySelector('[aria-label=\"Global search\"]').click()");
   await until(()=>ev("!!document.querySelector('dialog[open] input[type=search]')"));
   await ev("(()=>{const i=document.querySelector('dialog[open] input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Source');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await until(()=>ev("!!document.querySelector('.search-group-heading')"));await shot("selector-grouped-search");
@@ -132,8 +132,8 @@ try{
   await nav(base+"/ui/sync?job="+job.id);await until(()=>ev("!!document.querySelector('.job-detail-dialog[open]')"));await shot("react-job-details");
   await ev("document.querySelector('.job-detail-dialog')?.scrollTo(0,10000)");await shot("react-job-details-bottom");
   await ev("document.querySelector('.job-detail-dialog button[aria-label=Close]')?.click()");
-  await nav(base+"/ui/dashboard");await until(()=>ev("!!document.querySelector('[aria-label=\"Global search\"]')"));
-  await click("Got it");await ev("document.querySelector('[aria-label=\"Global search\"]')?.click()");
+  await nav(base+"/ui/dashboard");await until(()=>ev("!!document.querySelector('.header-tools-trigger')"));
+  await click("Got it");await ev("document.querySelector('.header-tools-trigger')?.click()");await until(()=>ev("document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')==='true'"));await ev("document.querySelector('[aria-label=\"Global search\"]')?.click()");
   await until(()=>ev("!!document.querySelector('dialog[open] input[type=search]')"));
   await ev("(()=>{const i=document.querySelector('dialog[open] input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Parity fixture');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await until(()=>ev("!!document.querySelector('dialog[open] a')"));await shot("react-search-result");

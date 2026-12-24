@@ -4,6 +4,7 @@ import { Box, Button, Heading, Input, Stack, Text, Flex } from "@chakra-ui/react
 import { apiRequest } from "../api";
 import {useWorkspaceSession} from "../sessionContext";
 import {settingsTabsForRole} from "../access";
+import {arrowFocus} from "../workspace/useKeyboardShortcuts";
 import { ThemeControls } from "./ThemeControls";
 import { RecoveryControls } from "./RecoveryControls";
 import { Changelog } from "./Changelog";
@@ -82,7 +83,7 @@ export function SettingsPage({section}:{section?:string} = {}) {
  if(data.critical_verification===undefined&& !restricted) return <Box role={error?"alert":"status"}>{error||"Loading settings…"}</Box>;
  return <Stack gap="4" className="react-settings-layout" display="flex" width="full" align="stretch">{!section&&<div data-tour="settings-nav" className="settings-sticky-nav">{!restricted&&<Box className="settings-search-field" data-tour="settings-search"><label>Search settings<Input type="search" aria-label="Search visible settings" placeholder="Search settings…" value={search} onChange={e=>{setSearch(e.target.value);if(e.target.value.trim()&&tab!=="All settings")selectTab("All settings")}}/></label><small role="status">{search.trim()?matches+" matching section"+(matches===1?"":"s"):""}</small></Box>}
  <Box className="react-settings-mobile" data-tour="settings-mobile-tabs"><label>Settings section <select data-tour={!restricted?"settings-all-mobile":undefined} aria-label="Settings section" value={tab} onChange={e=>selectTab(e.target.value)}>{tabs.map(t=><option key={t} value={t}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t==="Changelog"&&releaseNotice?.unread?"Changelog (New)":t}</option>)}</select></label></Box>
- <Flex className="react-settings-tabs" data-tour="settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} data-tour={t==="All settings"?"settings-all":undefined} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>
+ <Flex className="react-settings-tabs" onKeyDown={e=>arrowFocus(e,"button")} data-tour="settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} data-tour={t==="All settings"?"settings-all":undefined} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>
  </div>}
  {error&&<Text role="alert" color="fg.error">{error}</Text>}
  {tab==="All settings" ? <article data-tour="settings-panel" ref={panelRef} id="settings-panel" className="settings-panel all-settings"><h2>All Settings</h2><p>Browse settings by section.</p><Stack className="settings-groups" gap="3">

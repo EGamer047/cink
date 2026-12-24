@@ -42,14 +42,14 @@ export function resultUrl(item:SearchResult) {
  if(item.kind==="run")return "/ui/sync?run="+id;
  return "/ui/"+(item.kind==="directory"?"directories":"sources")+"?select="+id;
 }
-export function GlobalSearch({enabledPages}:{enabledPages:string[]}) {
+export function GlobalSearch({enabledPages,hideTrigger=false}:{enabledPages:string[];hideTrigger?:boolean}) {
  const [open,setOpen]=useState(false),[query,setQuery]=useState(""),[results,setResults]=useState<SearchResult[]>([]);
  const [loading,setLoading]=useState(false),[error,setError]=useState("");
  const input=useRef<HTMLInputElement>(null);
  const [collapsed,setCollapsed]=useState<Set<SearchResult["kind"]>>(new Set());
  useEffect(()=>{
-  const handler=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setOpen(true)}};
-  window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler);
+  const handler=()=>setOpen(true);
+  window.addEventListener("cink-open-search",handler);return()=>window.removeEventListener("cink-open-search",handler);
  },[]);
  useEffect(()=>{if(open)input.current?.focus()},[open]);
  useEffect(()=>{
@@ -64,8 +64,8 @@ export function GlobalSearch({enabledPages}:{enabledPages:string[]}) {
  const visible=results.filter(r=>enabledPages.includes(r.kind==="job"||r.kind==="run"?"sync":r.kind==="directory"?"directories":"sources"));
  function close(){setOpen(false);setQuery("")}
  function toggleGroup(kind:SearchResult["kind"]){setCollapsed(previous=>{const next=new Set(previous);if(next.has(kind))next.delete(kind);else next.add(kind);return next})}
- return <><button type="button" aria-label="Global search" title="Search (Ctrl+K)" onClick={()=>setOpen(true)}>
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+ return <>{!hideTrigger&&<button type="button" aria-label="Global search" title="Search (Ctrl+K)" onClick={()=>setOpen(true)}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>}
  {open&&<Modal title="Search workspace" wide onClose={close}><div className="operations-tools workspace-search">
   <label>Search jobs, directories, sources and runs<input ref={input} type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Enter at least two characters"/></label>
   {loading?<p role="status">Searching…</p>:error?<p role="alert">{error}</p>:query.trim().length<2?<p>Enter a name or run status.</p>:!visible.length?<p>No results found.</p>:

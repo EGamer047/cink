@@ -1,0 +1,99 @@
+.shortcut-dialog {display:flex;flex-direction:column;gap:12px;min-height:0}
+.shortcut-description {margin:0;color:var(--soft);font-size:13px}
+.shortcut-dialog > input,.shortcut-capture input {width:100%;min-width:0;padding:9px 11px;border:1px solid var(--edge);border-radius:6px}
+.shortcut-tabs {display:flex;gap:12px;overflow:auto;border-bottom:1px solid var(--edge)}
+.shortcut-tabs button {border:0;background:transparent;white-space:nowrap;padding:8px 4px;color:var(--soft);border-radius:0}
+.shortcut-tabs button[aria-pressed=true] {color:var(--mint);border-bottom:2px solid var(--mint)}
+.shortcut-list {display:grid;gap:12px;overflow:auto;max-height:54vh;min-height:90px}
+.shortcut-group {border:1px solid var(--edge);border-radius:7px;overflow:hidden}
+.shortcut-group h3 {margin:0;padding:8px 10px;background:var(--hover);font-size:13px}
+.shortcut-row {display:grid;grid-template-columns:minmax(130px,1fr) minmax(95px,1fr) auto;align-items:center;gap:8px;padding:5px 10px;border-top:1px solid var(--edge);font-size:13px;min-height:34px}
+.shortcut-keycaps,.shortcut-step {display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.shortcut-keycaps {gap:6px}
+.shortcut-keycaps kbd {font:inherit;font-size:11px;background:var(--hover);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:2px 5px;box-shadow:0 1px 0 var(--edge)}
+.shortcut-step small,.shortcut-unassigned {color:var(--soft);font-size:11px}
+.shortcut-edit {display:flex;align-items:center;gap:4px;border:0;background:transparent;font-size:12px;padding:4px}
+.shortcut-edit svg {width:15px;height:15px}
+.shortcut-capture {grid-column:2 / -1;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.shortcut-capture input {flex:1;width:110px;padding:5px}
+.shortcut-error {color:var(--red);margin:0}
+.shortcut-footer {display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;border-top:1px solid var(--edge);padding-top:10px}
+.shortcut-footer small {margin-right:auto;color:var(--soft)}
+.header-tools {position:relative;display:flex;align-items:center}
+.header-tools-trigger {display:flex;align-items:center;gap:5px}
+.header-tools-trigger svg {width:20px;height:20px}
+.header-tools-trigger svg:last-child {width:13px;height:13px}
+.header-tools-menu {position:absolute;top:calc(100% + 8px);right:0;width:244px;z-index:45;padding:6px;background:var(--card);border:1px solid var(--edge);border-radius:9px;box-shadow:0 12px 28px #0004}
+.header-tools-menu[hidden] {display:none!important}
+.header-tools-menu .header-tool-item,.header-tools-menu > div > button {display:flex!important;align-items:center;justify-content:flex-start!important;gap:10px;width:100%!important;min-width:0!important;height:auto!important;min-height:34px;padding:7px 9px!important;border:0!important;border-radius:5px;background:transparent!important;text-align:left;font-size:13px;white-space:nowrap}
+.header-tools-menu .header-tool-item:hover,.header-tools-menu > div > button:hover,.header-tools-menu button:focus-visible {background:var(--hover)!important}
+.header-tools-menu button svg {width:19px!important;height:19px!important;flex:none;color:var(--soft)}
+.header-tools-menu .notice-count {position:static;display:inline-grid;margin-left:auto}
+.header-tools-menu .cink-tour-help,.header-tools-menu .notice-anchor {display:block}
+.header-tools-menu .cink-tour-menu {position:absolute;right:0;top:100%;z-index:46}
+.header-tools-menu .tool-separator {border-top:1px solid var(--edge);margin:4px 2px}
+.header-tools-menu .tool-label {flex:1}
+.header-tools-menu .tool-key {color:var(--soft);font-size:10px}
+@media(max-width:600px) {
+ .shortcut-config-action {display:none!important}
+ .shortcut-row {grid-template-columns:minmax(90px,1fr) minmax(70px,.8fr) auto;gap:4px;padding:5px}
+}
+
+/* The workspace actions share one header control at all widths. */
+html .cink-react.cink-react.cink-react main > .workspace-header > .header-tools {position:relative;justify-self:end;flex:none}
+html .cink-react.cink-react.cink-react main > .workspace-header > .header-tools > .header-tools-trigger {display:flex!important;align-items:center;justify-content:center;gap:3px;min-width:42px;width:42px;height:36px;padding:5px;border:1px solid var(--edge);border-radius:7px;background:var(--card)}
+html .cink-react.cink-react.cink-react .header-tools-menu {position:absolute!important;top:calc(100% + 8px)!important;right:0!important;left:auto!important;display:block;width:244px;max-width:calc(100vw - 24px);z-index:60}
+html .cink-react.cink-react.cink-react .header-tools-menu[hidden] {display:none!important}
+html .cink-react.cink-react.cink-react .header-tools-menu > button,
+html .cink-react.cink-react.cink-react .header-tools-menu > .cink-tour-help > button,
+html .cink-react.cink-react.cink-react .header-tools-menu > .notice-anchor > button {display:flex!important;align-items:center;justify-content:flex-start!important;gap:10px;width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:34px;padding:7px 9px!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:5px;text-align:left;font-size:13px}
+html .cink-react.cink-react.cink-react .header-tools-menu > button:hover,
+html .cink-react.cink-react.cink-react .header-tools-menu > div > button:hover,
+html .cink-react.cink-react.cink-react .header-tools-menu button:focus-visible {background:var(--hover)!important}
+.header-tools-menu > button > svg,.header-tools-menu > div > button > svg {width:19px!important;height:19px!important;flex:none;color:var(--soft)}
+.header-tools-menu .tool-label {flex:1}
+.header-tools-menu .tool-avatar {display:grid;place-items:center;width:19px;height:19px;overflow:hidden;border-radius:50%;flex:none}
+.header-tools-menu .tool-avatar .profile-avatar {width:19px!important;height:19px!important}
+.header-tools-menu .cink-tour-help,.header-tools-menu .notice-anchor {display:block}
+.header-tools-menu .notice-count {position:static;display:inline-grid;margin-left:auto}
+.header-tools-menu .cink-tour-menu {position:absolute;right:0;top:100%;z-index:65}
+@media(max-width:870px) {
+ html .cink-react.cink-react.cink-react main > .workspace-header {
+  display:grid!important;grid-template-columns:40px minmax(0,1fr) 42px!important;
+  grid-template-areas:"menu title tools" "clock clock action"!important;
+ }
+ html .cink-react.cink-react.cink-react main > .workspace-header > .header-tools {grid-area:tools!important}
+ html .cink-react.cink-react.cink-react main > .workspace-header > time {grid-area:clock!important}
+ html .cink-react.cink-react.cink-react main > .workspace-header > .source-header-action {grid-area:action!important}
+}
+@media(max-width:420px) {
+ html .cink-react.cink-react.cink-react main > .workspace-header {grid-template-columns:32px minmax(0,1fr) 42px!important}
+}
+/* Keyboard shortcut settings follow the provided dialog layout. */
+dialog.react-modal:has(.shortcut-dialog) {width:min(720px,calc(100vw - 32px));padding:18px}
+html[data-cink-theme="light"] dialog.react-modal:has(.shortcut-dialog) {width:min(640px,calc(100vw - 32px))}
+dialog.react-modal:has(.shortcut-dialog) > header {margin-bottom:5px}
+dialog.react-modal:has(.shortcut-dialog) > header h2 {font-size:18px;margin:0;font-weight:700}
+.shortcut-description {border-bottom:1px solid var(--edge);padding:0 0 14px}
+.shortcut-dialog > input {background:var(--hover)!important}
+.shortcut-tabs {gap:16px}
+.shortcut-row {grid-template-columns:minmax(140px,1fr) minmax(100px,1fr) auto}
+.shortcut-footer button {font-size:13px;padding:7px 10px}
+html[data-cink-theme="light"] dialog:has(.shortcut-dialog) .shortcut-footer .primary {background:#2859e8!important;color:#fff!important}
+html[data-cink-theme="dark"] dialog:has(.shortcut-dialog) .shortcut-footer .primary {background:#258ca8!important;color:#fff!important}
+html .cink-react.cink-react.cink-react .header-tools-menu > .shortcut-config-action {display:flex!important}
+dialog.react-modal:has(.shortcut-dialog)::backdrop {backdrop-filter:none;background:#03081480}
+@media(max-width:600px) {
+ html .cink-react.cink-react.cink-react .header-tools-menu > .shortcut-config-action {display:none!important}
+}
+
+.shortcut-footer {display:flex;flex-wrap:nowrap;gap:7px}
+.shortcut-footer small {flex:1;min-width:0;font-size:11px;line-height:1.35}
+.shortcut-footer button {flex:none;white-space:nowrap}
+.shortcut-list {padding:0;margin:0}
+
+dialog.react-modal:has(.shortcut-dialog)[open] {display:flex;flex-direction:column;overflow:hidden;max-height:calc(100dvh - 32px)}
+dialog.react-modal:has(.shortcut-dialog) > header {flex:none}
+.shortcut-dialog {min-height:0;overflow:hidden}
+.shortcut-list {min-height:60px;flex:0 1 auto}
+.shortcut-footer {flex:none}

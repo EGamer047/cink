@@ -105,6 +105,8 @@ try{
  assert.ok(await evaluate("!!document.querySelector('.toast-item .toast-symbol svg')"))
  assert.equal(await evaluate("document.querySelector('.toast-item').textContent.includes('<svg')"),false)
  await evaluate("document.querySelector('.toast-item button').click()")
+ await evaluate("document.querySelector('.legacy-tools-trigger').click()")
+ await wait(()=>evaluate("document.querySelector('.legacy-tools-trigger').getAttribute('aria-expanded')==='true'"))
  await evaluate("document.querySelector('#notification-button').click()")
  await wait(()=>evaluate("!!document.querySelector('.notice-menu .notice-entry')"))
  assert.ok(await evaluate("document.querySelector('.notice-list').textContent.includes('Settings saved')"))

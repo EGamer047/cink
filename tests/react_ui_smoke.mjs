@@ -59,6 +59,10 @@ try {
     if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
     return r.result.value;
   }
+  async function openTools() {
+    await evaluate("(()=>{const b=document.querySelector('.header-tools-trigger');if(b&&b.getAttribute('aria-expanded')!=='true')b.click()})()");
+    await wait(()=>evaluate("document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')==='true'"));
+  }
   async function fill(values) {
     await evaluate("(()=>{const f=document.querySelector('form'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"+
       Object.entries(values).map(([name,value])=>"set.call(f.elements["+JSON.stringify(name)+"],"+JSON.stringify(value)+");f.elements["+JSON.stringify(name)+"].dispatchEvent(new Event('input',{bubbles:true}));").join("")+
@@ -99,6 +103,7 @@ try {
     await evaluate("window.dispatchEvent(new Event('focus'))");
     await sleep(800);
     assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Deferred tour must not restart after progress refresh");
+    await openTools();
     await evaluate("document.querySelector('.cink-tour-help button').click()");
     await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
     await evaluate("document.querySelector('.cink-tour-menu button').click()");
@@ -114,6 +119,7 @@ try {
       await wait(()=>evaluate("!!document.querySelector('.cink-tour-help button')"));
       // A first visit may already have started the tour.
       if(!await evaluate("!!document.querySelector('.cink-tour-popover')")) {
+        await openTools();
         await evaluate("document.querySelector('.cink-tour-help button').click()");
         await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu, .cink-tour-popover')"));
         if(await evaluate("!!document.querySelector('.cink-tour-menu') && !document.querySelector('.cink-tour-popover')"))
@@ -201,6 +207,7 @@ try {
       assert.equal(await evaluate("document.getElementById('root').inert"),false,"Workspace must be restored after tour");
       if(page==="sync"||page==="sources"){
         // The help menu may already be open after a tour restores focus.
+        await openTools();
         await evaluate("(()=>{const b=document.querySelector('.cink-tour-help button');if(b.getAttribute('aria-expanded')!=='true')b.click()})()");
         await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
         await evaluate("(()=>{window.__tourStart=performance.now();const observer=new MutationObserver(()=>{if(document.querySelector('.cink-tour-popover')){window.__tourLatency=performance.now()-window.__tourStart;observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});document.querySelector('.cink-tour-menu button').click()})()");
@@ -222,6 +229,7 @@ try {
   // Skip all persists across navigation and replay remains available.
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.cink-tour-help button')"));
+  await openTools();
   await evaluate("document.querySelector('.cink-tour-help button').click()");
   await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
   await evaluate("document.querySelector('.cink-tour-menu button').click()");
@@ -239,6 +247,40 @@ try {
   await wait(()=>evaluate("fetch('/api/onboarding').then(r=>r.json()).then(p=>p.disabled)"));
   }
   if(!process.env.CINK_ONBOARDING_ONLY){
+  // Exercise the shortcut editor against this isolated account.
+  await command("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
+  await openTools();
+  await evaluate("document.querySelector('.shortcut-config-action').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
+  await wait(()=>evaluate("!!document.querySelector('.shortcut-capture input')"));
+  await evaluate("(()=>{const i=document.querySelector('.shortcut-capture input');for(const key of ['g','d'])i.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));})()");
+  await wait(()=>evaluate("document.querySelector('.shortcut-capture input')?.value==='g d'"));
+  await evaluate("document.querySelector('.shortcut-capture input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
+  assert.ok(await evaluate("document.querySelector('.shortcut-error')?.textContent.includes('conflicts')"));
+  await evaluate("(()=>{const i=document.querySelector('.shortcut-capture input');i.dispatchEvent(new KeyboardEvent('keydown',{key:'Backspace',bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'J',ctrlKey:true,shiftKey:true,bubbles:true}));})()");
+  await wait(()=>evaluate("document.querySelector('.shortcut-capture input')?.value==='Ctrl+Shift+J'"));
+  await evaluate("document.querySelector('.shortcut-capture input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
+  await wait(()=>evaluate("!document.querySelector('.shortcut-capture input')"));
+  await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
+  await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  assert.equal(await evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json()).then(r=>r.shortcuts.search)"),"Ctrl+Shift+J");
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger') && !!document.querySelector('[data-tour=workspace-tools]')"));
+  await wait(()=>evaluate("document.querySelector('.tool-key')?.textContent==='Ctrl+Shift+J'"));
+  await command("Input.dispatchKeyEvent",{type:"keyDown",key:"J",code:"KeyJ",modifiers:10,windowsVirtualKeyCode:74});
+  await command("Input.dispatchKeyEvent",{type:"keyUp",key:"J",code:"KeyJ",modifiers:10,windowsVirtualKeyCode:74});
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .workspace-search')"));
+  await evaluate("document.querySelector('dialog[open] > header button').click()");
+  await openTools();
+  await evaluate("document.querySelector('.shortcut-config-action').click()");
+  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
+  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.textContent.includes('Global search'))?.querySelector('.shortcut-keycaps')?.textContent==='CtrlK'"));
+  await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
+  await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   // Real pointer events cover backdrop clicks and dragging out of a text field.
   await command("Emulation.setDeviceMetricsOverride",{width:1319,height:1135,deviceScaleFactor:1,mobile:false});
   async function checkBackdrop(page,button,title) {
@@ -426,9 +468,11 @@ try {
   await evaluate("(async()=>{const h={'Content-Type':'application/json','X-Cink-Request':'1'},m=(await (await fetch('/api/mounts')).json())[0];for(let i=0;i<6;i++){const r=await fetch('/api/directories',{method:'POST',headers:h,body:JSON.stringify({name:'Scroll fixture '+i,mount:m.id,path:'scroll-'+i})});if(!r.ok)throw Error('Scroll fixture failed')}})()");
   for(const width of [543,390,360]){
     await command("Emulation.setDeviceMetricsOverride",{width,height:850,deviceScaleFactor:1,mobile:false});
+    await openTools();
     const search=await evaluate("(()=>{const b=document.querySelector('[aria-label=\"Global search\"]'),r=b.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width}})()");
     assert.ok(search.width>=28&&search.left>=0&&search.right<=width,"Search outside viewport at "+width+": "+JSON.stringify(search));
   }
+  await openTools();
   await evaluate("document.querySelector('[aria-label=\"Global search\"]').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] input[type=search]')"));
   await evaluate("(()=>{const i=document.querySelector('dialog[open] input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Scroll fixture');i.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -437,6 +481,7 @@ try {
   assert.ok(scroll.content>scroll.height&&scroll.top>0&&scroll.overflow==='auto',"Directory results do not scroll: "+JSON.stringify(scroll));
   await evaluate("document.querySelector('dialog[open] button[aria-label=\"Close dialog\"]').click()");
   await command("Emulation.setDeviceMetricsOverride",{width:1319,height:1135,deviceScaleFactor:1,mobile:false});
+  await openTools();
   await evaluate("document.querySelector('[aria-label=\"Global search\"]').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] input[type=search]')"));
   await evaluate("(()=>{const i=document.querySelector('dialog[open] input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Smoke job');i.dispatchEvent(new Event('input',{bubbles:true}));})()");

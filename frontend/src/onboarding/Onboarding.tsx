@@ -37,7 +37,7 @@ function icon(direction:"back"|"next"|"done"){
  svg.append(path);return svg;
 }
 
-export function Onboarding({page,username,role,automaticEnabled}:{page:string;username?:string;role?:string;automaticEnabled:boolean}){
+export function Onboarding({page,username,role,automaticEnabled,menuItem=false}:{page:string;username?:string;role?:string;automaticEnabled:boolean;menuItem?:boolean}){
  const [menu,setMenu]=useState(false),[progress,setProgress]=useState<Progress|null>(null);
  const [loadError,setLoadError]=useState(false);
  const progressRef=useRef<Progress|null>(null),writes=useRef(Promise.resolve());
@@ -280,7 +280,7 @@ export function Onboarding({page,username,role,automaticEnabled}:{page:string;us
  if(!allowed||!username)return null;
  return <div className="cink-tour-help">
   <button ref={help} type="button" aria-label="Tutorial help" title="Tutorial help" aria-expanded={menu} onClick={()=>setMenu(!menu)}>
-   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 0 1 5.3 1c0 2-2.8 2.5-2.8 4.5M12 17h.01"/></svg>
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 0 1 5.3 1c0 2-2.8 2.5-2.8 4.5M12 17h.01"/></svg>{menuItem&&<span>Tutorial &amp; onboarding</span>}
   </button>
   {menu&&<div className="cink-tour-menu"><strong>Guided help</strong>{loadError&&<><p role="alert">Tutorial progress could not be loaded. Check the server connection and version.</p><button type="button" onClick={reload}>Retry loading</button></>}<button type="button" onClick={()=>{persist(p=>({...p,disabled:false}));void start()}}>Start this section</button>
    <button type="button" onClick={()=>{persist(p=>({...p,disabled:!p.disabled}));setMenu(false)}}>{progress?.disabled?"Enable automatic tours":"Disable automatic tours"}</button></div>}

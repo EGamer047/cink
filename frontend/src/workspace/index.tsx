@@ -1,5 +1,4 @@
 import {useTourSample} from "../onboarding/tourSample";
-import { Onboarding } from "../onboarding/Onboarding";
 import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
 import CloseIcon from "../CloseIcon";
@@ -16,19 +15,19 @@ import "./search-storage.css";
 import { schedule } from "./schedule";
 import { apiRequest } from "../api"
 import {useWorkspaceSession} from "../sessionContext"
-import { setThemePreference } from "../theme"
 import { SyncEditor } from "./SyncEditor"
 import { SyncGuide, type GuideValues } from "./SyncGuide";
 import { DependencyControl } from "./DependencyControl";
 import { JobNoticeControl } from "./JobNoticeControl";
 import { JobRevisions } from "./JobRevisions";
 import { requestPageAction, listenPageAction } from "../pageActions"
-import { NotificationHistory, notify } from "../notifications"
-import { ProfileAvatar } from "../settings/AvatarControls"
+import { notify } from "../notifications"
 import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
 import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
 import { ConflictOutcomes } from "./ConflictOutcomes"
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import {HeaderTools} from "./HeaderTools";
+import {arrowFocus,useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {releasePresentation,withPresentationTimeout} from "../onboarding/presentation";
 import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
 
@@ -147,24 +146,23 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   window.addEventListener("keydown",escape);return()=>window.removeEventListener("keydown",escape);
  },[open]);
  function menu(){if(matchMedia("(max-width:870px)").matches)setOpen(true);else{localStorage.setItem("nav-collapsed",String(!collapsed));setCollapsed(!collapsed)}}
+ const shortcuts=useKeyboardShortcuts({role,enabledPages,current,toggleSidebar:menu});
  const title=current==="users"?"User management":pages.find(p=>p[0]===current)?.[1]||"Dashboard";
  return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
   <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
-   <nav aria-label="Workspace">{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={enabledPages.includes(id)?"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":""):"/?ui=legacy#"+id+(id==="settings"&&role!=="admin"?"/profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
+   <nav aria-label="Workspace" onKeyDown={e=>arrowFocus(e,"a[href]")}>{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={enabledPages.includes(id)?"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":""):"/?ui=legacy#"+id+(id==="settings"&&role!=="admin"?"/profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
    <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig?.timezone||"Loading time zone…"}</small>{version&&<small>Cink v{version}</small>}</footer>
   </aside>
   {open&&<div id="shade" onClick={()=>{setOpen(false);menuButton.current?.focus()}}/>}
   {release&&<Modal title={"What\u2019s new in Cink "+release.version} onClose={()=>closeRelease()}><div className="whats-new-content"><p>{release.summary}</p><ul>{Object.values(release.changes||{}).flat().slice(0,4).map((item,i)=><li key={i}>{item}</li>)}</ul></div><footer className="whats-new-footer"><button onClick={()=>closeRelease(true)}>View full changelog</button><button className="primary" onClick={()=>closeRelease()}>Got it</button></footer></Modal>}
   <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
    <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
-   <GlobalSearch enabledPages={enabledPages}/><Onboarding page={current} username={session?.username} role={role} automaticEnabled={releaseGate==="ready"}/><NotificationHistory/>
-   <button id="theme" title="Switch theme" aria-label="Switch theme" onClick={()=>setThemePreference(theme==="dark"?"light":"dark")}><Icon path={theme==="dark"?"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2":"M21 14A10 10 0 0 1 10 3a9.5 9.5 0 1 0 11 11"}/></button>
-   <button id="profile-button" aria-label="Open user profile" title="User profile" onClick={()=>location.assign(enabledPages.includes("settings")?"/ui/settings#profile":"/?ui=legacy#settings/profile")}><ProfileAvatar avatar={profile.avatar} username={profile.username}/></button>
-   <button id="logout-button" aria-label="Sign out" title="Sign out" onClick={()=>window.dispatchEvent(new Event("cink-signout"))}><Icon path="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></button>
+   <GlobalSearch enabledPages={enabledPages} hideTrigger/>
+   <HeaderTools page={current} username={profile.username} role={role} automaticEnabled={releaseGate==="ready"} enabledPages={enabledPages} theme={theme} avatar={profile.avatar} onConfigure={shortcuts.open} searchBinding={shortcuts.searchBinding}/>
    {current==="sync"&&<Button data-tour="sync-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
    {current==="directories"&&<Button data-tour="directory-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
    {current==="sources"&&<Button data-tour="source-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}
-  </header><div id="view">{children}</div></main>
+  </header><div id="view">{children}</div>{shortcuts.dialog}</main>
  </div>
 }
 function Card({children,id}:{children:ReactNode;id?:string}) {return <article id={id}>{children}</article>}

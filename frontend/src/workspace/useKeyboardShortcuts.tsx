@@ -1,0 +1,88 @@
+import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from "react";
+import {apiRequest} from "../api";
+import {notify} from "../notifications";
+import {requestPageAction} from "../pageActions";
+import {defaultShortcuts,keyStroke,ShortcutDialog,type ShortcutMap} from "./shortcuts";
+
+export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{role?:string;enabledPages:string[];current:string;toggleSidebar:()=>void}) {
+ const [bindings,setBindings]=useState<ShortcutMap>(defaultShortcuts),[dialog,setDialog]=useState(false);
+ const [loaded,setLoaded]=useState(false);
+ const [attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+  if(!role)return;
+  let live=true;
+  void apiRequest<{shortcuts:ShortcutMap}>("preferences/shortcuts").then(r=>{if(live){setBindings(r.shortcuts);setLoaded(true)}})
+   .catch(()=>{if(live)setLoaded(false)});
+  return()=>{live=false};
+ },[role,attempt]);
+ const allowed=["dashboard","sync","files","settings","search","shortcuts","sidebar","refresh","new_job","upload","new_folder",
+  ...(role!=="general"?["directories","sources"]:[]),...(role==="admin"?["users"]:[])];
+ const state=useRef({bindings,allowed,role,enabledPages,current,toggleSidebar,loaded});
+ state.current={bindings,allowed,role,enabledPages,current,toggleSidebar,loaded};
+ function open(){
+  if(matchMedia("(max-width: 600px)").matches)return;
+  if(!state.current.loaded){notify("Shortcut preferences could not be loaded. Please try again.","error");setAttempt(n=>n+1);return}
+  setDialog(true);
+ }
+ useEffect(()=>{
+  let sequence="",timer:ReturnType<typeof setTimeout>|undefined;
+  function reset(){sequence="";if(timer)clearTimeout(timer)}
+  const handler=(e:KeyboardEvent)=>{
+   const s=state.current;
+   if(!s.role||!s.loaded||e.defaultPrevented||e.repeat||e.isComposing||e.getModifierState("AltGraph")||matchMedia("(max-width: 600px)").matches)return;
+   const target=e.target as Element|null;
+   const key=keyStroke(e);if(!key)return;
+   if(document.querySelector("dialog[open],.driver-active")){reset();return}
+   if(target?.closest("input,textarea,select,[contenteditable=true]")){
+    const search=s.bindings.search;
+    if(search&&search.includes("+")&&(key===search||(search==="Ctrl+K"&&["Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)))){
+     e.preventDefault();reset();window.dispatchEvent(new Event("cink-open-search"));
+    }else reset();
+    return;
+   }
+   // Page-specific actions are available only where their controls exist.
+   const ids=s.allowed.filter(id=>id==="new_job"?s.current==="sync":id==="upload"||id==="new_folder"?s.current==="files":true);
+   const entries=ids.map(id=>[id,s.bindings[id]] as const).filter(([,v])=>!!v);
+   const matches=(candidate:string)=>entries.filter(([,v])=>v===candidate||v.startsWith(candidate+" "));
+   let candidate=sequence?sequence+" "+key:key;
+   let found=matches(candidate);
+   if(!found.length&&sequence){reset();candidate=key;found=matches(candidate)}
+   // Preserve the established platform search keys while the default is in use.
+   if(!found.length&&!sequence&&s.bindings.search==="Ctrl+K"&&["Meta+K","Ctrl+Shift+K","Meta+Shift+K"].includes(key)&&!matches(key).length){
+    found=[["search","Ctrl+K"]];candidate="Ctrl+K";
+   }
+   if(!found.length){reset();return}
+   e.preventDefault();
+   const exact=found.find(([,v])=>v===candidate);
+   if(!exact){reset();sequence=candidate;timer=setTimeout(reset,1000);return}
+   reset();
+   const id=exact[0];
+   if(["dashboard","sync","directories","sources","files","settings","users"].includes(id)){
+    if(id===s.current)return;
+    const hash=id==="settings"&&s.role!=="admin"?"#profile":"";
+    location.assign(s.enabledPages.includes(id)||id==="users"?"/ui/"+id+hash:"/?ui=legacy#"+id+(hash?"/profile":""));
+   }else if(id==="search")window.dispatchEvent(new Event("cink-open-search"));
+   else if(id==="shortcuts")open();
+   else if(id==="sidebar")s.toggleSidebar();
+   else if(id==="new_job")requestPageAction("cink-new-sync");
+   else if(id==="upload")requestPageAction("cink-file-upload");
+   else if(id==="new_folder")requestPageAction("cink-file-new-folder");
+   else if(id==="refresh")location.reload();
+  };
+  window.addEventListener("keydown",handler);
+  return()=>{window.removeEventListener("keydown",handler);reset()};
+ },[]);
+ return {open,searchBinding:bindings.search,dialog:dialog?<ShortcutDialog bindings={bindings} allowed={allowed} onSave={setBindings} onClose={()=>setDialog(false)}/>:null};
+}
+
+export function arrowFocus(e:ReactKeyboardEvent<HTMLElement>,selector:string) {
+ if(!["ArrowDown","ArrowUp","ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+ if((e.target as Element).closest("input,textarea,select"))return;
+ const list=Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector)).filter(el=>!el.hasAttribute("disabled")&&el.getClientRects().length>0);
+ if(!list.length)return;
+ const index=list.indexOf(document.activeElement as HTMLElement);
+ if(index<0)return;
+ e.preventDefault();e.stopPropagation();
+ const next=e.key==="Home"?0:e.key==="End"?list.length-1:(index+(e.key==="ArrowDown"||e.key==="ArrowRight"?1:-1)+list.length)%list.length;
+ list[next].focus();
+}

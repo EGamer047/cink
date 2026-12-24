@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../api";
 import { Modal } from "../Modal";
 import { notify } from "../notifications";
+import {listenPageAction} from "../pageActions";
 import {useTourSample} from "../onboarding/tourSample";
 import "./fileManagerReact.css";
 
@@ -151,6 +152,8 @@ export function FilesPage({preview}:{preview?:FileTourPreview}={}){
   }catch(e){report(e)}finally{uploadRequest.current=null;setUploadProgress(null);refresh(v=>v+1)}
  }
  const readOnly=!canWrite(loc);
+ useEffect(()=>listenPageAction("cink-file-upload",()=>{if(!readOnly&&loc)fileInput.current?.click()}),[readOnly,loc]);
+ useEffect(()=>listenPageAction("cink-file-new-folder",()=>{if(!readOnly&&loc)void action("new")}),[readOnly,loc]);
  const download=(i:Item)=>"/api/file-manager/download?"+new URLSearchParams(source(i.name));
  return <article id={preview?undefined:"file-manager"} data-tour-preview={preview} ref={root} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault()}} onDrop={e=>{e.preventDefault();if(!preview)void upload(e.dataTransfer.files)}}>
  <header><div><h2>File manager</h2><small>Browse and manage your configured storage.</small></div></header>

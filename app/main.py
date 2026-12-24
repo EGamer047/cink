@@ -53,6 +53,7 @@ from . import ui_rollout
 from . import operations_insights
 from . import automation
 from . import notice_delivery
+from . import shortcuts
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -736,7 +737,7 @@ async def protect_browser(request, call_next):
             request.state.user = state[0]
             role = state[0]["role"]
             if role != "admin":
-                own = {"/api/onboarding", "/api/settings", "/api/settings/profile", "/api/settings/avatar", "/api/settings/theme",
+                own = {"/api/onboarding", "/api/settings", "/api/settings/profile", "/api/settings/avatar", "/api/settings/theme", "/api/preferences/shortcuts",
                        "/api/dashboard", "/api/status", "/api/mounts", "/api/changelog",
                        "/api/operations/search", "/api/operations/health", "/api/operations/activity",
                        "/api/operations/recovery", "/api/operations/recovery/restore", "/api/operations/templates",
@@ -2376,6 +2377,28 @@ def profile_settings(data:ProfileSettings, request: Request):
     save_preference('profile' if uid == 1 else f'profile:{uid}',data.model_dump())
     event('info','User profile updated')
     return {'status':'saved'}
+
+
+class ShortcutPreferences(BaseModel):
+    shortcuts: dict[str, str] = Field(max_length=len(shortcuts.DEFAULTS))
+
+
+@app.get("/api/preferences/shortcuts")
+def user_shortcuts(request: Request):
+    key = f"shortcuts:{request.state.user['id']}"
+    return {"shortcuts": preference(key, shortcuts.DEFAULTS)}
+
+
+@app.put("/api/preferences/shortcuts")
+def save_user_shortcuts(data: ShortcutPreferences, request: Request):
+    if any(len(value) > 64 for value in data.shortcuts.values()):
+        raise HTTPException(400, "Shortcut bindings must be at most 64 characters.")
+    try:
+        bindings = shortcuts.validate_bindings(data.shortcuts)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    save_preference(f"shortcuts:{request.state.user['id']}", bindings)
+    return {"shortcuts": bindings}
 
 
 class UserTheme(BaseModel):
