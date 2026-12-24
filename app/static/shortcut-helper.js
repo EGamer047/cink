@@ -28,7 +28,19 @@
         .map(b=>({label:formLabels[b.dataset.cinkFormKey?.replace(/^Alt\+Shift\+/,"").toLowerCase()]||
           (b.getAttribute("aria-label")||b.textContent||"").trim(),binding:b.dataset.cinkFormKey}));
     }
-    return actions;
+    return actions.filter(a=>{
+      if(!a.context)return true;
+      if(a.id.startsWith("job_"))return !!document.activeElement?.closest("[data-job-shortcut-id]");
+      if(a.id==="file_select_all")return !!document.querySelector('.fm-row .fm-select:not(:disabled)');
+      if(a.id==="file_clear")return !!document.querySelector('.fm-select:checked');
+      if(a.id==="file_rename"||a.id==="file_info"){
+        const count=document.querySelectorAll('.fm-select:checked').length;
+        return count===1&&(a.id==="file_info"||!document.querySelector('[data-shortcut="file-cut"]:disabled'));
+      }
+      const targetName=a.id.replaceAll("_","-");
+      const control=[...document.querySelectorAll("[data-shortcut]")].find(el=>el.dataset.shortcut===targetName);
+      return !!control&&!control.disabled&&!!control.getClientRects().length;
+    });
   }
   function update(target,mods,refresh=false){
     const list=available(target);
@@ -48,7 +60,7 @@
       hint.replaceChildren();
       const lead=document.createElement("strong");
       lead.className="cink-shortcut-helper-prefix";
-      lead.textContent="⌨  "+p.split("+").join(" + ");
+      lead.textContent="⌨  "+p.split("+").join(" + ")+" +";
       hint.append(lead);
       const choices=document.createElement("span");
       choices.className="cink-shortcut-helper-choices";

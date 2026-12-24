@@ -53,8 +53,10 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
  const state=useRef({bindings,allowed,role,enabledPages,current,toggleSidebar,loaded});
  useEffect(()=>{
   if(!loaded||!role)return;
-  const actions=shortcutActions.filter(a=>!a.id.startsWith("form_")&&allowed.includes(a.id)&&(a.id!=="new_job"||current==="sync")&&(!["upload","new_folder"].includes(a.id)||current==="files")&&(!("context" in a)||!a.context||("route" in a&&a.route===current)))
-   .map(a=>({id:a.id,label:a.label,binding:bindings[a.id]}));
+  const actions=shortcutActions.filter(a=>!a.id.startsWith("form_")&&allowed.includes(a.id)&&
+   (a.id!=="new_job"||current==="sync")&&(!["upload","new_folder"].includes(a.id)||current==="files")&&
+   (!("route" in a)||!a.route||a.route===current))
+   .map(a=>({id:a.id,label:a.label,binding:bindings[a.id],context:"context" in a&&a.context}));
   window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:actions}));
   return()=>{window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:[]}))};
  },[bindings,loaded,role,current]);

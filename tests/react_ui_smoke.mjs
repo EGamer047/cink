@@ -255,7 +255,13 @@ try {
   await evaluate("document.querySelector('.shortcut-config-action').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
   await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
-  await wait(()=>evaluate("!!document.querySelector('#shortcut-capture-input')"));
+  await wait(()=>evaluate("document.activeElement===document.querySelector('#shortcut-capture-input') && !!document.activeElement"));
+  await command("Page.bringToFront");
+  await command("Emulation.setFocusEmulationEnabled",{enabled:true});
+  await wait(()=>evaluate("document.hasFocus()"));
+  await evaluate("window.__keys=[];for(const t of ['keydown','keyup','focus','blur'])window.addEventListener(t,e=>{const v=[t,e.key,e.code,e.target?.outerHTML?.slice(0,140),document.hasFocus()];setTimeout(()=>__keys.push([...v,e.defaultPrevented]),0)},true)");
+  const captureFocus=await evaluate("({focus:document.hasFocus(),active:document.activeElement?.outerHTML.slice(0,150),dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>d.className),tour:!!document.querySelector('.driver-active')})");
+  assert.ok(captureFocus.focus&&!captureFocus.tour,"Shortcut editor must have page focus");
   async function keyEvent(type,key,code,vk,modifiers=0) {
     await command("Input.dispatchKeyEvent",{type,key,code,windowsVirtualKeyCode:vk,modifiers});
   }
@@ -313,6 +319,23 @@ try {
   await evaluate("history.forward()");
   await wait(()=>evaluate("location.pathname==='/ui/directories'"));
   await saveBindings(savedBindings.shortcuts);
+  // Default S actions belong to Settings and should not appear on Sources.
+  await command("Page.navigate",{url:url+"/ui/sources"});
+  await wait(()=>evaluate("location.pathname==='/ui/sources' && !!document.querySelector('.header-tools-trigger')"));
+  await sleep(500);
+  await evaluate("document.activeElement?.blur()");
+  await keyEvent("keyDown","s","KeyS",83);
+  await sleep(800);
+  assert.ok(await evaluate("document.querySelector('.cink-shortcut-helper').hidden"));
+  await keyEvent("keyUp","s","KeyS",83);
+  await command("Page.navigate",{url:url+"/ui/settings"});
+  await wait(()=>evaluate("location.pathname==='/ui/settings' && !!document.querySelector('.header-tools-trigger')"));
+  await sleep(500);
+  await evaluate("document.activeElement?.blur()");
+  await keyEvent("keyDown","s","KeyS",83);
+  await wait(()=>evaluate("!document.querySelector('.cink-shortcut-helper').hidden"));
+  assert.ok(await evaluate("document.querySelector('.cink-shortcut-helper-prefix').textContent.includes('S +')"));
+  await keyEvent("keyUp","s","KeyS",83);
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
   // Real pointer events cover backdrop clicks and dragging out of a text field.
