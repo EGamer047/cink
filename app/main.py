@@ -54,7 +54,7 @@ from . import operations_insights
 from . import automation
 from . import notice_delivery
 from . import shortcuts
-from . import job_access
+from . import job_access, resource_access
 from .auth_routes import COOKIE, owner_state, router as auth_router, Reauthenticate, throttle, clear_attempts, check_code
 
 FILESYSTEM = threading.Lock()
@@ -712,6 +712,8 @@ def app_timezone():
     return preference('timezone',os.getenv('TZ','UTC'))
 
 def safe_path(mount, rel="", must=True):
+    with db() as c:
+        resource_access.require(c, MOUNTS, "local", mount, rel)
     return contained(MOUNTS.get(mount), rel, must)
 
 
@@ -768,6 +770,11 @@ async def protect_browser(request, call_next):
                 if request.method == "GET" and path in {"/api/connections", "/api/directories", "/api/providers"}:
                     allowed = True
                 if role == "network":
+                    if request.method in {"GET", "PUT"} and any(
+                        path.startswith(prefix) and len(path.removeprefix(prefix).split("/")) == 2
+                        and path.endswith("/access") for prefix in ("/api/directories/", "/api/connections/")
+                    ):
+                        allowed = True
                     if request.method == "POST" and path in {
                         "/api/connections", "/api/directories", "/api/connections/test",
                         "/api/connections/browse", "/api/ssh/inspect", "/api/ssh/approve"
@@ -813,7 +820,9 @@ async def recovery_gate(request, call_next):
 
 
 def connrow(cid):
-    with db() as c: r=c.execute('select * from connections where id=?',(cid,)).fetchone()
+    with db() as c:
+        resource_access.require(c, MOUNTS, "remote", cid)
+        r=c.execute('select * from connections where id=?',(cid,)).fetchone()
     if not r: raise HTTPException(404, 'Connection not found')
     out=dict(r)
     try: out['password']=CIPHER.decrypt(out['password'].encode()).decode()
@@ -1730,8 +1739,9 @@ def approve_ssh(x: SSHApproval):
 @app.get('/api/connections')
 def connections():
     with db() as c:
-        return [dict(row) for row in c.execute(
-            "SELECT id,name,protocol,host,port,username,path,verify_tls FROM connections")]
+        return [dict(row) | {"can_manage_access": resource_access.manage(c, "source", row["id"], job_access.current_user.get())}
+                for row in c.execute("SELECT id,name,protocol,host,port,username,path,verify_tls FROM connections")
+                if resource_access.allowed(c, MOUNTS, "remote", row["id"])]
 
 @app.get('/api/providers')
 def providers():
@@ -1817,6 +1827,7 @@ def browse_failure(exc, protocol):
 @app.post('/api/connections/browse')
 def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | None = None):
     settings = x.model_dump()
+    settings["port"] = x.port or DEFAULT_PORTS[x.protocol]
     if not x.password:
         if not connection_id:
             raise HTTPException(400, "Enter a password first.")
@@ -1829,11 +1840,17 @@ def browse_connection(x: ConnectionUpdate, path: str = "", connection_id: str | 
     path = str(validate_path(path, remote=True, allow_colon=settings["protocol"] == "webdav")).strip("/")
     if path == ".":
         path = ""
+    with db() as c:
+        if not resource_access.remote_settings_allowed(c, settings, path):
+            raise HTTPException(404, "Resource not found.")
     remote = Remote(settings)
     try:
         remote.open()
-        return {"items": [{"name": name, "is_directory": directory}
-                          for name, directory, _, _ in remote.list(path) if directory]}
+        entries = remote.list(path)
+        with db() as c:
+            return {"items": [{"name": name, "is_directory": directory}
+                              for name, directory, _, _ in entries if directory and
+                              resource_access.remote_settings_allowed(c, settings, fm.child(path, name))]}
     except Exception as exc:
         raise HTTPException(400, browse_failure(exc, settings["protocol"])) from None
     finally:
@@ -1852,6 +1869,11 @@ def test_edited_connection(cid: str, x: ConnectionUpdate):
     return check_connection(settings)
 
 def check_connection(settings):
+    settings = dict(settings)
+    settings["port"] = settings.get("port") or DEFAULT_PORTS[settings["protocol"]]
+    with db() as c:
+        if not resource_access.remote_settings_allowed(c, settings):
+            raise HTTPException(404, "Resource not found.")
     remote = None
     detail = "Could not connect. Check the hostname, port and protocol."
     try:
@@ -1910,6 +1932,7 @@ def directory_values(x, c):
                              allow_colon=bool(connection and connection["protocol"] == "webdav"))).strip("/")
     if path == ".":
         path = ""
+    resource_access.require(c, MOUNTS, "remote" if x.connection_id else "local", x.connection_id or x.mount, path)
     if x.mount:
         if not safe_path(x.mount, path).is_dir():
             raise HTTPException(400, "Choose a local folder")
@@ -1922,7 +1945,9 @@ def directory_values(x, c):
 @app.get('/api/directories')
 def directories():
     with db() as c:
-        return [dict(row) for row in c.execute("SELECT * FROM directories ORDER BY name")]
+        return [dict(row) | {"can_manage_access": resource_access.manage(c, "directory", row["id"], job_access.current_user.get())}
+                for row in c.execute("SELECT * FROM directories ORDER BY name")
+                if resource_access.directory_allowed(c, MOUNTS, row)]
 
 @app.post('/api/directories')
 def create_directory(x: Directory):
@@ -1964,11 +1989,16 @@ def delete_directory(did: str):
 def remote_files(cid: str, path: str = ""):
     settings = connrow(cid)
     validate_path(path, remote=True, allow_colon=settings["protocol"] == "webdav")
+    with db() as c:
+        resource_access.require(c, MOUNTS, "remote", cid, path)
     remote = Remote(settings)
     try:
         remote.open()
-        return {"items": [{"name": name, "is_directory": directory, "size": size, "modified": mtime}
-                          for name, directory, size, mtime in remote.list(path.strip("/"))]}
+        entries = remote.list(path.strip("/"))
+        with db() as c:
+            return {"items": [{"name": name, "is_directory": directory, "size": size, "modified": mtime}
+                              for name, directory, size, mtime in entries
+                              if resource_access.allowed(c, MOUNTS, "remote", cid, fm.child(path, name))]}
     except Exception as exc:
         raise HTTPException(400, browse_failure(exc, settings["protocol"])) from None
     finally:
@@ -1998,10 +2028,65 @@ def get_job_access(jid: str, request: Request):
     with db() as c:
         if not c.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone() or not job_access.can_manage(c, jid, user):
             raise HTTPException(404, "Job not found.")
-        accounts = [dict(r) for r in c.execute(
-            "SELECT id,username,role FROM owner WHERE enabled=1 ORDER BY username")
-            if user["role"] == "admin" or r["role"] != "admin"]
+        accounts = access_accounts(c, user)
         return {"policy": job_access.policy(c, jid), "accounts": accounts, "role": user["role"]}
+
+
+def access_accounts(c, user):
+    accounts = []
+    for row in c.execute("SELECT id,username,role FROM owner WHERE enabled=1 ORDER BY username"):
+        if user["role"] != "admin" and row["role"] == "admin":
+            continue
+        key = "avatar" if row["id"] == 1 else f'avatar:{row["id"]}'
+        avatar = c.execute("SELECT value FROM preferences WHERE key=?", (key,)).fetchone()
+        accounts.append(dict(row) | {"avatar": json.loads(avatar[0]) if avatar else None})
+    return accounts
+
+
+def resource_editor(c, kind, rid, user):
+    table = {"directory": "directories", "source": "connections"}[kind]
+    row = c.execute(f"SELECT * FROM {table} WHERE id=?", (rid,)).fetchone()
+    accessible = row and (resource_access.directory_allowed(c, MOUNTS, row, user) if kind == "directory"
+                          else resource_access.allowed(c, MOUNTS, "remote", rid, user=user))
+    if not accessible or not resource_access.manage(c, kind, rid, user):
+        raise HTTPException(404, "Resource not found.")
+
+
+@app.get("/api/directories/{rid}/access")
+def get_directory_access(rid: str, request: Request):
+    return get_resource_access("directory", rid, request)
+
+
+@app.get("/api/connections/{rid}/access")
+def get_source_access(rid: str, request: Request):
+    return get_resource_access("source", rid, request)
+
+
+def get_resource_access(kind, rid, request):
+    user = request.state.user
+    with db() as c:
+        resource_editor(c, kind, rid, user)
+        return {"policy": resource_access.policy(c, kind, rid), "accounts": access_accounts(c, user),
+                "role": user["role"]}
+
+
+@app.put("/api/directories/{rid}/access")
+def set_directory_access(rid: str, data: job_access.Policy, request: Request):
+    return set_resource_access("directory", rid, data, request)
+
+
+@app.put("/api/connections/{rid}/access")
+def set_source_access(rid: str, data: job_access.Policy, request: Request):
+    return set_resource_access("source", rid, data, request)
+
+
+def set_resource_access(kind, rid, data, request):
+    user = request.state.user
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        resource_editor(c, kind, rid, user)
+        resource_access.save(c, kind, rid, user, data)
+    return {"status": "saved"}
 
 
 @app.put("/api/jobs/{jid}/access")
@@ -2055,6 +2140,12 @@ def normalize_schedule(job):
         return job.model_copy(update={"cron": "0 0 1 * *"})
     return job
 def validate_job(job):
+    with db() as c:
+        resource_access.require(c, MOUNTS, "local" if job.source_type == "local" else "remote",
+                                job.source_mount if job.source_type == "local" else job.source_connection,
+                                job.source_path, recursive=True)
+        resource_access.require(c, MOUNTS, "remote" if job.dest_connection else "local",
+                                job.dest_connection or job.dest_mount, job.dest_path, recursive=True)
     if job.sync_mode == "two_way":
         if job.delete_extras or job.trash_retention_days or job.watch_enabled:
             raise HTTPException(400, "Two-way sync does not support mirror, Trash cleanup or folder monitoring.")
@@ -2513,7 +2604,11 @@ def application_logs():
     with db() as c:
         # Legacy application events have no job identifier. Suppress them when
         # any job is hidden to avoid exposing names through free-text messages.
-        if any(not job_access.visible(c, r[0]) for r in c.execute("SELECT job_id FROM job_access")):
+        if any(not job_access.visible(c, r[0]) for r in c.execute(
+                "SELECT id FROM jobs UNION SELECT job_id FROM job_access")) or any(
+                not job_access.permits(resource_access.policy(c, r["kind"], r["resource_id"]),
+                                       job_access.current_user.get())
+                for r in c.execute("SELECT kind,resource_id FROM resource_access")):
             return []
         return [dict(r) for r in c.execute('select ts,level,message from app_events order by ts desc limit 2000')]
 
@@ -2901,12 +2996,25 @@ def check_updates():
 def list_files(mount:str,path:str=''):
     f=safe_path(mount,path)
     if not f.is_dir():raise HTTPException(400,'Not a folder')
-    return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold())) if x.name.casefold() not in {'.cink-partials','.cink-trash'}]}
+    with db() as c:
+        return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold())) if x.name.casefold() not in {'.cink-partials','.cink-trash'} and resource_access.allowed(c, MOUNTS, "local", mount, posixpath.join(path, x.name))]}
 @app.get('/api/properties')
 def properties(mount:str,path:str):
     p=safe_path(mount,path);s=p.stat();return {'name':p.name or mount,'type':'folder' if p.is_dir() else 'file','size':s.st_size,'modified':s.st_mtime,'readable':os.access(p,os.R_OK),'writable':os.access(p,os.W_OK)}
 @app.post('/api/files/{action}')
 def file_action(action:Literal['copy','move','rename','delete','mkdir'],b:Action):
+    with db() as c:
+        if action == "mkdir":
+            resource_access.require(c, MOUNTS, "local", b.destination_mount,
+                                    fm.child(b.destination_path or "", b.name or ""), True)
+        else:
+            resource_access.require(c, MOUNTS, "local", b.source_mount, b.source_path, True)
+            if action == "rename":
+                target = fm.child(posixpath.dirname(b.source_path), b.name or "")
+                resource_access.require(c, MOUNTS, "local", b.source_mount, target, True)
+            elif action in ("copy", "move") and posixpath.basename(b.source_path):
+                target = fm.child(b.destination_path or "", posixpath.basename(b.source_path))
+                resource_access.require(c, MOUNTS, "local", b.destination_mount, target, True)
     if not FILESYSTEM.acquire(blocking=False):
         raise HTTPException(409, "Storage is busy. Retry after the current operation finishes.")
     try:
@@ -2928,6 +3036,8 @@ def file_action(action:Literal['copy','move','rename','delete','mkdir'],b:Action
 @contextmanager
 def file_store(location):
     path = fm.relative(location.path)
+    with db() as c:
+        resource_access.require(c, MOUNTS, location.kind, location.id, path)
     if location.kind == "local":
         root = MOUNTS.get(location.id)
         contained(root, path)
@@ -2954,9 +3064,11 @@ def file_store(location):
 @app.get("/api/file-manager/sources")
 def file_manager_sources():
     with db() as c:
-        remote = [dict(r) for r in c.execute("SELECT id,name,protocol,path FROM connections ORDER BY name")]
-    return ([{"kind": "local", "id": k, "name": k, "protocol": "local", "available": v.is_dir()}
-             for k, v in MOUNTS.items()] +
+        remote = [dict(r) for r in c.execute("SELECT id,name,protocol,path FROM connections ORDER BY name")
+                  if resource_access.allowed(c, MOUNTS, "remote", r["id"])]
+        local = [{"kind": "local", "id": k, "name": k, "protocol": "local", "available": v.is_dir()}
+                 for k, v in MOUNTS.items() if resource_access.allowed(c, MOUNTS, "local", k)]
+    return (local +
             [dict(r, kind="remote", available=True) for r in remote])
 
 
@@ -2966,6 +3078,8 @@ def file_manager_list(kind: Literal["local", "remote"], id: str, path: str = "")
     try:
         with file_store(location) as store:
             items = store.list(fm.relative(path))
+        with db() as c:
+            items = [i for i in items if resource_access.allowed(c, MOUNTS, kind, id, fm.child(path, i["name"]))]
         return {"items": sorted(items, key=lambda i: (not i["is_directory"], i["name"].casefold()))}
     except HTTPException:
         raise
@@ -2975,6 +3089,18 @@ def file_manager_list(kind: Literal["local", "remote"], id: str, path: str = "")
 
 @app.post("/api/file-manager/action")
 def file_manager_action(data: fm.FileOperation):
+    with db() as c:
+        source, destination = data.source, data.destination or data.source
+        if data.action == "mkdir":
+            resource_access.require(c, MOUNTS, source.kind, source.id, fm.child(source.path, data.name), True)
+        else:
+            resource_access.require(c, MOUNTS, source.kind, source.id, source.path, True)
+            if data.action == "rename":
+                target = fm.child(posixpath.dirname(fm.relative(source.path)), data.name)
+                resource_access.require(c, MOUNTS, source.kind, source.id, target, True)
+            elif data.action in ("copy", "move"):
+                target = fm.child(destination.path, posixpath.basename(fm.relative(source.path)))
+                resource_access.require(c, MOUNTS, destination.kind, destination.id, target, True)
     if not FILESYSTEM.acquire(blocking=False):
         raise HTTPException(409, "Storage is busy. Try again after the current operation.")
     try:
@@ -3003,8 +3129,28 @@ FILE_TRANSFERS = {}
 FILE_TRANSFERS_LOCK = threading.Lock()
 
 
+def track_transfer(progress, locations):
+    user = job_access.current_user.get()
+    progress.owner_id = user["id"] if user else None
+    progress.locations = locations
+
+
+def transfer_visible(progress):
+    user = job_access.current_user.get()
+    if not user or getattr(progress, "owner_id", None) != user["id"]:
+        return False
+    with db() as c:
+        return all(resource_access.allowed(c, MOUNTS, loc.kind, loc.id, loc.path)
+                   for loc in getattr(progress, "locations", ()))
+
+
 @app.post("/api/file-manager/transfers")
 def start_file_transfer(data: fm.TransferRequest):
+    with db() as c:
+        for source in data.sources:
+            resource_access.require(c, MOUNTS, source.kind, source.id, source.path, True)
+            target = fm.child(data.destination.path, posixpath.basename(fm.relative(source.path)))
+            resource_access.require(c, MOUNTS, data.destination.kind, data.destination.id, target, True)
     first = data.sources[0]
     parent = posixpath.dirname(fm.relative(first.path))
     if any((s.kind, s.id, posixpath.dirname(fm.relative(s.path))) != (first.kind, first.id, parent)
@@ -3014,6 +3160,7 @@ def start_file_transfer(data: fm.TransferRequest):
         raise HTTPException(409, "Storage is busy. Try again after the current operation.")
     transfer_id = uuid.uuid4().hex
     progress = fm.TransferProgress(data.action, data.sources, data.destination)
+    track_transfer(progress, [*data.sources, data.destination])
     with FILE_TRANSFERS_LOCK:
         now = time.time()
         for key, value in list(FILE_TRANSFERS.items()):
@@ -3061,7 +3208,7 @@ def start_file_transfer(data: fm.TransferRequest):
 @app.get("/api/file-manager/transfers")
 def list_file_transfers():
     with FILE_TRANSFERS_LOCK:
-        entries = [(key, value.snapshot()) for key, value in FILE_TRANSFERS.items()]
+        entries = [(key, value.snapshot()) for key, value in FILE_TRANSFERS.items() if transfer_visible(value)]
     return [dict(snapshot, id=key) for key, snapshot in
             sorted((entry for entry in entries if entry[1]["action"] != "upload"),
                    key=lambda entry: entry[1]["started"], reverse=True)[:20]]
@@ -3071,7 +3218,7 @@ def list_file_transfers():
 def file_transfer_status(transfer_id: str):
     with FILE_TRANSFERS_LOCK:
         progress = FILE_TRANSFERS.get(transfer_id)
-    if not progress:
+    if not progress or not transfer_visible(progress):
         raise HTTPException(404, "Transfer not found.")
     return progress.snapshot()
 
@@ -3080,7 +3227,7 @@ def file_transfer_status(transfer_id: str):
 def cancel_file_upload(transfer_id: str):
     with FILE_TRANSFERS_LOCK:
         progress = FILE_TRANSFERS.get(transfer_id)
-    if not progress:
+    if not progress or not transfer_visible(progress):
         raise HTTPException(404, "Upload not found.")
     if not progress.cancel():
         raise HTTPException(409, "This upload can no longer be cancelled.")
@@ -3188,6 +3335,8 @@ async def file_manager_upload(request: Request, kind: Literal["local", "remote"]
     location = fm.FileLocation(kind=kind, id=id, path=path)
     component(name)
     fm.relative(path)
+    with db() as c:
+        resource_access.require(c, MOUNTS, kind, id, fm.child(path, name), True)
     progress = None
     if upload_id is not None:
         try:
@@ -3196,6 +3345,7 @@ async def file_manager_upload(request: Request, kind: Literal["local", "remote"]
         except ValueError:
             raise HTTPException(400, "Invalid upload identifier.") from None
         progress = fm.TransferProgress("upload")
+        track_transfer(progress, [fm.FileLocation(kind=kind, id=id, path=fm.child(path, name))])
         progress.phase("Receiving upload", name)
         with FILE_TRANSFERS_LOCK:
             if upload_id in FILE_TRANSFERS:

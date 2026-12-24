@@ -191,7 +191,17 @@ def operations_search(request: Request, q: str = Query(default="", max_length=10
     if len(q) < 2:
         return []
     with core().db() as c:
-        return operations_insights.search(c, q, request.state.user["role"], visible=job_access.visible)
+        results = operations_insights.search(c, q, request.state.user["role"], visible=job_access.visible)
+        from . import resource_access
+        user = request.state.user
+        def accessible(item):
+            if item["kind"] == "directory":
+                row = c.execute("SELECT * FROM directories WHERE id=?", (item["id"],)).fetchone()
+                return row and resource_access.directory_allowed(c, core().MOUNTS, row, user)
+            if item["kind"] == "source":
+                return resource_access.allowed(c, core().MOUNTS, "remote", item["id"], user=user)
+            return True
+        return [item for item in results if accessible(item)]
 
 
 @router.get("/api/operations/diagnostics")

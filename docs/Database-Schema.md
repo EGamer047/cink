@@ -1,6 +1,6 @@
 # SQLite database schema
 
-Reference for schema version 26. The baseline was generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
+Reference for schema version 27. The baseline was generated from a fresh disposable database using `app.database.initialize`, `app.auth.initialize_auth` and the lazy `app.security_audit.record` table creation. No production data is included.
 
 ## Relationships
 
@@ -508,6 +508,30 @@ Login outcomes for user accounts.
 CREATE TABLE user_login_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, username TEXT NOT NULL,
                 ts REAL NOT NULL, status TEXT NOT NULL);
+```
+
+</details>
+
+### `resource_access`
+
+Role and account restrictions for saved directories and sync sources. Missing rows grant everyone access.
+
+| Column | Type | Nullable | Default | Primary key position |
+| --- | --- | --- | --- | --- |
+| `kind` | TEXT | No | — | 1 |
+| `resource_id` | TEXT | No | — | 2 |
+| `roles` | TEXT | No | — | — |
+| `users` | TEXT | No | — | — |
+| `authority` | TEXT | No | — | — |
+
+<details><summary>Table definition</summary>
+
+```sql
+CREATE TABLE resource_access (
+    kind TEXT NOT NULL CHECK(kind IN ('directory','source')),
+    resource_id TEXT NOT NULL, roles TEXT NOT NULL, users TEXT NOT NULL,
+    authority TEXT NOT NULL CHECK(authority IN ('network','admin')),
+    PRIMARY KEY(kind,resource_id));
 ```
 
 </details>

@@ -302,7 +302,7 @@ async function refresh(){
   const changed=true
   ;[jobs,sources,mounts,runs]=data
   observeRuns(runs)
-  dirs=data[5].map(d=>({id:d.id,name:d.name,mount:d.mount,remote:d.connection_id,path:d.path}))
+  dirs=data[5].map(d=>({id:d.id,name:d.name,mount:d.mount,remote:d.connection_id,path:d.path,can_manage_access:d.can_manage_access}))
   migrateDirectories()
   traffic=data[4].traffic||[]
   sampleTime=data[4].sample_time||0

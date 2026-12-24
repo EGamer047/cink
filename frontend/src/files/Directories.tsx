@@ -11,7 +11,7 @@ import "./directoryReact.css";
 
 export type Mount={id:string;path:string;available:boolean};
 export type Connection={id:string;name:string;protocol:string};
-export type Directory={id:string;name:string;mount:string|null;connection_id:string|null;path:string};
+export type Directory={id:string;name:string;mount:string|null;connection_id:string|null;path:string;can_manage_access?:boolean};
 type Folder={name:string;is_directory:boolean};
 function useDirectoryData(){
  const [data,setData]=useState<{directories:Directory[];mounts:Mount[];connections:Connection[]}>({directories:[],mounts:[],connections:[]});
@@ -23,7 +23,7 @@ export function FolderIcon({remote=false,protocol=""}:{remote?:boolean;protocol?
  return <span className={"directory-icon"+(remote?" remote":"")} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={protocol==="sftp"?"M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5":protocol==="webdav"?"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18z":protocol==="ftp"?"M3 7h18M3 17h18M6 4L3 7l3 3m12 4 3 3-3 3":protocol==="ftps"?"M4 7h11m-8-3L4 7l3 3m5 5h8v6h-8zM14 15v-3a2 2 0 0 1 4 0v3":protocol==="smb"?"M3 4h18v13H3zM8 21h8m-4-4v4":"M3 6h7l2 3h9v11H3z"}/></svg></span>
 }
 export function DirectoryRow({directory:d,remote,available,onEdit,onRemove,example=false}:{directory:Directory;remote?:Connection;available:boolean;onEdit:()=>void;onRemove:()=>void;example?:boolean}){
- return <div className="directory-row" id={"directory-"+d.id} data-tour-example={example||undefined} inert={example||undefined}><FolderIcon remote={!!d.connection_id} protocol={remote?.protocol}/><div><b>{d.name}</b><small>{(remote?.name||d.mount||"Unavailable source")+"/"+d.path.replace(/^\/+/,"")}{!available&&" · Unavailable"}</small></div><button onClick={onEdit}>Edit</button><button className="bad" onClick={onRemove}>Remove</button></div>;
+ return <div className="directory-row" id={"directory-"+d.id} data-tour-example={example||undefined} inert={example||undefined}><FolderIcon remote={!!d.connection_id} protocol={remote?.protocol}/><div><b>{d.name}</b><small>{(remote?.name||d.mount||"Unavailable source")+"/"+d.path.replace(/^\/+/,"")}{!available&&" · Unavailable"}</small></div><button onClick={onEdit}>Edit</button><button className="bad" onClick={onRemove}>Remove</button>{d.can_manage_access&&<button type="button" data-resource-access="directory" data-resource-id={d.id}>Access controls</button>}</div>;
 }
 function DirectoryPicker({source,start,onPick,onClose}:{source:string;start:string;onPick:(p:string)=>void;onClose:()=>void}){
  const split=source.indexOf(":"),kind=source.slice(0,split),id=source.slice(split+1);

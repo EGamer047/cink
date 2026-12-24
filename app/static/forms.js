@@ -38,7 +38,7 @@ const available=d=>d.remote?sources.some(s=>s.id===d.remote):mounts.some(m=>m.av
 const option=(v,label)=>`<option value="${esc(v)}">${esc(label)}</option>`
 const field=(label,name,value='',extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`
 function sourcePage(){
- return `<article><header><h2>Remote sources</h2><small>${sources.length} saved</small></header>${sources.map(s=>`<div class="line">${tile(s.protocol,{sftp:'mint',ftp:'gold',ftps:'blue',webdav:'purple',smb:'blue'}[s.protocol])}<div class="grow"><b>${esc(s.name)}</b><small>${esc(s.protocol.toUpperCase())} · ${esc(s.host)}:${s.port}${esc(s.path)}</small><small>Credentials saved · ${esc(s.username)}</small></div><div class="row">${btn('Edit','edit-source '+s.id)}${btn('Test connection','test '+s.id)}${btn('Remove','remove '+s.id,'bad')}</div></div>`).join('')||empty(pages[3],'No remote sources','Add an account to use its folders in Cink.')}</article>
+ return `<article><header><h2>Remote sources</h2><small>${sources.length} saved</small></header>${sources.map(s=>`<div class="line">${tile(s.protocol,{sftp:'mint',ftp:'gold',ftps:'blue',webdav:'purple',smb:'blue'}[s.protocol])}<div class="grow"><b>${esc(s.name)}</b><small>${esc(s.protocol.toUpperCase())} · ${esc(s.host)}:${s.port}${esc(s.path)}</small><small>Credentials saved · ${esc(s.username)}</small></div><div class="row">${btn('Edit','edit-source '+s.id)}${btn('Test connection','test '+s.id)}${btn('Remove','remove '+s.id,'bad')}${s.can_manage_access?'<button type="button" data-resource-access="source" data-resource-id="'+esc(s.id)+'">Access controls</button>':''}</div></div>`).join('')||empty(pages[3],'No remote sources','Add an account to use its folders in Cink.')}</article>
  <article><header><h2>Local source</h2><span class="paused">Built in</span></header><p>Uses folders mounted into the app by the host. Select a mount and root folder in Cink Directories.</p><button data-local-directories>Manage local directories</button></article>`
 }
 function sourceTestResult(result){
@@ -130,7 +130,7 @@ function sourceForm(done, source){
 }
 function directoryPage(){
  return `<article><header><h2>Saved directories</h2></header>
-   ${dirs.map((d,i)=>`<div class="line">${tile(storageSymbol(d),d.remote?'blue':'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${btn('Edit','edit-directory '+i)}${btn('Remove','forget '+i,'bad')}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
+   ${dirs.map((d,i)=>`<div class="line">${tile(storageSymbol(d),d.remote?'blue':'gold')}<div class="grow"><b>${esc(d.name)}</b><small>${esc(locationName(d))}${available(d)?'':' · Unavailable'}</small></div>${btn('Edit','edit-directory '+i)}${btn('Remove','forget '+i,'bad')}${d.can_manage_access?'<button type="button" data-resource-access="directory" data-resource-id="'+esc(d.id)+'">Access controls</button>':''}</div>`).join('')||empty(pages[2],'No directories saved','Add a mounted folder or remote path.')}</article>
  <article><h2>Mounted storage</h2>${mounts.map(m=>`<div class="line">${tile(pages[2],'blue')}<div class="grow">${esc(m.id)}<small>${esc(m.path)} · ${m.available?'Available':'Unavailable'}</small></div></div>`).join('')||'<p>No mounts configured.</p>'}</article>`
 }
 function directoryForm(done,destination=false,existing){

@@ -42,7 +42,20 @@ def permits(p, user):
 
 
 def visible(c, jid, user=None):
-    return permits(policy(c, jid), user or current_user.get())
+    user = user or current_user.get()
+    if not permits(policy(c, jid), user):
+        return False
+    if not user:
+        return True
+    from . import resource_access, main
+    cache = policy_cache.get()
+    key = ("job-resources", jid)
+    if cache is not None and key in cache:
+        return cache[key]
+    result = resource_access.job_allowed(c, main.MOUNTS, jid, user)
+    if cache is not None:
+        cache[key] = result
+    return result
 
 
 def require(c, jid, user=None):
@@ -59,6 +72,8 @@ def require_run(c, rid, user=None):
 
 def can_manage(c, jid, user):
     if not user or user["role"] not in ("admin", "network"):
+        return False
+    if not visible(c, jid, user):
         return False
     p = policy(c, jid)
     return user["role"] == "admin" or (p["authority"] != "admin" and permits(p, user))
