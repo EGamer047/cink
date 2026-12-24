@@ -52,7 +52,7 @@ try {
   }
   async function evaluate(expression) {
     const r=await command("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});
-    if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
+    if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
     return r.result.value;
   }
   async function fill(values) {
@@ -661,7 +661,7 @@ try {
   await fill({code:confirmed.recovery_codes[0]});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   await post("auth/logout",{});
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='7 days').click()");
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('input[name=username]')"));
   if(process.env.CINK_AUDIT_CAPTURE_DIR){
     const dest=process.env.CINK_AUDIT_CAPTURE_DIR;
