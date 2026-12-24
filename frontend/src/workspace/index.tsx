@@ -135,7 +135,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   const version=release.version;setRelease(null);
   if(!view)dispatchReleaseGate({type:"closed"});
   void withPresentationTimeout(request("changelog/seen","POST",{version})).catch(e=>notify(e.message,"error")).finally(()=>{
-   if(view)location.assign(enabledPages.includes("settings")?"/ui/settings#changelog":"/?ui=legacy#settings/changelog");
+   if(view)location.assign("/ui/settings#changelog");
   });
  }
  const current=location.pathname.split("/")[2]||"dashboard";
@@ -157,7 +157,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
  const title=current==="users"?"User management":pages.find(p=>p[0]===current)?.[1]||"Dashboard";
  return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
   <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
-   <nav aria-label="Workspace" onKeyDown={e=>arrowFocus(e,"a[href]")}>{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={enabledPages.includes(id)?"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":""):"/?ui=legacy#"+id+(id==="settings"&&role!=="admin"?"/profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
+   <nav aria-label="Workspace" onKeyDown={e=>arrowFocus(e,"a[href]")}>{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
    <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig?.timezone||"Loading time zone…"}</small>{version&&<small>Cink v{version}</small>}</footer>
   </aside>
   {open&&<div id="shade" onClick={()=>{setOpen(false);menuButton.current?.focus()}}/>}
@@ -165,7 +165,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
    <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
    <GlobalSearch enabledPages={enabledPages} hideTrigger/>
-   <HeaderTools page={current} username={profile.username} role={role} automaticEnabled={releaseGate==="ready"&&!shortcutNavigating} enabledPages={enabledPages} theme={theme} avatar={profile.avatar} onConfigure={shortcuts.open} searchBinding={shortcuts.searchBinding}/>
+   <HeaderTools page={current} username={profile.username} role={role} automaticEnabled={releaseGate==="ready"&&!shortcutNavigating} theme={theme} avatar={profile.avatar} onConfigure={shortcuts.open} searchBinding={shortcuts.searchBinding}/>
    {current==="sync"&&<Button data-tour="sync-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
    {current==="directories"&&<Button data-shortcut="add-directory" data-tour="directory-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
    {current==="sources"&&<Button data-shortcut="add-source" data-tour="source-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}

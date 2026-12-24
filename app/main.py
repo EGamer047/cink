@@ -30,7 +30,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -3467,8 +3467,8 @@ def ui_config():
 def react_page(page: str):
     if page not in ui_rollout.PAGES:
         raise HTTPException(404, "Page not found.")
-    if page not in ui_rollout.rollout()["pages"]:
-        return RedirectResponse('/?ui=legacy#' + page, status_code=307, headers={"Cache-Control": "no-store"})
+    if not (ui_rollout.BUILD / 'index.html').is_file():
+        raise HTTPException(503, "The React workspace build is unavailable. Rebuild the application.")
     return FileResponse(ui_rollout.BUILD / 'index.html', headers={"Cache-Control": "no-store"})
 @app.get('/manifest.webmanifest', include_in_schema=False)
 def pwa_manifest():
@@ -3481,14 +3481,9 @@ def pwa_worker():
 
 @app.get('/')
 def index(request: Request):
-    pages = ui_rollout.rollout()['pages']
-    if request.query_params.get('ui') != 'legacy' and 'dashboard' in pages:
-        return RedirectResponse('/ui/dashboard', status_code=307, headers={"Cache-Control": "no-store"})
-    if pages:
-        legacy = (Path(__file__).parent/'static'/'index.html').read_text(encoding="utf-8")
-        return HTMLResponse(legacy.replace("</head>", '<script defer src="/static/ui-bridge.js"></script></head>'),
-                            headers={"Cache-Control": "no-store"})
-    return FileResponse(Path(__file__).parent/'static'/'index.html', headers={"Cache-Control": "no-store"})
+    # Browsers retain the original fragment across this redirect. The React
+    # workspace translates old page and settings hashes on arrival.
+    return RedirectResponse('/ui/dashboard', status_code=307, headers={"Cache-Control": "no-store"})
 
 
 # Register operational routes after core services are defined.
