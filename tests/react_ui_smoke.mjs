@@ -286,6 +286,35 @@ try {
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
+  // A letter prefix remains held while successive actions navigate within React.
+  const savedBindings=await evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json())");
+  const heldBindings={...savedBindings.shortcuts,dashboard:"S+1",sync:"S+2",directories:"S+3"};
+  async function saveBindings(map) {
+    const result=await evaluate("(async()=>{const r=await fetch('/api/preferences/shortcuts',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({shortcuts:"+JSON.stringify(map)+"})});return r.ok})()");
+    assert.ok(result,"Save isolated shortcut bindings");
+  }
+  await saveBindings(heldBindings);
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
+  await wait(()=>evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json()).then(p=>p.shortcuts.sync==='S+2')"));
+  await sleep(500);
+  await evaluate("window.__shortcutDocumentMarker=true;document.activeElement?.blur()");
+  await keyEvent("keyDown","s","KeyS",83);
+  await wait(()=>evaluate("!document.querySelector('.cink-shortcut-helper')?.hidden"));
+  assert.ok(await evaluate("document.querySelectorAll('.cink-shortcut-helper-choice').length>=3"));
+  for(const [digit,route] of [["1","dashboard"],["2","sync"],["3","directories"]]) {
+    await press(digit,"Digit"+digit,48+Number(digit));
+    await wait(()=>evaluate("location.pathname==="+JSON.stringify("/ui/"+route)));
+  }
+  assert.ok(await evaluate("window.__shortcutDocumentMarker===true"));
+  await keyEvent("keyUp","s","KeyS",83);
+  await evaluate("history.back()");
+  await wait(()=>evaluate("location.pathname==='/ui/sync'"));
+  await evaluate("history.forward()");
+  await wait(()=>evaluate("location.pathname==='/ui/directories'"));
+  await saveBindings(savedBindings.shortcuts);
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
   // Real pointer events cover backdrop clicks and dragging out of a text field.
   await command("Emulation.setDeviceMetricsOverride",{width:1319,height:1135,deviceScaleFactor:1,mobile:false});
   async function checkBackdrop(page,button,title) {

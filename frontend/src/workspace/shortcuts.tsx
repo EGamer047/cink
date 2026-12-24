@@ -39,6 +39,7 @@ export function heldCombinations() {
    return combo;
   },
   up(e:KeyboardEvent){held.delete(e.code||e.key)},
+  has(){return held.size>0},
   reset(){held.clear()}
  };
 }

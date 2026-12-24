@@ -66,6 +66,13 @@ function Icon({path,color}:{path:string;color?:string}) {
 }
 export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;enabledPages?:string[]}) {
  const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(()=>localStorage.getItem("nav-collapsed")==="true");
+ const [shortcutNavigating,setShortcutNavigating]=useState(false);
+ useEffect(()=>{
+  const update=(event:Event)=>setShortcutNavigating((event as CustomEvent<boolean>).detail);
+  window.addEventListener("cink-shortcut-navigation-state",update);
+  return()=>window.removeEventListener("cink-shortcut-navigation-state",update);
+ },[]);
+
  const [mobile,setMobile]=useState(()=>matchMedia("(max-width:870px)").matches);
  const headerRef=useRef<HTMLElement>(null);
  useEffect(()=>{
@@ -158,7 +165,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
   <ChartTooltips/><main inert={open&&mobile}><header ref={headerRef} className="workspace-header"><button data-tour="navigation" ref={menuButton} id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded={mobile?open:!collapsed} onClick={menu}><Icon path="M3 6h18M3 12h18M3 18h18"/></button>
    <h1 data-tour={["sync","directories","sources","files"].includes(current)?current+"-overview":undefined}>{title}</h1>{clockConfig&&<time dateTime={clock.toISOString()} title={clockConfig.timezone}>{formatDate(clock,clockConfig.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</time>}
    <GlobalSearch enabledPages={enabledPages} hideTrigger/>
-   <HeaderTools page={current} username={profile.username} role={role} automaticEnabled={releaseGate==="ready"} enabledPages={enabledPages} theme={theme} avatar={profile.avatar} onConfigure={shortcuts.open} searchBinding={shortcuts.searchBinding}/>
+   <HeaderTools page={current} username={profile.username} role={role} automaticEnabled={releaseGate==="ready"&&!shortcutNavigating} enabledPages={enabledPages} theme={theme} avatar={profile.avatar} onConfigure={shortcuts.open} searchBinding={shortcuts.searchBinding}/>
    {current==="sync"&&<Button data-tour="sync-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-new-sync")}><Icon path="M5 12h14M12 5v14"/>New sync job</Button>}
    {current==="directories"&&<Button data-shortcut="add-directory" data-tour="directory-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-directory")}><Icon path="M5 12h14M12 5v14"/>Add directory</Button>}
    {current==="sources"&&<Button data-shortcut="add-source" data-tour="source-create" className="primary source-header-action" variant="solid" onClick={()=>requestPageAction("cink-add-source")}><Icon path="M5 12h14M12 5v14"/>Add source</Button>}

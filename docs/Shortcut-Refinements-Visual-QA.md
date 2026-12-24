@@ -4,14 +4,14 @@ The following annotations correspond to the latest browser review. Verify using 
 
 | Annotation | Change to verify |
 | --- | --- |
-| 1–2 | Remote source Test connection uses a connection icon. |
+| 1â€“2 | Remote source Test connection uses a connection icon. |
 | 3 | Directory File Manager explanation appears in an informational card. |
-| 4–5 | All access dialogs show the protected-account explanation in an informational card, including the reason for retaining access. |
+| 4â€“5 | All access dialogs show the protected-account explanation in an informational card, including the reason for retaining access. |
 | 6 | Divider and heading spacing is consistent in access dialogs. |
 | 7 | The current account displays a themed, non-interactive shield. |
 | 8 | Compare local file contents appears at the bottom of Destinations. |
 | 9 | Shortcut keycaps and separators align. |
-| 10–11 | Shortcut editor captures a single readable combination and keeps its controls aligned. |
+| 10â€“11 | Shortcut editor captures a single readable combination and keeps its controls aligned. |
 | 12 | Held modifier and letter prefixes can trigger multiple actions without being released. |
 | 13 | Two helper concepts are available in both themes for selection. The helper is awaiting design approval. |
 | 14 | Capturing another combination replaces the previous one. |
@@ -32,7 +32,7 @@ The mockups are in [HTML](mockups/shortcut-helper.html) and [PNG](mockups/shortc
 | --- | --- |
 | 1 | Reduced the space below the access dialog header and divider. |
 | 2 | Restored the local file comparison explanation below the Destinations switch. |
-| 3–4 | Aligned shortcut keycaps and separators on the same row. |
+| 3â€“4 | Aligned shortcut keycaps and separators on the same row. |
 | 5 | Captured shifted number-row keys by physical key, including Ctrl+Shift+3. |
 | 6 | Corrected shifted number capture so custom shortcuts pass server validation. |
 | Option A | Added the delayed inline contextual shortcut hint with commas between action labels. |
@@ -43,3 +43,10 @@ The mockups are in [HTML](mockups/shortcut-helper.html) and [PNG](mockups/shortc
 - Held-prefix hints and shifted number capture were tested in both interfaces and themes. Ctrl+Shift+3 saved successfully. The inline hint wraps without overlapping its prefix at approximately 780 px.
 - The active form supplies the hint actions. Commas separate the action labels. The full responsive matrix and 99% pixel similarity remain unmeasured for this revision.
 - TypeScript, ESLint, 78 Vitest tests, the production build, five targeted Python shortcut tests and React/legacy browser smoke passed.
+
+## Held-prefix navigation follow-up
+
+- React shortcut navigation keeps the workspace mounted across routes, allowing a held letter prefix to trigger successive actions.
+- The hint lists all matching actions and wraps after three items per row. Modifier prefixes can also show the remaining key combination.
+- Independent isolated React checks passed 12 helper combinations across light/dark, 1440/900 px and 1/3/6 matches. Held S+1, S+2 and S+3 navigation passed in all four theme/width combinations. Browser back/forward and onboarding after key release passed.
+- TypeScript, ESLint, 78 Vitest tests, production build and React/legacy browser smoke passed. No 99% pixel similarity score was measured.

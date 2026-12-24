@@ -4,7 +4,7 @@ The editor records one combination at a time. Hold modifiers and press the final
 
 ## Shortcut hints
 
-Hold a shortcut prefix for about 600 ms to show available actions at the bottom of the page. The compact hint separates action labels with commas. Release the prefix to dismiss it. Form hints show the actions available in the active form. Hints are hidden on mobile. Number-row shortcuts use the physical number key when Shift is held.
+Hold a shortcut prefix for about 600 ms to show available actions at the bottom of the page. The compact hint separates action labels with commas. Release the prefix to dismiss it. Up to three actions appear per row, with additional matches on following rows. Shortcut navigation keeps the React workspace mounted so a held letter prefix can be reused across pages. Form hints show the actions available in the active form. Hints are hidden on mobile. Number-row shortcuts use the physical number key when Shift is held.
 
 ## Form actions
 

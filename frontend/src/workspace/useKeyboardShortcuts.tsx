@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from
 import {apiRequest} from "../api";
 import {notify} from "../notifications";
 import {requestPageAction} from "../pageActions";
+import {navigateWorkspace,finishShortcutNavigation} from "../workspaceNavigation";
 import {setThemePreference} from "../theme";
 import {defaultShortcuts,extraActions,shortcutActions,keyStroke,modifierTaps,heldCombinations,ShortcutDialog,type ShortcutMap} from "./shortcuts";
 
@@ -52,7 +53,7 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
  const state=useRef({bindings,allowed,role,enabledPages,current,toggleSidebar,loaded});
  useEffect(()=>{
   if(!loaded||!role)return;
-  const actions=shortcutActions.filter(a=>!a.id.startsWith("form_")&&allowed.includes(a.id)&&(!("context" in a)||!a.context||("route" in a&&a.route===current)))
+  const actions=shortcutActions.filter(a=>!a.id.startsWith("form_")&&allowed.includes(a.id)&&(a.id!=="new_job"||current==="sync")&&(!["upload","new_folder"].includes(a.id)||current==="files")&&(!("context" in a)||!a.context||("route" in a&&a.route===current)))
    .map(a=>({id:a.id,label:a.label,binding:bindings[a.id]}));
   window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:actions}));
   return()=>{window.dispatchEvent(new CustomEvent("cink-shortcut-helper-bindings",{detail:[]}))};
@@ -66,7 +67,7 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
   url.searchParams.delete("shortcut-action");history.replaceState(null,"",url);
   runTarget(action.target,"focus" in action&&action.focus);
   // The action is consumed once on arrival.
- },[role]);
+ },[role,current]);
  function open(){
   if(matchMedia("(max-width: 600px)").matches)return;
   if(!state.current.loaded){notify("Shortcut preferences could not be loaded. Please try again.","error");setAttempt(n=>n+1);return}
@@ -128,13 +129,13 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
     }
     const query=extra.target?"?shortcut-action="+encodeURIComponent(id):"";
     const hash="hash" in extra&&extra.hash?"#"+extra.hash:"";
-    location.assign(s.enabledPages.includes(route)||route==="users"?"/ui/"+route+query+hash:"/?ui=legacy"+(query?"&"+query.slice(1):"")+"#"+route+(hash?"/"+hash.slice(1):""));
+    navigateWorkspace(s.enabledPages.includes(route)||route==="users"?"/ui/"+route+query+hash:"/?ui=legacy"+(query?"&"+query.slice(1):"")+"#"+route+(hash?"/"+hash.slice(1):""));
     return;
    }
    if(["dashboard","sync","directories","sources","files","settings","users"].includes(id)){
     if(id===s.current)return;
     const hash=id==="settings"&&s.role!=="admin"?"#profile":"";
-    location.assign(s.enabledPages.includes(id)||id==="users"?"/ui/"+id+hash:"/?ui=legacy#"+id+(hash?"/profile":""));
+    navigateWorkspace(s.enabledPages.includes(id)||id==="users"?"/ui/"+id+hash:"/?ui=legacy#"+id+(hash?"/profile":""));
    }else if(id==="search")window.dispatchEvent(new Event("cink-open-search"));
    else if(id==="shortcuts")open();
    else if(id==="sidebar")s.toggleSidebar();
@@ -153,8 +154,8 @@ export function useKeyboardShortcuts({role,enabledPages,current,toggleSidebar}:{
    }
    handler(e);
   };
-  const up=(e:KeyboardEvent)=>{held.up(e);const tap=taps.up(e);if(tap)handler(e,tap)};
-  const blur=()=>{taps.reset();held.reset();reset()};
+  const up=(e:KeyboardEvent)=>{held.up(e);if(!held.has()&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey)finishShortcutNavigation();const tap=taps.up(e);if(tap)handler(e,tap)};
+  const blur=()=>{taps.reset();held.reset();reset();finishShortcutNavigation()};
   window.addEventListener("keydown",down);
   window.addEventListener("keyup",up);
   window.addEventListener("blur",blur);
