@@ -45,6 +45,11 @@ class TransferRequest(BaseModel):
     destination: FileLocation
 
 
+class DeleteRequest(BaseModel):
+    sources: list[FileLocation] = Field(min_length=1, max_length=1000)
+    confirm: bool = False
+
+
 class TransferProgress:
     def __init__(self, action, sources=(), destination=None):
         self.lock = threading.Lock()
@@ -117,6 +122,9 @@ class TransferProgress:
                            min(99, data["work_bytes"] / total_work * 100) if total_work and not data["unknown_sizes"] else None)
         data["remaining"] = (max(0, total_work - data["work_bytes"]) / rate
                              if rate and not data["unknown_sizes"] else None)
+        if data["action"] == "delete":
+            data["percent"] = (100 if data["status"] == "success" else
+                               min(99, data["files_done"] / data["files"] * 100) if data["files"] else None)
         return data
 
 

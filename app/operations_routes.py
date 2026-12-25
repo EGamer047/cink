@@ -9,9 +9,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import automation, diagnostics, job_templates, operations_insights, file_manager as fm, storage, job_access
-from .security import contained, component, validate_path
-from .schemas import FileRules
+from . import resource_access, remote_conflicts, automation, diagnostics, job_templates, operations_insights, file_manager as fm, storage, job_access
+from .security import contained, component
 from .auth_routes import Reauthenticate
 
 def core():
@@ -54,6 +53,22 @@ def run_analysis(rid: str, offset: int = Query(default=0, ge=0), limit: int = Qu
             "guard": operations_insights.analysis_guard(row["logs"])}
 
 
+def has_recovery_files(folder):
+    """Ignore empty directories left behind by successful restores."""
+    import os
+    from .security import linked
+    if not folder.is_dir() or linked(folder):
+        return False
+    for parent, dirs, files in os.walk(folder, followlinks=False):
+        from pathlib import Path
+        dirs[:] = [name for name in dirs if name.casefold() not in {".cink-partials", ".cink-trash"}
+                   and not linked(Path(parent) / name)]
+        if any(not linked(Path(parent) / name) and (Path(parent) / name).is_file()
+               for name in files if name.casefold() not in {".cink-partials", ".cink-trash"}):
+            return True
+    return False
+
+
 def recovery_root(c, rid):
     job_access.require_run(c, rid)
     row = c.execute("""SELECT j.dest_mount,j.dest_path,j.dest_connection FROM runs r
@@ -71,13 +86,15 @@ def recovery_list(run_id: str | None = None, path: str = ""):
     if not run_id:
         with core().db() as c:
             rows = c.execute("""SELECT r.id,r.start,j.name FROM runs r JOIN jobs j ON j.id=r.job_id
-                WHERE coalesce(json_extract(r.summary,'$.removed'),0)>0 ORDER BY r.start DESC LIMIT 100""").fetchall()
+                WHERE coalesce(json_extract(r.summary,'$.removed'),0)>0 ORDER BY r.start DESC""")
             items = []
             for row in rows:
                 try:
                     root = recovery_root(c, row["id"])
-                    if contained(root, ".cink-trash/" + row["id"], False).is_dir():
+                    if has_recovery_files(contained(root, ".cink-trash/" + row["id"], False)):
                         items.append(dict(row))
+                        if len(items) >= 100:
+                            break
                 except (HTTPException, OSError):
                     continue
         return {"runs": items}
@@ -85,7 +102,8 @@ def recovery_list(run_id: str | None = None, path: str = ""):
     with core().db() as c:
         root = recovery_root(c, run_id)
     folder = contained(root, posixpath.join(".cink-trash", run_id, relative))
-    return {"items": [i for i in fm.Local(folder).list("") if not i.get("unsupported")]}
+    return {"items": [i for i in fm.Local(folder).list("") if not i.get("unsupported")
+                      and (not i["is_directory"] or has_recovery_files(folder / i["name"]))]}
 
 
 class RecoveryRestore(BaseModel):
@@ -117,31 +135,95 @@ def restore_recovery(data: RecoveryRestore):
         core().FILESYSTEM.release()
 
 
-def conflict_root(jid):
+def conflict_job(c, jid):
+    job_access.require(c, jid)
+    row = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found.")
+    user = job_access.current_user.get()
+    if not all(resource_access.job_locations(c, core().MOUNTS, row, user)):
+        raise HTTPException(403, "Conflict details are unavailable for restricted directories.")
+    if user and resource_access.access_feature.enabled(c):
+        for cid in (row["source_connection"], row["dest_connection"]):
+            if cid and not job_access.permits(resource_access.policy(c, "source", cid), user):
+                raise HTTPException(404, "Resource not found.")
+    return row
+
+
+def conflict_remote(jid, side):
     with core().db() as c:
-        job_access.require(c, jid)
-        row = c.execute("SELECT dest_mount,dest_path,dest_connection FROM jobs WHERE id=?", (jid,)).fetchone()
-    if not row or row["dest_connection"] or not row["dest_mount"]:
+        row = conflict_job(c, jid)
+    if side == "a":
+        if row["sync_mode"] != "two_way" or row["source_type"] != "connection":
+            return None
+        connection, path = row["source_connection"], row["source_path"]
+    else:
+        connection, path = row["dest_connection"], row["dest_path"]
+    if not connection:
+        return None
+    from .two_way import Endpoint
+    return remote_conflicts.safe_call(Endpoint, core(), None, connection, path)
+
+
+def conflict_root(jid, side="b"):
+    with core().db() as c:
+        row = conflict_job(c, jid)
+    if not row:
+        raise HTTPException(404, "Local destination not found.")
+    if side == "a":
+        if row["sync_mode"] != "two_way" or row["source_type"] != "local" or not row["source_mount"]:
+            raise HTTPException(404, "Local Location A not found.")
+        return core().safe_path(row["source_mount"], row["source_path"])
+    if side != "b" or row["dest_connection"] or not row["dest_mount"]:
         raise HTTPException(404, "Local destination not found.")
     return core().safe_path(row["dest_mount"], row["dest_path"])
 
 
-def conflict_paths(jid):
+def conflict_paths(jid, side="b"):
     with core().db() as c:
-        job_access.require(c, jid)
+        conflict_job(c, jid)
         logs = [row[0] for row in c.execute(
-            "SELECT logs FROM runs WHERE job_id=? AND logs LIKE '%Preserved conflict:%' ORDER BY start DESC LIMIT 200", (jid,))]
+            "SELECT logs FROM runs WHERE job_id=? AND logs LIKE '%Preserved conflict%' ORDER BY start DESC LIMIT 200", (jid,))]
+    if side == "a":
+        logs = ["\n".join(line.replace("Preserved conflict at location A: ", "Preserved conflict: ", 1)
+                            for line in (log or "").splitlines() if line.startswith("Preserved conflict at location A: "))
+                for log in logs]
     return operations_insights.preserved_conflict_paths(logs)
 
 
 @router.get("/api/operations/conflicts")
 def list_conflicts(job_id: str = Query(max_length=32)):
-    return operations_insights.local_conflicts(conflict_root(job_id), preserved=conflict_paths(job_id))
+    found, truncated = [], False
+    for side in ("b", "a"):
+        try:
+            endpoint = conflict_remote(job_id, side)
+            if endpoint is not None:
+                try:
+                    result = remote_conflicts.safe_call(remote_conflicts.listing, endpoint, conflict_paths(job_id, side))
+                finally:
+                    endpoint.close()
+                found.extend({**item, "side": side} for item in result["items"])
+                truncated = truncated or result["truncated"]
+                continue
+            root = conflict_root(job_id, side)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                continue
+            raise
+        result = operations_insights.local_conflicts(root, preserved=conflict_paths(job_id, side))
+        found.extend({**item, "side": side} for item in result["items"])
+        truncated = truncated or result["truncated"]
+    if not found:
+        # Verify access even when neither location is available.
+        with core().db() as c:
+            job_access.require(c, job_id)
+    return {"items": found, "truncated": truncated}
 
 
 class ConflictRestore(BaseModel):
     job_id: str = Field(max_length=32)
     path: str = Field(min_length=1, max_length=4096)
+    side: Literal["a", "b"] = "b"
     confirm: bool = False
 
 
@@ -150,7 +232,18 @@ def restore_conflict(data: ConflictRestore):
     if not data.confirm:
         raise HTTPException(400, "Confirmation required.")
     relative = fm.relative(data.path)
-    mapped = conflict_paths(data.job_id).get(relative)
+    if not core().FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Try again later.")
+    try:
+        endpoint = conflict_remote(data.job_id, data.side)
+        if endpoint is not None:
+            try:
+                return remote_conflicts.safe_call(remote_conflicts.restore, endpoint, relative, conflict_paths(data.job_id, data.side))
+            finally:
+                endpoint.close()
+    finally:
+        core().FILESYSTEM.release()
+    mapped = conflict_paths(data.job_id, data.side).get(relative)
     original = posixpath.basename(mapped) if mapped else operations_insights.conflict_name(posixpath.basename(relative))
     if not original or any(p.startswith(".cink-") for p in relative.split("/")[:-1]) or (not mapped and posixpath.basename(relative).startswith(".cink-")):
         raise HTTPException(400, "Choose a preserved conflict file.")
@@ -158,13 +251,13 @@ def restore_conflict(data: ConflictRestore):
     if not core().FILESYSTEM.acquire(blocking=False):
         raise HTTPException(409, "Storage is busy. Try again later.")
     try:
-        root = conflict_root(data.job_id)
+        root = conflict_root(data.job_id, data.side)
         source = contained(root, relative)
         target = contained(root, posixpath.join(posixpath.dirname(relative), original), False)
         if not source.is_file() or target.exists() and not target.is_file():
             raise HTTPException(409, "Conflict and original must be files.")
         with storage.directory(root, source.parent.relative_to(root).as_posix()) as folder:
-            backup = original + ".conflict-" + uuid.uuid4().hex
+            backup = original + ".previous-version-" + uuid.uuid4().hex
             moved = False
             if target.exists():
                 storage.publish(folder / original, folder / backup)
@@ -178,7 +271,7 @@ def restore_conflict(data: ConflictRestore):
                     except Exception:
                         raise HTTPException(409, "Current version retained as " + backup + ".") from None
                 raise
-        return {"status": "restored"}
+        return {"status": "restored", "previous_version": posixpath.join(posixpath.dirname(relative), backup) if moved else None}
     except FileExistsError:
         raise HTTPException(409, "A file changed during restoration.") from None
     finally:
@@ -213,22 +306,6 @@ def operations_diagnostics():
 
 class DependencyChange(BaseModel):
     parent_id: str | None = Field(default=None, max_length=32)
-
-
-class FilterTest(BaseModel):
-    path: str = Field(min_length=1, max_length=4096)
-    size_mib: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    age_minutes: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    rules: FileRules = Field(default_factory=FileRules)
-    include: str = Field(default="", max_length=8192)
-    exclude: str = Field(default="", max_length=8192)
-
-
-@router.post("/api/operations/filter-test")
-def filter_test(data: FilterTest):
-    validate_path(data.path)
-    return operations_insights.test_filter(data.path, data.size_mib, data.age_minutes,
-                                          data.rules.model_dump(), data.include, data.exclude)
 
 
 @router.get("/api/jobs/{jid}/revisions")
@@ -425,16 +502,28 @@ def operations_health():
 def operations_availability():
     with core().db() as c:
         jobs = c.execute("""SELECT DISTINCT j.id FROM runs r JOIN jobs j ON j.id=r.job_id
-            WHERE j.dest_mount IS NOT NULL AND j.dest_mount!='' AND coalesce(j.dest_connection,'')=''
-            AND coalesce(json_extract(r.summary,'$.conflicts'),0)>0 LIMIT 20""").fetchall()
+            WHERE coalesce(json_extract(r.summary,'$.conflicts'),0)>0 LIMIT 20""").fetchall()
     conflicts = False
     for job in jobs:
-        with core().db() as c:
-            if not job_access.visible(c, job["id"]):
-                continue
         try:
-            if operations_insights.local_conflicts(conflict_root(job["id"]), max_entries=2000, preserved=conflict_paths(job["id"]))["items"]:
-                conflicts = True
+            with core().db() as c:
+                row = conflict_job(c, job["id"])
+            for side in (("b", "a") if row["sync_mode"] == "two_way" else ("b",)):
+                mapping = conflict_paths(job["id"], side)
+                remote = row["dest_connection"] if side == "b" else row["source_connection"]
+                if remote:
+                    if mapping:
+                        conflicts = True
+                        break
+                    continue
+                try:
+                    root = conflict_root(job["id"], side)
+                except HTTPException:
+                    continue
+                if operations_insights.local_conflicts(root, max_entries=2000, preserved=mapping)["items"]:
+                    conflicts = True
+                    break
+            if conflicts:
                 break
         except (HTTPException, OSError):
             continue

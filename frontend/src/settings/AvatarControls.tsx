@@ -31,8 +31,8 @@ export function AvatarControls({avatar,username,onSaved}:{avatar:Avatar;username
  }
  return <Box className="box avatar-settings">
  <div className="avatar-preview"><ProfileAvatar avatar={avatar} username={username}/></div>
- <div><h3>Profile image</h3><p>Use a generated icon or upload your own image.</p>
+ <div><h3>Profile image</h3>
  <div className="avatar-actions"><Button variant="outline" onClick={()=>void save("generate")}>Generate icon</Button>
  <label className="upload-avatar">Upload image <input aria-label="Upload image" type="file" accept="image/*" onChange={e=>{const f=e.target.files?.[0];if(f)void upload(f);e.target.value=""}}/></label>
- <Button variant="outline" onClick={()=>void save("reset")}>Reset</Button></div></div></Box>;
+ <Button variant="outline" onClick={()=>void save("reset")}>Reset</Button></div><p className="info-note">Use a generated icon or upload your own image.</p></div></Box>;
 }

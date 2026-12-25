@@ -229,3 +229,37 @@ html[data-cink-theme] :is(input:not([type]), input[type="text"], input[type="pas
 html[data-cink-theme] .cink-react nav a { margin-bottom:2px; }
 html[data-cink-theme] .cink-react nav a {border-radius:5px}
 html[data-cink-theme] .cink-react .workspace-header #menu {border-radius:5px}
+
+/* Shared help text. Labels, live status and errors retain their own presentation. */
+.info-note {
+  display:block;
+  position:relative;
+  padding:9px 10px 9px 32px;
+  border:1px solid color-mix(in srgb,var(--blue, #6aa7f5) 28%,var(--edge, var(--cink-edge)));
+  border-radius:7px;
+  background:color-mix(in srgb,var(--blue, #6aa7f5) 8%,var(--card, var(--cink-card)));
+  color:var(--soft, var(--cink-soft));
+  font-size:12px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+.info-note::before {
+  content:"";
+  position:absolute;
+  inset-inline-start:10px;
+  top:10px;
+  width:16px;
+  height:16px;
+  background:var(--blue, #6aa7f5);
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5m0-9v.1'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+
+/* Directory cards share the same spacing in populated and empty states. */
+.cink-react .directory-page > article { padding-bottom: 5px; }
+.cink-react .directory-page > article > header { margin-top: -10px; margin-bottom: 10px; }
+.cink-react .directory-page > article > h2 { margin-top: -10px; margin-bottom: 10px; }
+
+.users-form .users-check { margin-block: 5px; }
+.cink-react .users-page > header .info-note { margin-top: 10px; }

@@ -27,9 +27,9 @@ export function BackupPasswordControls({configured,mfa,critical,onSaved}:{config
    await onSaved();setBusy(false);setMode(null);setOwner("");setCode("");setOld("");setPassword("");setConfirm("");
   }catch(e){setError((e as Error).message);setBusy(false)}
  }
- return <Box className="cink-backup-card"><Stack gap="3">
+ return <Box className="cink-backup-card"><Stack gap="3" className="backup-card-content backup-password-content">
   <Text as="h3" fontWeight="bold">Backup password</Text>
-  <Text>Use a dedicated password to encrypt recovery archives. Keep it somewhere safe. You will need the password used when each archive was created to restore it.</Text>
+  <Text className="settings-restore-warning" role="note">Use a dedicated password to encrypt recovery archives. Keep it somewhere safe. You will need the password used when each archive was created to restore it.</Text>
   <Text fontWeight="semibold">{configured?"Backup encryption configured":"Backup password not configured"}</Text>
   <Box display="flex" gap="2" flexWrap="wrap">
    <Button alignSelf="start" onClick={()=>setMode(configured?"change":"setup")}>{configured?"Change backup password":"Set up backup password"}</Button>
@@ -38,7 +38,7 @@ export function BackupPasswordControls({configured,mfa,critical,onSaved}:{config
    <header className="settings-recovery-dialog-header"><Text fontSize="xl" fontWeight="bold">{mode==="setup"?"Set up backup password":"Change backup password"}</Text>
     <Button variant="outline" size="sm" aria-label="Close dialog" onClick={close}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></Button></header>
    <form onSubmit={e=>{e.preventDefault();void save()}}><Stack gap="3" className="settings-recovery-dialog-body">
-    {mode==="change"&&<Text>Changing the password affects future backups. Existing archives still require their original password.</Text>}
+    {mode==="change"&&<Text className="info-note">Changing the password affects future backups. Existing archives still require their original password.</Text>}
     {mode==="change"&&<PasswordField label="Current backup password" name="old_password" autoComplete="off" value={old} set={setOld}/>}
     <PasswordField label="New backup password" name="new_password" autoComplete="new-password" value={password} set={setPassword}/>
     <PasswordField label="Confirm backup password" name="confirm_password" autoComplete="new-password" value={confirm} set={setConfirm}/>

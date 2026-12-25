@@ -1,8 +1,6 @@
 .cink-tour-help{position:relative;display:inline-flex;flex:none}
 .cink-tour-help>button{display:grid;place-items:center;width:40px;height:40px;padding:9px;border:1px solid var(--cink-edge);border-radius:5px;background:var(--cink-card)}
 .cink-tour-help svg{width:20px;height:20px}
-.cink-tour-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:30;min-width:205px;padding:12px;display:grid;gap:8px;background:var(--cink-card);color:var(--cink-ink);border:1px solid var(--cink-edge);border-radius:8px;box-shadow:0 8px 24px #0004}
-.cink-tour-menu button{text-align:left}
 .cink-tour-glass{position:fixed;pointer-events:none;z-index:10001;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .driver-popover.cink-tour-popover{box-sizing:border-box;min-width:0;width:min(370px,calc(100vw - 24px));max-width:calc(100vw - 24px);padding:16px;background:var(--cink-card);color:var(--cink-ink);border:1px solid var(--cink-edge);border-radius:10px;box-shadow:0 12px 36px #0005;font-family:"Segoe UI",system-ui,sans-serif}
 .cink-tour-popover .driver-popover-title{font-size:17px;line-height:1.35;padding-right:24px;color:var(--cink-ink)}

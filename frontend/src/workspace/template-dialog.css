@@ -29,3 +29,6 @@
   border-top: 1px solid var(--edge);
   padding-top: 12px;
 }
+
+.template-dialog-form label input {margin:5px 0 0}
+.template-dialog-form > p.info-note {margin-bottom:-15px}

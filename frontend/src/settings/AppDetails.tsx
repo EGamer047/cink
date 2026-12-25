@@ -21,7 +21,7 @@ function DiagnosticsCard(){
   ["backup","Backup directory",(report.backup_directory_ok?"Accessible":"Unavailable")+" · Latest backup "+(report.latest_backup?displayTimestamp(new Date(report.latest_backup*1000)):"None found")],
   ["storage","Storage",report.mounts.length+" mounted locations"]
  ]:[["database","Database","Local database integrity"],["scheduler","Scheduler","Scheduled job service"],["storage","Storage","Mounted storage availability"],["backup","Backups","Backup directory and latest archive"]];
- return <Card title="System diagnostics"><Text>Check local database, scheduler, storage and backup availability. No remote connections are opened.</Text>
+ return <Card title="System diagnostics"><Text className="info-note">Check local database, scheduler, storage and backup availability. No remote connections are opened.</Text>
  <Box className="diagnostic-grid">{checks.map(([icon,label,value])=><Box className="feature-status" key={icon+label}>
  <span className="feature-symbol" data-kind={icon}><FeatureIcon name={icon}/></span><Box><Text fontWeight="semibold">{label}</Text><Text color="fg.muted" fontSize="sm">{value}</Text></Box></Box>)}</Box>
  {report&&report.mounts.length>0&&<Box className="diagnostic-mounts">{report.mounts.map(m=><Flex key={m.name} justify="space-between" gap="3"><Text>{m.name}</Text><Text color="fg.muted">{m.available?bytes(m.free)+" free":"Unavailable"}</Text></Flex>)}</Box>}
@@ -50,15 +50,15 @@ function UpdatesCard(){
   try{setResult(await apiRequest<UpdateResult>("settings/check-updates","POST"))}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <Card title="Updates"><Text>Check for a newer Cink release. Manage container updates in Dockhand or your Docker manager.</Text>
+ return <Card title="Updates"><Text className="info-note">Check for a newer Cink release. Manage container updates in Dockhand or your Docker manager.</Text>
  <Flex gap="2" wrap="wrap"><Button variant="outline" disabled={busy} onClick={()=>void check()}>{busy?"Checking…":"Check for updates"}</Button>
- <Button asChild variant="outline"><a href="#changelog">View changelog</a></Button></Flex>
+ <Button asChild variant="outline" className="view-changelog-button"><a href="#changelog">View changelog</a></Button></Flex>
  {error&&<Text role="alert">{error}</Text>}
  {result&&<Box role="status"><Text>Installed {result.installed} · Latest {result.latest}</Text>
  <Text>{result.update_available?"Update available":"No newer release available"}</Text>
  {result.update_available&&<Box mt="2">
- <Text>In Dockhand, check the container for updates, then update it. Keep the existing volumes and settings. Back up Cink and finish active transfers first.</Text>
- {result.image&&<Box mt="2"><Text>For automatic image checks, configure your manager to use</Text>
+ <Text className="info-note">In Dockhand, check the container for updates, then update it. Keep the existing volumes and settings. Back up Cink and finish active transfers first.</Text>
+ {result.image&&<Box mt="2"><Text className="info-note">For automatic image checks, configure your manager to use</Text>
  <Text as="code" overflowWrap="anywhere">{result.image.split("@")[0]}:latest</Text>
  <Text fontSize="sm" mt="2">Verified release image</Text><Text as="code" overflowWrap="anywhere">{result.image}</Text></Box>}</Box>}
  </Box>}</Card>
@@ -75,8 +75,8 @@ export function AppDetails() {
 
  return <Stack gap="4" className="app-details-cards">
  {message&&<Text role="alert">{message}</Text>}
- <Card title="Cink"><Text>Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>
- <Card title="Install Cink"><Text>Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</Text><Button alignSelf="start" data-install-pwa hidden>Install app</Button></Card>
+ <Card title="Cink"><Text className="app-version">Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>
+ <Card title="Install Cink"><Text className="info-note">Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</Text><Button alignSelf="start" data-install-pwa hidden>Install app</Button></Card>
  <Card title="System resources"><Box className="app-resource-grid" display="grid" gap="3">{[
  ["CPU",metrics.cpu_percent==null?"Sampling…":metrics.cpu_percent.toFixed(1)+"%"],
  ["Memory",bytes(metrics.memory_bytes)],["Download",bytes(metrics.network_received_per_second)+"/s"],["Upload",bytes(metrics.network_sent_per_second)+"/s"]

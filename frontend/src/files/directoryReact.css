@@ -12,6 +12,19 @@
 .directory-icon svg { width: 23px; height: 23px; }
 .react-modal:has(.directory-form), .react-modal:has(.directory-picker) { width: min(740px,96vw); max-width: 96vw; }
 .directory-form { display: grid; gap: 12px; }
+/* The form owns scrolling. Let its scrollbar use the dialog's end padding. */
+.react-modal:has(> .directory-form) > .directory-form {
+  --directory-scroll-space:18px;
+  margin-inline-end:calc(-1 * var(--directory-scroll-space));
+  scrollbar-gutter:stable;
+}
+.react-modal:has(> .directory-form) > .directory-form::-webkit-scrollbar {width:var(--directory-scroll-space)}
+.react-modal:has(> .directory-form) > .directory-form::-webkit-scrollbar-thumb {
+  background:var(--edge);border:5px solid transparent;background-clip:padding-box;border-radius:12px;
+}
+@media(max-width:600px) {
+  .react-modal:has(> .directory-form) > .directory-form {--directory-scroll-space:14px}
+}
 .directory-form label { display: grid; gap: 5px; }
 .directory-form input, .directory-form select { margin: 0 !important; width: 100%; }
 .directory-form footer, .directory-picker footer { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--edge); padding-top: 16px; }
@@ -34,3 +47,7 @@
 .directory-mount-label { display: grid; gap: 5px; }
 .directory-mount-label select { margin: 0 !important; width: 100%; }
 .directory-path .directory-icon, .directory-folder-list .directory-icon { width: 24px; height: 24px; flex-basis: 24px; }
+
+.react-modal .directory-form > small.info-note {margin-bottom:-15px}
+.react-modal div.directory-form > footer {margin-inline-end:18px}
+.react-modal div.directory-form > p {margin-bottom:-15px}

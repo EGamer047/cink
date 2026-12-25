@@ -111,6 +111,8 @@ def github_latest_release(repository, token=None):
 
 class PublicReleaseError(Exception):
     """The public registry release channel is unavailable."""
+    def __init__(self, status=None):
+        self.status = status
 
 
 def public_github_release(repository):
@@ -128,14 +130,14 @@ def public_github_release(repository):
             "service": "ghcr.io", "scope": "repository:" + name + ":pull"
         }, timeout=10, allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
-                raise PublicReleaseError()
+                raise PublicReleaseError(response.status_code)
             token = json.loads(read_limited(response, 16384))["token"]
         headers = {"Authorization": "Bearer " + token,
                    "Accept": "application/vnd.oci.image.manifest.v1+json"}
         with requests.get(base + "/manifests/release-metadata", headers=headers,
                           timeout=10, allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
-                raise PublicReleaseError()
+                raise PublicReleaseError(response.status_code)
             manifest_bytes = read_limited(response, 65536)
         manifest = json.loads(manifest_bytes)
         layers = manifest.get("layers", [])
@@ -149,7 +151,7 @@ def public_github_release(repository):
         with requests.get(base + "/blobs/" + digest, headers=headers,
                           timeout=10, stream=True) as response:
             if response.status_code != 200:
-                raise PublicReleaseError()
+                raise PublicReleaseError(response.status_code)
             envelope = read_limited(response, 65536)
         if "sha256:" + hashlib.sha256(envelope).hexdigest() != digest:
             raise ValueError("Release blob digest mismatch")

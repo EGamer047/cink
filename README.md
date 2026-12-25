@@ -234,6 +234,8 @@ In `frontend`, run `pnpm run typecheck`, `pnpm run lint` and `pnpm run test`. Se
 
 ## Further reading
 
+- [New sync job user guide](docs/Sync-Job-User-Guide.md)
+
 - [Mirror safety](docs/Mirror-Safety.md)
 - [Remote destination testing](Remote-Destinations-Testing.md)
 - [Two-way sync testing](Two-Way-Sync-Testing.md)

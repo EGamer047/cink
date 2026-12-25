@@ -762,7 +762,7 @@ async def protect_browser(request, call_next):
                        "/api/dashboard", "/api/status", "/api/mounts", "/api/changelog",
                        "/api/operations/search", "/api/operations/health", "/api/operations/activity",
                        "/api/operations/recovery", "/api/operations/recovery/restore", "/api/operations/templates",
-                       "/api/operations/conflicts", "/api/operations/conflicts/restore", "/api/operations/filter-test",
+                       "/api/operations/conflicts", "/api/operations/conflicts/restore",
                        "/api/operations/monitoring", "/api/operations/availability"}
                 shared_prefixes = ("/api/auth/", "/api/jobs", "/api/runs", "/api/file-manager/", "/api/operations/templates/")
                 allowed = path in own or any(path.startswith(p) for p in shared_prefixes)
@@ -2264,6 +2264,7 @@ def save_job(x:Job):
         c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (int(x.verify_transfers), jid))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
         c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (x.sync_mode, jid))
+        c.execute("UPDATE jobs SET conflict_policy=? WHERE id=?", (x.conflict_policy, jid))
         save_directory_refs(c, jid, x)
     refresh_schedule();event('info',f'“{x.name}” was created.');return {'id':jid}
 @app.put('/api/jobs/{jid}')
@@ -2302,6 +2303,7 @@ def update_job(jid,x:Job):
         c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (int(x.verify_transfers), jid))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (x.dest_connection, jid))
         c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (x.sync_mode, jid))
+        c.execute("UPDATE jobs SET conflict_policy=? WHERE id=?", (x.conflict_policy, jid))
         save_directory_refs(c, jid, x)
         current = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         operations_insights.record_revision(c, jid, dict(previous), dict(current))
@@ -2371,6 +2373,7 @@ def duplicate_job(jid):
         c.execute("UPDATE jobs SET verify_transfers=? WHERE id=?", (d["verify_transfers"], d["id"]))
         c.execute("UPDATE jobs SET dest_connection=? WHERE id=?", (d["dest_connection"], d["id"]))
         c.execute("UPDATE jobs SET sync_mode=? WHERE id=?", (d["sync_mode"], d["id"]))
+        c.execute("UPDATE jobs SET conflict_policy=? WHERE id=?", (d["conflict_policy"], d["id"]))
         c.execute("INSERT INTO job_access SELECT ?,roles,users,authority FROM job_access WHERE job_id=?",
                   (d["id"], jid))
     return {'id':d['id']}
@@ -3054,7 +3057,9 @@ def check_updates():
             latest=release['version']
             image=release['image']
         newer=version_tuple(latest)>version_tuple(app.version)
-    except PublicReleaseError:
+    except PublicReleaseError as exc:
+        if exc.status in (401, 403, 404):
+            raise HTTPException(502, 'Public GHCR release metadata is unavailable. The Cink package may be private or its signed release metadata has not been published yet.') from None
         raise HTTPException(502, 'The public release channel is unavailable. Check internet access and that the Cink GHCR package and release metadata are public.') from None
     except HTTPError as exc:
         if exc.code in (401, 403, 404):
@@ -3276,6 +3281,67 @@ def start_file_transfer(data: fm.TransferRequest):
         with FILE_TRANSFERS_LOCK:
             FILE_TRANSFERS.pop(transfer_id, None)
         raise HTTPException(500, "Could not start transfer.") from None
+    return {"id": transfer_id}
+
+
+@app.post("/api/file-manager/deletions")
+def start_file_deletion(data: fm.DeleteRequest):
+    if not data.confirm:
+        raise HTTPException(400, "Confirmation required.")
+    first = data.sources[0]
+    parent = posixpath.dirname(fm.relative(first.path))
+    paths = [fm.relative(source.path) for source in data.sources]
+    if any(not path for path in paths) or len(set(paths)) != len(paths):
+        raise HTTPException(400, "Choose distinct files or folders, not storage roots.")
+    if any((s.kind, s.id, posixpath.dirname(path)) != (first.kind, first.id, parent)
+           for s, path in zip(data.sources, paths)):
+        raise HTTPException(400, "Select items from one source folder.")
+    with db() as c:
+        for source in data.sources:
+            resource_access.require(c, MOUNTS, source.kind, source.id, source.path, True)
+    if not FILESYSTEM.acquire(blocking=False):
+        raise HTTPException(409, "Storage is busy. Try again after the current operation.")
+    transfer_id = uuid.uuid4().hex
+    progress = fm.TransferProgress("delete", data.sources)
+    track_transfer(progress, data.sources)
+    with FILE_TRANSFERS_LOCK:
+        now = time.time()
+        for key, value in list(FILE_TRANSFERS.items()):
+            finished = value.snapshot()["finished"]
+            if finished and now - finished > 3600:
+                del FILE_TRANSFERS[key]
+        while len(FILE_TRANSFERS) >= 100:
+            oldest = next((key for key, value in FILE_TRANSFERS.items() if value.snapshot()["finished"]), None)
+            if oldest is None:
+                FILESYSTEM.release()
+                raise HTTPException(409, "Too many transfers are being tracked.")
+            del FILE_TRANSFERS[oldest]
+        FILE_TRANSFERS[transfer_id] = progress
+
+    def work():
+        try:
+            for _ in data.sources:
+                progress.discover(0)
+            with file_store(first) as src:
+                for source in data.sources:
+                    progress.phase("Deleting", source.path)
+                    src.delete(source.path)
+                    progress.file_done(0)
+            progress.finish()
+        except HTTPException as exc:
+            progress.finish(str(exc.detail))
+        except Exception:
+            progress.finish("Deletion failed. Some selected items may already have been deleted. Check storage permissions.")
+        finally:
+            FILESYSTEM.release()
+
+    try:
+        threading.Thread(target=work, daemon=True, name="cink-file-deletion").start()
+    except Exception:
+        FILESYSTEM.release()
+        with FILE_TRANSFERS_LOCK:
+            FILE_TRANSFERS.pop(transfer_id, None)
+        raise HTTPException(500, "Could not start deletion.") from None
     return {"id": transfer_id}
 
 

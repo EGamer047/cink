@@ -13,6 +13,12 @@ from test_foundation import server
 
 
 class BandwidthPeriodTests(unittest.TestCase):
+    def test_fractional_kib_preserves_byte_rate(self):
+        settings = BandwidthSettings(rate_kib=1/1024, scheduled_kib=1000000/1024,
+                                      periods=[{"start":"22:00","end":"06:00"}])
+        self.assertEqual(settings.rate_kib * 1024, 1)
+        self.assertEqual(settings.scheduled_kib * 1024, 1000000)
+
     def test_legacy_window_is_preserved(self):
         settings = BandwidthSettings.model_validate(
             {"rate_kib": 1024, "scheduled_kib": 512, "start": "22:00", "end": "06:00"})

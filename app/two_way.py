@@ -277,10 +277,20 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
             if ha and hb and base and ha == base:
                 direction = 1
             if conflict:
+                policy = job.get("conflict_policy", "location_a")
+                if policy == "location_b":
+                    direction = 1
+                elif (policy == "newest" and ea.mtime is not None and eb.mtime is not None
+                      and eb.mtime > ea.mtime):
+                    direction = 1
+                # Equal or unavailable timestamps deterministically favor A.
+            if conflict:
                 counts["conflicts"] += 1
             if hasattr(progress, "decision"):
                 progress.decision(path, "conflict" if conflict else "copy",
-                                  "Both sides changed. Source wins; the destination version is preserved on the destination side." if conflict else
+                                  ("Both sides changed. Location A wins; the previous Location B version is preserved."
+                                   if direction == 0 else
+                                   "Both sides changed. Location B wins; the previous Location A version is preserved.") if conflict else
                                   "Copy source to destination." if direction == 0 else "Copy destination to source.")
             actions.append((path, direction, (ea, eb), hashes, conflict))
             progress.plan_file((ea, eb)[direction].size or 0)
@@ -393,7 +403,9 @@ def sync(api, job, analyze, retry_path, cancel, progress, counts, logs):
                         dst.move(backup, path)
                     raise
                 if backup:
-                    logs.append(f"Preserved {'conflict' if conflict else 'previous version'}: {path} → {backup}")
+                    label = ("Preserved conflict at location A" if conflict and direction == 1
+                             else "Preserved conflict" if conflict else "Preserved previous version")
+                    logs.append(f"{label}: {path} → {backup}")
                 final = dst.info(path)
                 if not final:
                     raise remote_write.RemoteSyncError("Published file is missing.")

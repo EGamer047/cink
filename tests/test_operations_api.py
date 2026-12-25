@@ -97,7 +97,8 @@ class OperationsAPI(unittest.TestCase):
                 request("POST", "/api/operations/conflicts/restore",
                     json={"job_id": a, "path": conflict, "confirm": True}).raise_for_status()
                 self.assertEqual(original.read_text(), "preserved")
-                self.assertIn("current", [p.read_text() for p in dest.glob("*.conflict-*")])
+                self.assertIn("current", [p.read_text() for p in dest.glob("*.previous-version-*")])
+                self.assertEqual(request("GET", "/api/operations/conflicts", params={"job_id": a}).json()["items"], [])
                 rid = "b" * 32
                 trash = dest / ".cink-trash" / rid
                 trash.mkdir(parents=True)

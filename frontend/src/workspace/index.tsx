@@ -1,3 +1,4 @@
+import {RunSpeedGraph} from "./RunSpeedGraph";
 import {useTourSample} from "../onboarding/tourSample";
 import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
@@ -299,9 +300,9 @@ export function SyncPage() {
  {guiding&&<SyncGuide onClose={()=>setGuiding(false)} onSaved={()=>void refresh()} onDirect={()=>{setGuiding(false);setInitial(undefined);setEditor(null)}} onContinue={v=>{setInitial(v);setGuiding(false);setEditor(null)}}/>}
  {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} initial={editor?undefined:initial} timezone={getDisplayClock().timezone} onClose={()=>{setEditor(undefined);setInitial(undefined)}} onSaved={()=>void refresh()}/>}
  {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
- <article data-tour="sync-jobs"><header><Heading size="lg">Sync jobs</Heading><HistoryButton/></header>
+ <article data-tour="sync-jobs"><header><Heading size="lg">Sync jobs</Heading><div className="dashboard-operations" data-tour="sync-activity"><OperationsCenter/><RecoveryBrowser/><ConflictBrowser/></div></header>
  {(jobs.length||showExample)?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
- {showExample?renderJob(exampleJob,true):jobs.map(j=>renderJob(j))}</div>:<div className="empty"><b>No sync jobs yet</b><p>Choose New sync job to connect two directories.</p></div>}</article></div>
+ {showExample?renderJob(exampleJob,true):jobs.map(j=>renderJob(j))}</div>:<div className="empty sync-jobs-empty"><span className="sync-jobs-empty-icon"><FeatureIcon name="two_way"/></span><b>No sync jobs yet</b><p className="info-note">Choose New sync job to connect two directories.</p></div>}</article></div>
 }
 
 
@@ -470,16 +471,6 @@ function ProgressDetails({job,progress,autoOpen=false,onClose}:{job:Job;progress
 }
 
 
-function HistoryButton({compact=false}:{compact?:boolean}){
- const dialog=useRef<HTMLDialogElement>(null);
- const [runs,setRuns]=useState<Run[]>([]),[error,setError]=useState("");
- const [jobs,setJobs]=useState<Job[]>([]);
- async function open(){setRuns([]);setJobs([]);setError("");dialog.current?.showModal();try{const [r,j]=await Promise.all([request<Run[]>("runs"),request<Job[]>("jobs")]);setRuns(r);setJobs(j)}catch(e){setError((e as Error).message)}}
- return <><button data-tour={!compact?"sync-history":undefined} className={compact?"compact-tool":"link history-link"} aria-label={compact?"History":undefined} title={compact?"History":undefined} onClick={()=>void open()}><Icon path="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2"/><span className={compact?"tool-label":undefined}>History</span></button>
- <dialog aria-label="Run history" ref={dialog} className="dashboard-dialog"><header><h2>Run history · {getDisplayClock().timezone}</h2><button aria-label="Close" onClick={()=>dialog.current?.close()}><CloseIcon/></button></header>
- <div className="dashboard-dialog-body">{error&&<p role="alert">{error}</p>}{runs.map(r=><div key={r.id} className="line"><span className="tint" style={{color:"var(--"+({success:"mint",error:"red",interrupted:"blue",cancelled:"gold",analyzed:"purple"} as Record<string,string>)[r.status]+")"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow">{jobs.find(j=>j.id===r.job_id)?.name??"Deleted sync job"}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)} onOpen={()=>dialog.current?.close()} onClose={()=>dialog.current?.showModal()}/></div>)}
- {!runs.length&&<p>No recent activity</p>}</div></dialog></>
-}
 function runLabel(status:string){return ({success:"Succeeded",error:"Failed",cancelled:"Cancelled",analyzed:"Analyzed",interrupted:"Interrupted",running:"In progress"} as Record<string,string>)[status]??status}
 function JobDetails({job}:{job:Job}){
  return <button className="icon-action" aria-label="Details" title="Details" onClick={()=>location.assign("/ui/sync?job="+encodeURIComponent(job.id))}><Icon path={infoIcon}/></button>
@@ -523,10 +514,10 @@ function jobLocation(job:Job,side:"source"|"dest",locations:Locations){
 }
 type JobAction=(j:Job,k:string)=>Promise<boolean>;
 function JobFolder({job,side,locations}:{job:Job;side:"source"|"dest";locations:Locations}){
- const source=side==="source", two=job.sync_mode==="two_way";
+ const source=side==="source", named=job.sync_mode==="two_way"||job.delete_extras;
  const restricted=!!job[side+"_restricted"];
  const {path,relative,name,provider,icon}=restricted?{path:"Restricted directory",relative:"Access restricted",name:"Restricted directory",provider:"Restricted",icon:folderIcon}:jobLocation(job,side,locations);
- return <div className="job-folder" title={path}><span className="job-folder-icon"><Icon path={icon}/></span><div><small>{two?(source?"Left":"Right"):(source?"Source":"Destination")} · {provider}</small><b>{name}</b><span className="job-folder-path">{relative}</span></div></div>;
+ return <div className="job-folder" title={path}><span className="job-folder-icon"><Icon path={icon}/></span><div><small>{named?(source?"Location A":"Location B"):(source?"Source":"Destination")} · {provider}</small><b>{name}</b><span className="job-folder-path">{relative}</span></div></div>;
 }
 export function JobActionGroup({job,active,action,progress,onEdit,onDetails}:{job:Job;active:boolean;action:JobAction;progress?:Record<string,unknown>;onEdit:()=>void;onDetails:()=>void}){
  const restricted=!!(job.source_restricted||job.dest_restricted);
@@ -557,8 +548,8 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  <div className="dashboard-dialog-body"><div className="job-detail-info">
  {[[ "Mode",mode,job.sync_mode==="two_way"?"Shares changes between folders":job.delete_extras?"Removes destination-only files":"Keeps destination-only files","purple"],
  ["Schedule",schedule(job),getDisplayClock().timezone+((job.cron||job.interval)&&!job.enabled?" · Paused":""),"blue"],
- [job.sync_mode==="two_way"?"Right folder":"Destination",dest.name,dest.path,"gold"],
- [job.sync_mode==="two_way"?"Left folder":"Source",source.name,source.path,source.remote?"mint":"blue"]].map(([label,value,desc,color],i)=><div key={label} className="detail-info-card"><span className="detail-icon" style={{"--detail-color":"var(--"+color+")"} as React.CSSProperties}><Icon path={[modeIcon,clockIcon,dest.icon,source.icon][i]}/></span><div><small>{label}</small><b>{value}</b><small>{desc}</small></div></div>)}
+ [job.sync_mode==="two_way"||job.delete_extras?"Location A":"Source",source.name,source.path,source.remote?"mint":"blue"],
+ [job.sync_mode==="two_way"||job.delete_extras?"Location B":"Destination",dest.name,dest.path,"gold"]].map(([label,value,desc,color],i)=><div key={label} className="detail-info-card"><span className="detail-icon" style={{"--detail-color":"var(--"+color+")"} as React.CSSProperties}><Icon path={[modeIcon,clockIcon,source.icon,dest.icon][i]}/></span><div><small>{label}</small><b>{value}</b><small>{desc}</small></div></div>)}
  </div><h2>Actions</h2><div className="detail-actions">{actions.map(([label,key])=><button key={key} data-action={key} className={key==="delete"?"bad":""} onClick={()=>{if(key==="edit")onEdit();else if(key==="progress")setProgressOpen(true);else void action(job,key).then(ok=>{if(ok)onClose()})}}><Icon color={key==="edit"?"var(--cink-accent)":undefined} path={key==="toggle"?(job.enabled?"M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15h6": "M4 6h16v14H4zM4 10h16M8 3v6m8-6v6M9 15l2 2 4-4"):actionIcons[key]}/>{label}</button>)}
  <button onClick={()=>void failedFiles()}><Icon path={statusIcons.error[1]}/>Failed files</button>
  {job.can_manage_access===true&&<button type="button" data-job-access={job.id}><Icon path="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/>Access controls</button>}
@@ -568,7 +559,7 @@ function JobDetailDialog({job,locations,active,progress,action,onClose,onEdit}:{
  {failed&&<Modal title="Failed files" onClose={()=>setFailed(null)}><div className="notice-list">{failed.length?failed.map(f=><article key={f.path} className="notice-entry error"><b>{f.path}</b><small>{f.reason}</small><button onClick={()=>void retry(f.path)}>Retry file</button></article>):<p>No failed files recorded.</p>}</div></Modal>}
  <DependencyControl jobId={job.id}/><JobNoticeControl jobId={job.id}/>{!(job.source_restricted||job.dest_restricted)&&<JobRevisions jobId={job.id}/>}
  {!!job.watch_enabled&&<MonitorHealth jobId={job.id}/>}
- {error&&<p role="alert">{error}</p>}<h2>Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
+ {error&&<p role="alert">{error}</p>}<h2 className="recent-runs-title">Recent runs</h2>{runs.map(r=><div key={r.id} className="line recent-run-row"><span className="run-row-icon" style={{"--status-color":"var(--"+(statusIcons[r.status]?.[0]||"soft")+")"} as React.CSSProperties}><Icon path={statusIcons[r.status]?.[1]||statusIcons.analyzed[1]}/></span><div className="grow">{job.name}<small>{stampRun(r.start,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}{!runs.length&&<p>No recent activity.</p>}
  </div></dialog>,document.body);
 }
 
@@ -634,30 +625,3 @@ function summaryTiles(run:Record<string,unknown>,summary:Record<string,unknown>,
   {label:"Errors",value:p.failed_files??summary.errors,kind:"failed",icon:error}
  ];
 }
-
-
-function RunSpeedGraph({samples}:{samples:unknown[]}){
- const rates=samples.map((_,i)=>samples.slice(Math.max(0,i-4),i+1).reduce<number>((sum,v)=>sum+(Number(v)||0),0)/5);
- const max=Math.max(1,...rates);
- const points=rates.map((v,i)=>[i*100/Math.max(1,rates.length-1),92-v/max*80]);
- const path=smoothPath(points);
- const [tip,setTip]=useState<{index:number;x:number;y:number}|null>(null);
- const index=useRef(rates.length-1);
- function show(i:number,rect:DOMRect){
-  if(!rates.length)return;
-  const n=Math.max(0,Math.min(rates.length-1,i));index.current=n;
-  setTip({index:n,x:Math.max(8,Math.min(innerWidth-235,rect.left+(n+.5)*rect.width/rates.length+14)),y:Math.max(8,Math.min(innerHeight-80,rect.top+rect.height/2+14))});
- }
- return <div className="run-graph"><svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{width:"100%",height:120,display:"block"}} role="img" tabIndex={0}
- aria-label="Transfer speed over the last 60 seconds. Use arrow keys to inspect values."
- onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();show(Math.floor((e.clientX-r.left)/r.width*rates.length),r)}}
- onPointerLeave={()=>setTip(null)} onFocus={e=>show(rates.length-1,e.currentTarget.getBoundingClientRect())} onBlur={()=>setTip(null)}
- onKeyDown={e=>{if(e.key==="Escape"){setTip(null);return}if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();show(index.current+(e.key==="ArrowLeft"?-1:1),e.currentTarget.getBoundingClientRect())}}}>
- <path d="M0 12H100 M0 52H100 M0 92H100" stroke="var(--edge)" strokeWidth=".6" vectorEffect="non-scaling-stroke" fill="none"/>
- {path&&<><path d={path+" L100 92 L0 92 Z"} fill="var(--mint)" opacity=".15"/><path d={path} stroke="var(--mint)" strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none"/></>}
- </svg>
- {tip&&<div className="run-speed-tooltip" role="tooltip" style={{left:tip.x,top:tip.y}}>{rates.length-1-tip.index===0?"Latest":(rates.length-1-tip.index)+"s ago"}<br/>Transfer speed · {bytes(rates[tip.index])}/s</div>}
- <div className="row run-graph-footer"><small>60 seconds ago</small><small>Peak {bytes(max===1?0:max)}/s</small><small>Now</small></div></div>
-}
-
-
