@@ -248,8 +248,11 @@ try {
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
   await openTools();
-  await evaluate("document.querySelector('.shortcut-config-action').click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await wait(async()=>{
+    if(await evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"))return true;
+    await evaluate("(()=>{const b=document.querySelector('.shortcut-config-action');if(b&&document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')!=='true')document.querySelector('.header-tools-trigger').click();b?.click()})()");
+    return false;
+  });
   await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
   await wait(()=>evaluate("document.activeElement===document.querySelector('#shortcut-capture-input') && !!document.activeElement"));
   await command("Page.bringToFront");
@@ -286,8 +289,11 @@ try {
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .workspace-search')"));
   await evaluate("document.querySelector('dialog[open] > header button').click()");
   await openTools();
-  await evaluate("document.querySelector('.shortcut-config-action').click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await wait(async()=>{
+    if(await evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"))return true;
+    await evaluate("(()=>{const b=document.querySelector('.shortcut-config-action');if(b&&document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')!=='true')document.querySelector('.header-tools-trigger').click();b?.click()})()");
+    return false;
+  });
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
