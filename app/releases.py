@@ -108,3 +108,61 @@ def github_latest_release(repository, token=None):
     url = f"https://api.github.com/repos/{repository}/contents/latest.json?ref=release-metadata"
     public_key = (Path(__file__).resolve().parent.parent / "release-public.pub").read_bytes()
     return fetch_release(url, public_key, "ghcr.io/" + repository.lower(), token)
+
+class PublicReleaseError(Exception):
+    """The public registry release channel is unavailable."""
+
+
+def public_github_release(repository):
+    """Read signed release metadata from an anonymously accessible GHCR package."""
+    import hashlib
+    import requests
+
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository):
+        raise ValueError("Invalid GitHub repository")
+    name = repository.lower()
+    media_type = "application/vnd.cink.release.v1+json"
+    base = "https://ghcr.io/v2/" + name
+    try:
+        with requests.get("https://ghcr.io/token", params={
+            "service": "ghcr.io", "scope": "repository:" + name + ":pull"
+        }, timeout=10, allow_redirects=False, stream=True) as response:
+            if response.status_code != 200:
+                raise PublicReleaseError()
+            token = json.loads(read_limited(response, 16384))["token"]
+        headers = {"Authorization": "Bearer " + token,
+                   "Accept": "application/vnd.oci.image.manifest.v1+json"}
+        with requests.get(base + "/manifests/release-metadata", headers=headers,
+                          timeout=10, allow_redirects=False, stream=True) as response:
+            if response.status_code != 200:
+                raise PublicReleaseError()
+            manifest_bytes = read_limited(response, 65536)
+        manifest = json.loads(manifest_bytes)
+        layers = manifest.get("layers", [])
+        if len(layers) != 1 or layers[0].get("mediaType") != media_type:
+            raise ValueError("Invalid release manifest")
+        digest = layers[0].get("digest", "")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError("Invalid release digest")
+        # Registry blob redirects may point to a CDN. Requests strips the
+        # Authorization header when redirecting to a different host.
+        with requests.get(base + "/blobs/" + digest, headers=headers,
+                          timeout=10, stream=True) as response:
+            if response.status_code != 200:
+                raise PublicReleaseError()
+            envelope = read_limited(response, 65536)
+        if "sha256:" + hashlib.sha256(envelope).hexdigest() != digest:
+            raise ValueError("Release blob digest mismatch")
+        public_key = (Path(__file__).resolve().parent.parent / "release-public.pub").read_bytes()
+        return verify_release(json.loads(envelope), public_key, "ghcr.io/" + name)
+    except requests.RequestException:
+        raise PublicReleaseError() from None
+
+
+def read_limited(response, limit):
+    body = bytearray()
+    for chunk in response.iter_content(4096):
+        body.extend(chunk)
+        if len(body) > limit:
+            raise ValueError("Release response is too large")
+    return bytes(body)

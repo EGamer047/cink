@@ -19,10 +19,14 @@ permissions:
 jobs:
   browser:
     uses: ./.github/workflows/browser-smoke.yml
+    with:
+      ref: ${{ inputs.tag || github.ref_name }}
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -39,6 +43,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: actions/setup-python@v5
@@ -71,9 +77,20 @@ jobs:
           printf '%s' "$SIGNING_KEY" > "$key"
           pip install cryptography
           python -m app.sign_release --version "${RELEASE_TAG#v}" --image "$IMAGE" --key "$key" --output /tmp/latest.json
+          python -c 'import json,os; from pathlib import Path; from app.releases import verify_release; verify_release(json.loads(Path("/tmp/latest.json").read_text()), Path("release-public.pub").read_bytes(), os.environ["IMAGE"].split("@")[0])'
           python scripts/publish_metadata.py /tmp/latest.json
       - name: Publish latest image tag after signing
         env:
           IMAGE_NAME: ${{ steps.image.outputs.name }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: docker buildx imagetools create --tag "$IMAGE_NAME:latest" "$IMAGE_NAME@$IMAGE_DIGEST"
+
+      - uses: oras-project/setup-oras@v1
+      - name: Publish signed metadata for anonymous update checks
+        working-directory: /tmp
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+        run: |
+          oras push "$IMAGE_NAME:release-metadata" \
+            --artifact-type application/vnd.cink.release.v1+json \
+            latest.json:application/vnd.cink.release.v1+json

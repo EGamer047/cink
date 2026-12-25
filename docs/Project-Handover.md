@@ -64,3 +64,11 @@ For each substantial feature or cleanup PR, increment the current application ve
 Update the FastAPI version, frontend package version, version-specific smoke assertions and the newest entry in `app/release_notes.json` in the same PR. Describe user-visible changes and relevant compatibility or security behavior. Verify the changelog appears for the new installed version and run `scripts/check_version.py` with the intended release tag in `RELEASE_TAG`.
 
 A version bump and changelog do not publish a release. Obtain separate authorization before creating a release tag, publishing an image or deploying to staging.
+
+## 1.0.7.8 container distribution
+
+The update checker reads signed metadata from the public GHCR package.
+The release workflow publishes the versioned image, latest tag and signed
+release-metadata artifact. See [Docker updates](../Docker-Updates.md) for
+package visibility, signing and upgrade instructions. Publishing a release
+and changing package visibility require separate authorization.

@@ -639,7 +639,7 @@ async def lifespan(app):
         EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.7", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.8", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -3035,8 +3035,9 @@ def check_updates():
     url=os.getenv('CINK_RELEASE_URL','')
     if url and not valid_service_url(url, https_only=True):
         raise HTTPException(503,'The configured release feed must use HTTPS.')
+    image = None
     try:
-        from .releases import github_latest_release, version_tuple
+        from .releases import public_github_release, PublicReleaseError, version_tuple
         if url:
             with requests.get(url,timeout=10,allow_redirects=False,stream=True) as response:
                 if response.status_code != 200:
@@ -3048,9 +3049,13 @@ def check_updates():
                         raise ValueError("Feed too large")
             latest=str(json.loads(body)['version']).removeprefix('v')
         else:
-            latest=github_latest_release(os.getenv('CINK_GITHUB_REPOSITORY','EGamer047/cink'),
-                                         os.getenv('CINK_GITHUB_TOKEN') or None)['version']
+            repository=os.getenv('CINK_GITHUB_REPOSITORY','EGamer047/cink')
+            release=public_github_release(repository)
+            latest=release['version']
+            image=release['image']
         newer=version_tuple(latest)>version_tuple(app.version)
+    except PublicReleaseError:
+        raise HTTPException(502, 'The public release channel is unavailable. Check internet access and that the Cink GHCR package and release metadata are public.') from None
     except HTTPError as exc:
         if exc.code in (401, 403, 404):
             raise HTTPException(502, 'GitHub denied access to release metadata. Check repository access, token permissions and API rate limits.') from None
@@ -3058,7 +3063,7 @@ def check_updates():
     except Exception:
         raise HTTPException(502, 'Could not check for updates. Check network access and release metadata verification.') from None
     event('info','Update check completed')
-    return {'installed':app.version,'latest':latest,'update_available':newer,'install_available':False}
+    return {'installed':app.version,'latest':latest,'update_available':newer,'install_available':False,'image':image}
 
 
 @app.get('/api/files')

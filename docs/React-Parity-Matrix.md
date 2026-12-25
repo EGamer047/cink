@@ -43,3 +43,14 @@ For an isolated local server, configure a disposable `APP_DATA_DIR`, `CREDENTIAL
 - `node tests/react_retirement_ui_smoke.mjs` passed 42 route/theme/viewport combinations with persisted light/dark preferences, keyboard navigation and restricted-role checks.
 - [Dashboard screenshots](screenshots/retirement-qa/) use disposable data. The evaluator visually reviewed dark desktop and light tablet/mobile layouts. Full-page and dialog screenshot review remains incomplete.
 - `node tests/react_retirement_picker_smoke.mjs` passed source and destination selection. The full React browser smoke passed after a transient tutorial-menu race was handled in the test harness.
+
+## 1.0.7.8 update channel
+
+Settings → App Details and All Settings use the same Updates card. The card
+shows checking, failure, current release and available release states.
+Signed public GHCR releases include the immutable image reference and Docker
+manager guidance. Custom feeds retain update guidance without a verified
+image reference. Automated API tests cover registry access failures, invalid
+repositories, tampered blobs and signature validation. The isolated browser
+smoke test exercises available and current release states. Public package
+visibility and a real published release still require owner verification.

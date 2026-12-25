@@ -42,6 +42,27 @@ const metricColors:Record<string,string>={CPU:"var(--purple)",Memory:"var(--blue
 const cardIcons:Record<string,string>={Cink:"details","Install Cink":"download","System resources":"activity",Updates:"restore","System diagnostics":"review"};
 function Card({title,children}:{title:string;children:React.ReactNode}){return <Box className="app-details-card" borderWidth="1px" rounded="lg" p="4"><Stack gap="3">
  <Heading size="md" className="app-details-card-title"><span className="app-details-icon"><FeatureIcon name={cardIcons[title]}/></span>{title}</Heading>{children}</Stack></Box>}
+type UpdateResult={installed:string;latest:string;update_available:boolean;image:string|null};
+function UpdatesCard(){
+ const [result,setResult]=useState<UpdateResult|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ async function check(){
+  setBusy(true);setError("");setResult(null);
+  try{setResult(await apiRequest<UpdateResult>("settings/check-updates","POST"))}
+  catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return <Card title="Updates"><Text>Check for a newer Cink release. Manage container updates in Dockhand or your Docker manager.</Text>
+ <Flex gap="2" wrap="wrap"><Button variant="outline" disabled={busy} onClick={()=>void check()}>{busy?"Checking…":"Check for updates"}</Button>
+ <Button asChild variant="outline"><a href="#changelog">View changelog</a></Button></Flex>
+ {error&&<Text role="alert">{error}</Text>}
+ {result&&<Box role="status"><Text>Installed {result.installed} · Latest {result.latest}</Text>
+ <Text>{result.update_available?"Update available":"No newer release available"}</Text>
+ {result.update_available&&<Box mt="2">
+ <Text>In Dockhand, check the container for updates, then update it. Keep the existing volumes and settings. Back up Cink and finish active transfers first.</Text>
+ {result.image&&<Box mt="2"><Text>For automatic image checks, configure your manager to use</Text>
+ <Text as="code" overflowWrap="anywhere">{result.image.split("@")[0]}:latest</Text>
+ <Text fontSize="sm" mt="2">Verified release image</Text><Text as="code" overflowWrap="anywhere">{result.image}</Text></Box>}</Box>}
+ </Box>}</Card>
+}
 export function AppDetails() {
  const [details,setDetails]=useState<Details>({}),[metrics,setMetrics]=useState<Metrics>({}),[message,setMessage]=useState("");
  const active=useSettingsSectionActivity();
@@ -51,8 +72,9 @@ export function AppDetails() {
   const load=()=>void apiRequest<Metrics>("settings/resources").then(setMetrics).catch(e=>setMessage(e.message));
   return startSettingsPolling(load);
  },[active]);
- async function check(){try{const result=await apiRequest<Record<string,unknown>>("settings/check-updates","POST");setMessage(result.error?String(result.error):"Installed "+String(result.installed||"Unknown")+" · Latest "+String(result.latest||"Unknown")+" · "+(result.update_available?"Update available. Update the container through your Docker manager or deployment process.":"Up to date"))}catch(e){setMessage((e as Error).message)}}
+
  return <Stack gap="4" className="app-details-cards">
+ {message&&<Text role="alert">{message}</Text>}
  <Card title="Cink"><Text>Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>
  <Card title="Install Cink"><Text>Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</Text><Button alignSelf="start" data-install-pwa hidden>Install app</Button></Card>
  <Card title="System resources"><Box className="app-resource-grid" display="grid" gap="3">{[
@@ -63,8 +85,7 @@ export function AppDetails() {
  {metrics.memory_raw_bytes!=null&&<Text fontSize="sm" color="fg.muted">Container total {bytes(metrics.memory_raw_bytes)} · File cache {bytes(metrics.memory_file_cache_bytes)} · Process RSS {bytes(metrics.process_memory_bytes)}</Text>}
  <Text color="fg.muted">{metrics.platform} · {metrics.architecture} · Python {metrics.python} · Uptime {Math.floor((metrics.uptime_seconds||0)/3600)}h {Math.floor((metrics.uptime_seconds||0)/60)%60}m</Text>
  {details.disk&&<Text>Data disk {bytes(details.disk.used)} used of {bytes(details.disk.total)}</Text>}</Card>
- <Card title="Updates"><Text>Check whether a newer version is available. Update the container through your Docker manager or deployment process.</Text>
- <Flex gap="2" wrap="wrap"><Button variant="outline" onClick={()=>void check()}>Check for updates</Button><Button asChild variant="outline"><a href="#changelog">View changelog</a></Button></Flex>{message&&<Text role="status">{message}</Text>}</Card>
+ <UpdatesCard/>
  <DiagnosticsCard/>
  <AutomationTokens/>
  </Stack>;

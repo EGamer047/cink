@@ -176,7 +176,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Check `/health` and the displayed version after recreation. Retain the previous image and backup for rollback. The in-app update check verifies signed release metadata; private GitHub repositories require a separate read-only contents token in `CINK_GITHUB_TOKEN`. The app reports updates and does not update its own container. See [Docker updates](Docker-Updates.md) and [private deployment](GitHub-Private-Deploy.md).
+Check `/health` and the displayed version after recreation. Retain the previous image and backup for rollback. The in-app update check verifies signed metadata from the public GHCR package without user credentials. Update the container through your Docker manager. See [Docker updates](Docker-Updates.md) and [private deployment](GitHub-Private-Deploy.md).
 
 ## Security and recovery
 
