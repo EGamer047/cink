@@ -547,7 +547,10 @@ try {
     await wait(()=>evaluate("!!document.querySelector('dialog.react-modal select')"));
     await wait(()=>evaluate("Array.from(document.querySelector('dialog.react-modal select')?.options||[]).some(o=>o.textContent==='Smoke template')"));
   }catch(e){console.error("Template wizard state:",await evaluate("({dialogs:[...document.querySelectorAll('dialog')].map(d=>[d.open,d.innerText.slice(0,1800)]),body:document.body.innerText.slice(-1000)})"),await evaluate("fetch('/api/operations/templates').then(r=>r.json()).then(t=>t.map(x=>x.name))"));throw e;}
+  await wait(()=>evaluate("!!document.querySelector('dialog.react-modal select:not(:disabled)')"));
   await evaluate("(()=>{const s=document.querySelector('dialog.react-modal select');s.value=Array.from(s.options).find(o=>o.textContent==='Smoke template').value;s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  try { await wait(()=>evaluate("[...document.querySelectorAll('dialog.react-modal select')].some(s=>s.selectedOptions[0]?.textContent==='Smoke template')")); }
+  catch(e){console.error("Template selection:",await evaluate("[...document.querySelectorAll('dialog[open]')].map(d=>d.innerText.slice(0,1500))"));throw e;}
   await evaluate("(()=>{const i=document.querySelector('[aria-label=\"Job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Template smoke job');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await evaluate("[...document.querySelectorAll('dialog.react-modal[open] button')].find(b=>b.textContent==='Next').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Source directory\"]')"));
