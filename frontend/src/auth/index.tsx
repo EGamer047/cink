@@ -8,6 +8,7 @@ import {SessionContext, type WorkspaceSession} from "../sessionContext";
 import {useUserTheme} from "../userTheme";
 import {MfaSetupGuide,RecoveryCodeList} from "./MfaSetup";
 import {prefetchProgress} from "../onboarding/progress";
+import {announceNoticeSession, noticeSessionEvent, setNoticeUser} from "../noticeStorage";
 
 type Session = WorkspaceSession;
 function PasswordField({label,name,autoComplete,initial="",onChange,minLength}:{label:string;name:string;autoComplete:string;initial?:string;onChange?:(v:string)=>void;minLength?:number}) {
@@ -18,6 +19,8 @@ function PasswordField({label,name,autoComplete,initial="",onChange,minLength}:{
 }
 export function AuthGate({children}:{children:ReactNode}) {
  const [session,setSession]=useState<Session|null>(null);
+ setNoticeUser(session?.authenticated&&!session.must_change&&(!session.force_mfa||session.mfa_enabled)
+  ? session.user_id??null : null);
  useEffect(()=>{
   prefetchProgress(session?.authenticated&&!session.must_change&&(!session.force_mfa||session.mfa_enabled)?session.username:undefined);
  },[session]);
@@ -44,14 +47,16 @@ export function AuthGate({children}:{children:ReactNode}) {
   store.dispatch(apiSlice.util.resetApiState());
  },[]);
  const logout=useCallback(async(message="")=>{
-  try {await apiRequest("auth/logout","POST");lock(message);} catch {lock("Sign-out could not reach the server. Your session may still be active. Reconnect and sign out again.");}
+  try {await apiRequest("auth/logout","POST");announceNoticeSession();lock(message);} catch {lock("Sign-out could not reach the server. Your session may still be active. Reconnect and sign out again.");}
  },[lock]);
  useEffect(()=>{apiRequest<Session>("auth/session").then(setSession).catch(()=>lock("Could not reach Cink."));},[lock]);
  useEffect(()=>{
   const expired=()=>lock("Your session has expired. Sign in again.");
   const signout=()=>{void logout().catch(()=>{});};
+  const storage=(e:StorageEvent)=>{if(e.key===noticeSessionEvent)lock("The account changed in another tab. Sign in again.");};
+  window.addEventListener("storage",storage);
   window.addEventListener("cink-session-expired",expired);window.addEventListener("cink-signout",signout);
-  return ()=>{window.removeEventListener("cink-session-expired",expired);window.removeEventListener("cink-signout",signout);};
+  return ()=>{window.removeEventListener("storage",storage);window.removeEventListener("cink-session-expired",expired);window.removeEventListener("cink-signout",signout);};
  },[lock,logout]);
  useEffect(()=>{
   if(!session?.authenticated||session.must_change)return;
@@ -88,7 +93,9 @@ export function AuthGate({children}:{children:ReactNode}) {
    const next=await apiRequest<Session>("auth/"+mode,"POST",body);
    if(mode==="login")loginPassword.current=next.must_change||next.mfa_required||next.force_mfa?String(data.get("password")||""):"";
    if(mode==="password")loginPassword.current=next.force_mfa?String(data.get("password")||""):""; else if(!next.must_change&&!next.mfa_required&&!next.force_mfa)loginPassword.current="";
-   setNewPassword("");setSession(next.authenticated?await apiRequest<Session>("auth/session"):next);
+   const resolved=next.authenticated?await apiRequest<Session>("auth/session"):next;
+   if(resolved.authenticated)announceNoticeSession();
+   setNewPassword("");setSession(resolved);
   }catch(err){setError((err as Error).message);}finally{setBusy(false);}
  }
  if(!session)return <Box p="6">Loading Cink…</Box>;

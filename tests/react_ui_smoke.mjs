@@ -711,8 +711,24 @@ try {
   // delayed settings responses. Observe every DOM update during navigation.
   await post("users",{username:"smoke-general",password:"initial-password-123",role:"general"});
   await post("users",{username:"smoke-mfa",password:"initial-password-123",role:"general",force_mfa:true});
+  // Seed distinct histories only in this disposable browser profile.
+  const adminNoticeId=await evaluate(`(async()=>{const s=await (await fetch('/api/auth/session')).json();
+    const history=JSON.stringify([{text:'Admin-only smoke notice',type:'success',time:Date.now(),read:false}]);
+    localStorage.setItem('cink-notifications-v2:'+s.user_id+':history',history);
+    localStorage.setItem('cink-toast-history-v1',history);return s.user_id})()`);
   await post("auth/login",{username:"smoke-general",password:"initial-password-123"});
   await post("auth/password",{username:"smoke-general",current_password:"initial-password-123",password:"changed-password-123"});
+  await evaluate(`(async()=>{const s=await (await fetch('/api/auth/session')).json();
+    localStorage.setItem('cink-notifications-v2:'+s.user_id+':history',JSON.stringify([{text:'General-only smoke notice',type:'success',time:Date.now(),read:false}]))})()`);
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('#notification-button')"));
+  await evaluate("document.querySelector('#notification-button').click()");
+  await wait(()=>evaluate("!!document.querySelector('#notification-menu')"));
+  assert.ok(await evaluate("document.querySelector('#notification-menu').textContent.includes('General-only smoke notice')"));
+  assert.equal(await evaluate("document.querySelector('#notification-menu').textContent.includes('Admin-only smoke notice')"),false);
+  await evaluate("[...document.querySelectorAll('#notification-menu button')].find(b=>b.textContent==='Mark all read').click()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('cink-notifications-v2:${adminNoticeId}:history'))[0].read`),false);
+  await evaluate("document.querySelector('#notification-menu button[aria-label=\"Close notifications\"]').click()");
   await evaluate("fetch('/api/settings/avatar',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({action:'generate'})}).then(r=>r.json())");
   const monitor=await command("Page.addScriptToEvaluateOnNewDocument",{source:`
     window.__roleLeaks=[];

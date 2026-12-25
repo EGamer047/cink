@@ -6,7 +6,7 @@ React is the active interface. Legacy feature work is frozen pending the separat
 
 Shortcut hints support held prefixes and show actions relevant to the current page and available controls. Verify keyboard behavior, compact layout, theme parity and responsive sizing using isolated data. Record results in the shortcut visual QA document.
 
-Keep the orchestrator handover current with branch, commits, verification, PR status and next steps. Notify the user in chat when a GitHub account-selection wait is detected. Releases and staging deployment require separate authorization.
+Update the orchestrator handover when specific owner instructions are not being followed. Update application handovers when finalizing or completing a feature. Notify the user in chat when a GitHub account-selection wait is detected. Releases and staging deployment require separate authorization.
 
 ## Start here
 
@@ -72,3 +72,7 @@ The release workflow publishes the versioned image, latest tag and signed
 release-metadata artifact. See [Docker updates](../Docker-Updates.md) for
 package visibility, signing and upgrade instructions. Publishing a release
 and changing package visibility require separate authorization.
+
+## 1.0.7.8 notification history
+
+Header notifications, unread state and observed run tracking now use the signed-in account ID in browser storage. Unattributed legacy history is not displayed. Isolated account-switch and read-state browser checks passed. History remains local to the browser. See [acceptance and remaining checks](Release-1.0.7.8-Acceptance.md). Publication and deployment remain subject to owner authorization.

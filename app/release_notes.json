@@ -7,6 +7,9 @@
       "Updates": [
         "Check for signed releases directly from the public Cink container package without a GitHub token.",
         "View the published image reference and update guidance for Docker managers such as Dockhand."
+      ],
+      "Notifications": [
+        "Keep notification history, unread state and run alerts separate for each signed-in account."
       ]
     }
   },
