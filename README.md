@@ -176,7 +176,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Check `/health` and the displayed version after recreation. Retain the previous image and backup for rollback. The in-app update check verifies signed release metadata; private GitHub repositories require a separate read-only contents token in `CINK_GITHUB_TOKEN`. The app reports updates and does not update its own container. See [Docker updates](Docker-Updates.md) and [private deployment](GitHub-Private-Deploy.md).
+Check `/health` and the displayed version after recreation. Retain the previous image and backup for rollback. The in-app update check verifies signed metadata from the public GHCR package without user credentials. Update the container through your Docker manager. See [Docker updates](Docker-Updates.md) and [private deployment](GitHub-Private-Deploy.md).
 
 ## Security and recovery
 
@@ -233,6 +233,8 @@ For a direct development server, configure a disposable `APP_DATA_DIR`, a Fernet
 In `frontend`, run `pnpm run typecheck`, `pnpm run lint` and `pnpm run test`. See [local acceptance tests](docs/Local-Acceptance-Tests.md) and [browser smoke tests](tests/browser-smoke.md) for isolated verification.
 
 ## Further reading
+
+- [New sync job user guide](docs/Sync-Job-User-Guide.md)
 
 - [Mirror safety](docs/Mirror-Safety.md)
 - [Remote destination testing](Remote-Destinations-Testing.md)

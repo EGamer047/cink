@@ -1,0 +1,62 @@
+/* Shared spacing for all backup cards in both Settings views. */
+.cink-backup-layout .backup-card-content {
+  min-width: 0;
+}
+.cink-backup-layout :is(.backup-location-content, .backup-password-content, .backup-database-content) {
+  margin-top: -10px;
+}
+.cink-backup-layout .backup-schedule-content { margin-top: -8px; }
+.cink-backup-layout .backup-archives-content { margin-top: -5px; }
+.cink-backup-layout .settings-restore-warning p { margin: 0; }
+.cink-backup-layout .settings-restore-warning p + p { margin-top: 5px; }
+.cink-backup-layout .settings-backup-fields { row-gap: 20px; }
+.cink-backup-layout .settings-backup-fields label:has(input[type="number"]:not([max="28"])) {
+  margin-top: -16px;
+  margin-bottom: -10px;
+}
+.cink-backup-layout .settings-backup-fields input[type="time"] { margin-top: 0; }
+.backup-archives-header, .backup-archive-actions, .backup-archive-row-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.backup-archives-header { justify-content: space-between; flex-wrap: wrap; }
+.backup-archive-actions { margin-inline-start: auto; }
+.backup-archive-actions button { min-width: 40px; padding-inline: 10px; }
+.backup-archive-row-content {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-block: -7px -6px;
+  min-width: 0;
+}
+.backup-archive-row-content small { font-size: 10px; }
+.backup-archive-row-content button { flex: none; margin-inline-start: auto; }
+@media (max-width: 520px) {
+  .backup-archive-row-content > :first-child { flex-basis: 100%; }
+}
+
+/* Warning symbols are decorative. The notice text carries the meaning. */
+.react-settings-layout .settings-restore-warning {
+ position: relative;
+ padding-inline-start: 38px;
+ color: var(--ink);
+}
+.react-settings-layout .settings-restore-warning::before {
+ content: "";
+ position: absolute;
+ inset-inline-start: 12px;
+ top: 12px;
+ width: 17px;
+ height: 17px;
+ background: var(--gold, #f7bd67);
+ mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3Zm0 6v5m0 3h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* Warning icon occupies its own space so wrapped text stays clear. */
+.react-settings-layout .settings-restore-warning {
+ position: relative;
+ padding-inline-start: 40px !important;
+ color: var(--ink) !important;
+}
+.react-settings-layout .settings-restore-warning :is(p,span) { color: inherit !important; }
+.react-settings-layout .settings-restore-warning::before { inset-inline-start: 12px; top: 12px; }
+.react-settings-layout .all-settings > h2 { margin-block: -10px 10px; margin-inline-start: -5px; }

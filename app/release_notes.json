@@ -1,5 +1,40 @@
 [
   {
+    "version": "1.0.7.8",
+    "date": "2026-12-25",
+    "summary": "Credential-free container updates and signed release checks.",
+    "changes": {
+      "Updates": [
+        "Check for signed releases directly from the public Cink container package without a GitHub token.",
+        "View the published image reference and update guidance for Docker managers such as Dockhand."
+      ],
+      "Interface": [
+        "Show transfer verification in the guided sync job form and preserve the selection in the advanced editor.",
+        "Present explanatory help in information cards and improve sync form spacing on narrow screens.",
+        "Refine bandwidth control and sync direction spacing.",
+        "Show the verification setting in the sync job review and align guided form validation with other dialogs.",
+        "Improve directory form spacing and align Settings controls, profile actions and application details.",
+        "Use warning styling for resource restrictions, critical-action verification and backup password guidance.",
+        "Improve Settings headings and responsive form spacing.",
+        "Start tutorials directly from Workspace tools and place Configure shortcuts with the workspace actions."
+      ],
+      "Backups": [
+        "Align backup controls and archive cards, and provide an accessible icon action for creating a backup."
+      ],
+      "Notifications": [
+        "Keep notification history, unread state and run alerts separate for each signed-in account."
+      ],
+      "Sync operations": [
+        "Choose Location A, Location B or the newest file when both sides of a two-way sync change. Preserved conflict copies remain available for restoration.",
+        "Open Activity center, Recovery browser and Conflict browser from Sync operations. Hide recovery runs after all their files have been restored.",
+        "Simplify file filter configuration with responsive fields and remove the standalone filter tester."
+      ],
+      "File manager": [
+        "Run deletions in the background and track their progress in File transfers."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.7",
     "date": "2026-12-24",
     "summary": "React-only workspace, refined resource access and scheduled bandwidth controls.",

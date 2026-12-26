@@ -29,14 +29,14 @@ export function HeaderTools({page,username,role,automaticEnabled,avatar,onConfig
  },[open]);
  const search=()=>{close();window.dispatchEvent(new Event("cink-open-search"))};
  return <div className="header-tools" ref={wrap} onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))setOpen(false)}}>
-  <NotificationHistory onMenuOpen={()=>setOpen(false)}/>
+  <NotificationHistory onMenuOpen={()=>setOpen(false)} onMenuReturn={()=>trigger.current?.focus()}/>
   <button type="button" ref={trigger} className="header-tools-trigger" data-tour="workspace-tools" aria-label="Workspace tools" title="Workspace tools" aria-expanded={open} aria-controls="workspace-tools-menu" onClick={()=>open?close():setOpen(true)}><Icon name="tools"/></button>
   <div id="workspace-tools-menu" className="header-tools-menu" hidden={!open} role="group" aria-label="Workspace tools"
    onKeyDown={e=>arrowFocus(e,":scope > button, :scope > .cink-tour-help > button, :scope > .notice-anchor > button")}>
    <button ref={first} type="button" aria-label="Global search" className="header-tool-item" onClick={search}><Icon name="search"/><span className="tool-label">Global search</span></button>
    <Onboarding page={page} username={username} role={role} automaticEnabled={automaticEnabled} menuItem onMenuOpen={()=>setOpen(false)} onMenuReturn={()=>trigger.current?.focus()}/>
-   <div className="tool-separator"/>
    <button type="button" className="header-tool-item shortcut-config-action" onClick={()=>{close();onConfigure()}}><Icon name="keys"/><span>Configure shortcuts</span></button>
+   <div className="tool-separator"/>
    <button id="profile-button" type="button" className="header-tool-item" onClick={()=>location.assign("/ui/settings#profile")}><span className="tool-avatar"><ProfileAvatar avatar={avatar} username={username}/></span><span>User profile</span></button>
    <button type="button" className="header-tool-item" onClick={()=>{close();window.dispatchEvent(new Event("cink-signout"))}}><Icon name="logout"/><span>Sign out</span></button>
   </div>

@@ -130,7 +130,7 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
  const selected=shortcutActions.find(a=>a.id===editing);
  return <Modal title="Keyboard shortcuts" wide onClose={()=>editing?cancelEdit():onClose()}>
   <div className="shortcut-dialog">
-   <p className="shortcut-description">View and customize keyboard shortcuts for Cink</p>
+   <p className="shortcut-description info-note">View and customize keyboard shortcuts for Cink</p>
    <input aria-label="Search shortcuts" type="search" placeholder="Search shortcuts…" value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="shortcut-tabs" aria-label="Shortcut categories">{["All",...groups].map(g=><button type="button" key={g} aria-pressed={tab===g} onClick={()=>{setTab(g);setEditing(null);setError("")}}>{g}</button>)}</div>
    <div className="shortcut-workspace">
@@ -148,14 +148,14 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
      <div><small>Current shortcut</small><Keycaps binding={draft[selected.id]}/></div>
      <label htmlFor="shortcut-capture-input">New shortcut</label>
      <input id="shortcut-capture-input" ref={captureRef} readOnly aria-describedby="shortcut-capture-help" aria-label={`New shortcut for ${selected.label}`} placeholder="Press keys here" value={capture} onKeyDown={captureKey} onKeyUp={releaseKey} onBlur={()=>{taps.current.reset();held.current.reset()}}/>
-     <p id="shortcut-capture-help">Hold the keys together to record one combination. A new combination replaces the previous one. Press Backspace to clear, or Enter to apply.</p>
+     <p id="shortcut-capture-help" className="info-note">Hold the keys together to record one combination. A new combination replaces the previous one. Press Backspace to clear, or Enter to apply.</p>
      {error&&<p role="alert" className="shortcut-error">{error}</p>}
      <div className="shortcut-editor-actions"><button type="button" className="primary" onClick={()=>finish()}>Apply</button><button type="button" onClick={()=>finish(true)}>Clear</button><button type="button" onClick={cancelEdit}>Cancel</button></div>
-    </>:<p>Select Edit beside any action to change its shortcut. Hold the keys together to record one combination.</p>}
+    </>:<p className="info-note">Select Edit beside any action to change its shortcut. Hold the keys together to record one combination.</p>}
    </div>
    </div>
    {error&&!editing&&<p role="alert" className="shortcut-error">{error}</p>}
-   <footer className="shortcut-footer"><small>Changes are saved to your account.</small>
+   <footer className="shortcut-footer"><small className="info-note">Changes are saved to your account.</small>
     <button type="button" disabled={busy} onClick={()=>{setDraft({...defaultShortcuts});setEditing(null);setError("")}}>Reset to default</button>
     <button type="button" className="primary" disabled={busy||!!editing} onClick={()=>void save()}>{busy?"Saving…":"Save shortcuts"}</button></footer>
   </div>

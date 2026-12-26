@@ -92,6 +92,17 @@ class Foundation(unittest.TestCase):
             self.assertEqual(c.execute("SELECT status FROM runs").fetchone()[0], "success")
             self.assertEqual(c.execute("SELECT size FROM state").fetchone()[0], 42)
 
+    def test_conflict_policy_migration_preserves_existing_column(self):
+        initialize(self.db, self.cipher)
+        with connect(self.db) as c:
+            c.execute("INSERT INTO jobs(id,name,conflict_policy) VALUES ('j','Original','newest')")
+            c.execute("PRAGMA user_version=28")
+        initialize(self.db, self.cipher)
+        with connect(self.db) as c:
+            from app.database import SCHEMA_VERSION
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
+            self.assertEqual(c.execute("SELECT conflict_policy FROM jobs WHERE id='j'").fetchone()[0], "newest")
+
     def test_wrong_key_rolls_back_upgrade(self):
         self.db.parent.mkdir()
         with connect(self.db) as c:

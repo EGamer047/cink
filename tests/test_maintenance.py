@@ -129,7 +129,7 @@ class Maintenance(unittest.TestCase):
     def test_update_feed_validation_and_failures(self):
         with foundation.server() as request:
             with patch.dict(os.environ, {"CINK_RELEASE_URL": ""}), \
-                 patch("app.releases.github_latest_release", return_value={"version": main.app.version}):
+                 patch("app.releases.public_github_release", return_value={"version": main.app.version, "image": "ghcr.io/egamer047/cink@sha256:" + "a" * 64}):
                 result = request("POST", "/api/settings/check-updates")
                 self.assertEqual(result.status_code, 200)
                 self.assertFalse(result.json()["update_available"])

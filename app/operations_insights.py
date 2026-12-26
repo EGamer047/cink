@@ -87,30 +87,6 @@ def record_revision(connection, job_id, before, after):
                            (job_id, job_id))
 
 
-def test_filter(path, size_mib, age_minutes, rules, include, exclude):
-    from . import file_rules, storage
-    import fnmatch
-    parts = path.split("/")
-    if any(not part or part in (".", "..") for part in parts):
-        return {"included": False, "reason": "Enter a relative file path."}
-    for i in range(1, len(parts) + 1):
-        relative = "/".join(parts[:i])
-        if parts[i - 1].startswith("."):
-            return {"included": False, "reason": f"Hidden path component: {parts[i - 1]}."}
-        for pattern in exclude.splitlines():
-            if pattern.strip() and fnmatch.fnmatch(relative, pattern.strip()):
-                return {"included": False, "reason": f"Exclude pattern '{pattern.strip()}' matches {relative}."}
-    if include.strip() and not storage.matches(path, include):
-        return {"included": False, "reason": "No include pattern matches this file."}
-    now = time.time()
-    size = None if size_mib is None else size_mib * 1024 * 1024
-    mtime = None if age_minutes is None else now - age_minutes * 60
-    reason = file_rules.exclusion_reason(rules, path, size, mtime, now)
-    if reason:
-        return {"included": False, "reason": reason}
-    return {"included": True, "reason": "This file matches the current filters."}
-
-
 def analysis_guard(logs):
     for line in (logs or "").splitlines():
         if line.startswith(("Mirror source has no eligible files.", "Mirror removal limit exceeded")) and "No files were removed." in line:

@@ -6,7 +6,7 @@ function ThemeIcon({kind}:{kind:string}){
  const paths:Record<string,string>={dark:"M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z",light:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",windows95:"M3 5h18v14H3zM3 9h18m-15-2h1",modern:"M3 4h18v14H3zM8 22h8m-4-4v4"};
  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[kind]}/></svg>
 }
-export function ThemeControls(){
+export function ThemeControls({hideHeading=false}:{hideHeading?:boolean}){
  const [,refresh]=useState(0);
  const update=()=>refresh(n=>n+1);
  useEffect(()=>{window.addEventListener("cink-theme-change",update);window.addEventListener("storage",update);return()=>{window.removeEventListener("cink-theme-change",update);window.removeEventListener("storage",update)}},[]);
@@ -24,7 +24,7 @@ export function ThemeControls(){
   setThemePreference(value==="modern"?(modern==="light"?"light":"dark"):value);
  }
  return <section className="theme-controls">
- <h2>Theme</h2><p>Choose your appearance and accent palette.</p>
+ {!hideHeading&&<h2>Theme</h2>}<p className="info-note">Choose your appearance and accent palette.</p>
  <div className="box platform-controls"><h3>Appearance</h3>{(["dark","light"] as const).map(mode=><button key={mode} type="button" aria-pressed={appearance===mode} onClick={()=>setThemePreference(mode)}><ThemeIcon kind={mode}/>{mode==="dark"?"Dark":"Light"}</button>)}</div>
  {(["dark","light"] as const).map(mode=>{
   const selected=localStorage.getItem("palette-"+mode)||"mint";

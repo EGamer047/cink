@@ -91,3 +91,83 @@ dialog.dashboard-dialog.job-detail-dialog .detail-actions button {
   text-align: left;
 }
 .workspace-search-results li a > span:last-child { min-width: 0; }
+
+/* Let the scrollbar occupy the dialog's outer padding while keeping the form gutters even. */
+.sync-editor-dialog {
+  --editor-scroll-space:18px;
+}
+.sync-editor-dialog>form.job-editor {
+  padding:4px 0 0;
+  margin-inline-end:calc(-1 * var(--editor-scroll-space));
+  scrollbar-gutter:stable;
+  row-gap:6.5px;
+}
+.sync-editor-dialog .sync-mode-options {padding-bottom:2px}
+@media(max-width:600px) {
+  .cink-react dialog.dashboard-dialog.sync-editor-dialog,
+  dialog.dashboard-dialog.sync-editor-dialog {padding:16px;--editor-scroll-space:14px}
+}
+
+/* Match the reserved scrollbar lane to the dialog's outer padding in Chromium. */
+.sync-editor-dialog>form.job-editor::-webkit-scrollbar {width:var(--editor-scroll-space)}
+.sync-editor-dialog>form.job-editor::-webkit-scrollbar-thumb {
+  background:var(--edge);
+  border:5px solid transparent;
+  background-clip:padding-box;
+  border-radius:12px;
+}
+
+/* Sync editor and job details spacing follows their own form containers. */
+.sync-guide .guide-folder {margin-bottom:-10px}
+.sync-guide .guide-steps {padding-bottom:5px}
+.sync-editor-dialog .compact-safety-field {margin-top:-10px}
+.sync-editor-dialog .bandwidth-section {margin-bottom:-10px}
+.sync-editor-dialog .filter-exclude {margin-top:-10px}
+.sync-editor-dialog .filter-rule-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
+.sync-editor-dialog .filter-extensions {grid-column:1/-1}
+.sync-editor-dialog .filter-rule-limit {margin-top:-10px;min-width:0}
+.sync-editor-dialog .filter-rule-grid input {width:100%;min-width:0}
+@media(max-width:520px) {
+ .sync-editor-dialog .filter-rule-grid {grid-template-columns:1fr}
+}
+dialog.job-detail-dialog details.operations-tools {padding-block:0}
+dialog.job-detail-dialog details.operations-tools > summary {padding-block:0;min-height:38px}
+.job-detail-dialog details.operations-tools > label {margin-bottom:-10px}
+.job-detail-dialog .job-notice-events {padding:13px 12px}
+.job-detail-dialog .job-notice-options > .switch {margin-top:-15px}
+.job-detail-dialog .revision-changes {margin-top:-15px;font-size:12px}
+.job-detail-dialog details.operations-tools[open] > .revision-entry {margin:2px 0 10px}
+.job-detail-dialog .recent-runs-title {margin-bottom:5px}
+.conflict-policy-control {display:grid;gap:6px;min-width:0}
+.conflict-policy-control label {display:grid;gap:5px}
+
+/* Keep the tightened revision and notification spacing clear of their headings. */
+.job-detail-dialog .revision-entry {gap:15px}
+.job-detail-dialog .job-notice-options {padding-top:15px}
+
+.conflict-policy-control { border: 0; padding: 0; min-width: 0; }
+.conflict-policy-control legend { font-weight: 600; margin-bottom: 5px; }
+.conflict-policy-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.conflict-policy-options label { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 7px; cursor: pointer; }
+.conflict-policy-options label:has(:checked) { border-color: var(--mint); background: color-mix(in srgb, var(--mint) 10%, var(--card)); }
+.conflict-policy-options input[type=radio], .sync-editor-dialog .sync-mode-card input[type=radio] { width: 16px; height: 16px; min-width: 16px; min-height: 16px; padding: 0; border-radius: 50%; accent-color: var(--mint); }
+.conflict-policy-control > .info-note { margin-top: 5px; }
+.sync-editor-dialog .filter-rule-grid { gap: 8px 12px; }
+.cink-react .sync-jobs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cink-react .sync-jobs-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--cink-accent, var(--mint));
+  background: color-mix(in srgb, var(--cink-accent, var(--mint)) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--cink-accent, var(--mint)) 25%, var(--edge));
+}
+.cink-react .sync-jobs-empty-icon svg { width: 24px; height: 24px; }
+.cink-react .sync-jobs-empty > b { margin: 10px 0 12px; }
+.cink-react .sync-jobs-empty > .info-note { width: 100%; margin: 0; }

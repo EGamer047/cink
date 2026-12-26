@@ -8,7 +8,7 @@ import { hourlyCronField, schedule } from "./schedule";
 import { CloseIcon } from "../CloseIcon";
 import {useWorkspaceSession} from "../sessionContext";
 import type { GuideValues } from "./SyncGuide";
-import { FilterTester } from "./FilterTester";
+import {ConflictPolicyControl, normalizeConflictPolicy} from "./ConflictPolicyControl";
 import {DirectoryPicker} from "./DirectoryPicker";
 import {Modal} from "../Modal";
 import {notify} from "../notifications";
@@ -28,7 +28,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
   useEffect(()=>{const d=dialog.current;d?.showModal();return()=>d?.close()},[]);
   const [dirs,setDirs]=useState<Directory[]>([]),[mounts,setMounts]=useState<Mount[]>([]),[sources,setSources]=useState<Connection[]>([]);
   const [form,setForm]=useState<Row>(()=>({
-    automatic:true,priority:1,parallel_transfers:1,
+    automatic:true,priority:1,parallel_transfers:1,conflict_policy:"location_a",
     verify_transfers:true,verify_contents:false,watch_enabled:false,watch_delay:60,retry_attempts:3,retry_delay:1,
     reserve_mib:0,trash_retention_days:0,include_patterns:"",exclude_patterns:"",
     ...initial?.settings,name:initial?.name||"",sync_mode:initial?.mode==="two_way"?"two_way":"one_way",delete_extras:initial?.mode==="mirror",
@@ -43,7 +43,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [templateName,setTemplateName]=useState(""),[templateOpen,setTemplateOpen]=useState(false);
  const [templateError,setTemplateError]=useState(""),[templateBusy,setTemplateBusy]=useState(false);
- function openTemplate(){setTemplateName(form.name||"");setTemplateError("");setTemplateOpen(true)}
+ function openTemplate(){setTemplateName("");setTemplateError("");setTemplateOpen(true)}
  function closeTemplate(){if(!templateBusy){setTemplateOpen(false);setTemplateError("")}}
  function reference(value:string,side:"source"|"dest"){
   if(value.startsWith("dir:")||value.startsWith("local:"))return value;
@@ -66,7 +66,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
   useEffect(()=>{Promise.all([apiRequest<Directory[]>("directories"),apiRequest<Mount[]>("mounts"),apiRequest<Connection[]>("connections")])
     .then(([d,m,s])=>{setDirs(d);setMounts(m);setSources(s)}).catch(e=>setError(e.message))},[]);
   const update=(key:string,value:unknown)=>setForm((f:Row)=>({...f,[key]:value}));
-  const field=(label:string,key:string,type="text",min?:number,max?:number)=><Box><Text mb="1">{label}</Text><Input aria-label={label} type={type} min={min} max={max} required={type==="number"||key==="name"} value={form[key]??""} onChange={e=>update(key,type==="number"?Number(e.target.value):e.target.value)}/></Box>;
+  const field=(label:string,key:string,type="text",min?:number,max?:number)=><Box className={key==="retry_delay"||key==="reserve_mib"?"compact-safety-field":undefined}><Text mb="1">{label}</Text><Input aria-label={label} type={type} min={min} max={max} required={type==="number"||key==="name"} value={form[key]??""} onChange={e=>update(key,type==="number"?Number(e.target.value):e.target.value)}/></Box>;
   const check=(label:string,key:string)=><label className="switch"><input type="checkbox" checked={!!form[key]} onChange={e=>update(key,e.target.checked)}/><span className="switch-track" aria-hidden="true"/>{label}</label>;
   const available=dirs.filter(d=>d.connection_id?sources.some(s=>s.id===d.connection_id):mounts.some(m=>m.id===d.mount&&m.available));
   const options:[string,string][]=[["","Choose directory"],...available.map(d=>["dir:"+d.id,d.name+" · "+(d.mount||sources.find(s=>s.id===d.connection_id)?.name||"")+"/"+d.path.replace(/^\/+/,"")] as [string,string]),...mounts.filter(m=>m.available&&!available.some(d=>d.mount===m.id&&!d.path.split("/").filter(Boolean).length)).map(m=>["local:"+m.id,"Local · "+m.id] as [string,string])];
@@ -126,45 +126,47 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
     {error&&<Text role="alert" color="fg.error">{error}</Text>}
     <section className="sync-mode-options"><h3>Sync direction</h3>{[["one_way","One-way sync","Copy changes from source to destination.","M5 12h14m-6-6 6 6-6 6"],["two_way","Two-way sync","Share changes between both folders.","M4 7h13l-3-3m3 3-3 3M20 17H7l3 3m-3-3 3-3"]].map(([value,title,description,path])=><label className="sync-mode-card" key={value}><input type="radio" name="sync_mode" checked={form.sync_mode===value} onChange={()=>update("sync_mode",value)}/><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path d={path}/></svg><span><b>{title}</b><small>{description}</small></span></label>)}</section>
     <Box><Text mb="1">Sync job name</Text><Input aria-label="Sync job name" required placeholder="Weekly media backup" value={form.name} onChange={e=>update("name",e.target.value)}/></Box>
-    {form.sync_mode==="two_way"&&<small>Two-way sync restores missing files from the other directory. When both sides change, the left directory wins and the right directory’s version is preserved as a hidden conflict copy. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
-    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"?"Left directory":"Source directory"} value={from} options={directoryOptions("source")} onChange={setFrom}/>
+    {form.sync_mode==="two_way"&&<small className="info-note">Two-way sync restores missing files from the other location. Deletions are never propagated. Files are verified and transferred sequentially. Interrupted files can be retried on the next run.</small>}
+    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"||form.delete_extras?"Location A":"Source directory"} value={from} options={directoryOptions("source")} onChange={setFrom}/>
     {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("source")}>＋ Add directory</button>}</div>
-    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"?"Right directory":"Destination directory"} value={to} options={directoryOptions("dest")} onChange={setTo}/>
+    <div className="directory-choice"><DirectoryPicker label={form.sync_mode==="two_way"||form.delete_extras?"Location B":"Destination directory"} value={to} options={directoryOptions("dest")} onChange={setTo}/>
     {canAddDirectory&&<button type="button" className="link" onClick={()=>setNewDir("dest")}>＋ Add directory</button>}</div>
-    <small>{form.sync_mode==="two_way"?"Both directories can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
+    <small className="info-note">{form.sync_mode==="two_way"?"Both directories can use local storage, SFTP, SMB or WebDAV.":"Remote destinations support SFTP, SMB and WebDAV. Mirror and Trash retention require a local destination."}</small>
     <section className="box sync-settings-box"><h3>Sync settings</h3>
+    {form.sync_mode==="two_way"&&<ConflictPolicyControl value={normalizeConflictPolicy(form.conflict_policy)} onChange={v=>update("conflict_policy",v)}/>}
+    {form.delete_extras&&form.sync_mode!=="two_way"&&<small className="info-note">Mirror copies Location A to Location B. Eligible files found only in B move to Trash.</small>}
     <Select label="Queue priority" value={String(form.priority)} options={[["0","Low"],["1","Normal"],["2","High"]]} onChange={v=>update("priority",Number(v))}/>
-    <small>Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
+    <small className="info-note">Higher priority jobs run first when multiple jobs are waiting. Running jobs finish before the next begins.</small>
     {form.sync_mode==="two_way"?null:<>
       <fieldset className="connection-count"><legend>Simultaneous file transfers</legend><div>{[1,2,3,4].map(n=><label key={n}><input type="radio" name="parallel_transfers" checked={form.parallel_transfers===n} onChange={()=>update("parallel_transfers",n)}/><span>{n}</span></label>)}</div></fieldset>
-      <small>Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
+      <small className="info-note">Higher values use more connections and disk bandwidth. Mirror removals wait for all transfers to succeed.</small>
       {check("Compare local file contents","verify_contents")}
-      <small>Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
+      <small className="info-note">Read equal-size local files to detect changes even when timestamps match. This adds disk reads.</small>
       {check("Monitor local source directory","watch_enabled")}
       {field("Quiet period in seconds","watch_delay","number",10,86400)}
-      <small>Local directories are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
+      <small className="info-note">Local directories are checked every 15 seconds. A sync starts after changes settle. Monitoring runs independently of the schedule.</small>
     </>}
     <h3>Transfer safety</h3>
     {check("Verify transferred files","verify_transfers")}
-    <small>Read back each staged file and compare its checksum before publishing. This adds disk or network reads. Two-way conflict detection still compares existing files.</small>
+    <small className="info-note">Read back each staged file and compare its checksum before publishing. This adds disk or network reads. Two-way conflict detection still compares existing files.</small>
     {form.sync_mode!=="two_way"&&<>{field("Maximum attempts","retry_attempts","number",1,8)}
     {field("Retry delay in seconds","retry_delay","number",1,60)}</>}
     {field("Minimum free space (MiB)","reserve_mib","number",0,1048576)}
-    <small>Transfers stop when the destination cannot accommodate the file and reserved space.</small>
+    <small className="info-note">Transfers stop when the destination cannot accommodate the file and reserved space.</small>
     {form.sync_mode!=="two_way"&&<>{field("Cink Trash retention in days","trash_retention_days","number",0,3650)}
-    <small>Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
+    <small className="info-note">Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
     </>}
     {form.sync_mode!=="two_way"&&check("Mirror · Remove destination-only files","delete_extras")}
-    {form.sync_mode!=="two_way"&&<small>Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small>}
+    {form.sync_mode!=="two_way"&&<small className="info-note">Leave off to copy and keep extra files. Mirror moves matching extras to .cink-trash, even when the source is empty. Hidden files, conflict copies and folders stay in place. Use Analyze to preview removals.</small>}
     </section>
-    <section className="box sync-settings-box"><h3>Schedule</h3><small>Runs use the server time zone {timezone}.</small>
+    <section className="box sync-settings-box"><h3>Schedule</h3><small className="info-note">Runs use the server time zone {timezone}.</small>
     {check("Run sync automatically","enabled")}
     {form.enabled&&<>
       <Select label="Repeat" value={form.scheduleMode} options={[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["minutes","Every few minutes"],["hours","Every few hours"],["cron","Advanced cron"]]} onChange={v=>update("scheduleMode",v)}/>
       {["minutes","hours"].includes(form.scheduleMode)&&<div className="pair">{field("Every","every","number",1,form.scheduleMode==="hours"?24:59)}<small>{form.scheduleMode==="minutes"?"Minutes":"Hours"}</small></div>}
       {["daily","weekly","monthly","hours"].includes(form.scheduleMode)&&field(form.scheduleMode==="hours"?"Start time":"Time","time","time")}
-      {form.scheduleMode==="hours"&&<small>Repeats from the start time on each selected day.</small>}
-      {form.scheduleMode==="minutes"&&<small>Minute repeats start at minute 00 of each hour. For example, 45 minutes runs at :00 and :45.</small>}
+      {form.scheduleMode==="hours"&&<small className="info-note">Repeats from the start time on each selected day.</small>}
+      {form.scheduleMode==="minutes"&&<small className="info-note">Minute repeats start at minute 00 of each hour. For example, 45 minutes runs at :00 and :45.</small>}
       {form.scheduleMode==="monthly"&&field("Day of month","monthday","number",1,28)}
       {!["monthly","cron"].includes(form.scheduleMode)&&<Box className="days"><small>Allowed weekdays</small>{days.map((d,i)=><label key={d}><input type="checkbox" checked={!!form.days[i]} onChange={e=>update("days",form.days.map((v:boolean,k:number)=>k===i?e.target.checked:v))}/> {d[0].toUpperCase()+d.slice(1)} </label>)}</Box>}
       {form.scheduleMode==="cron"&&<Box><Text>Cron expression</Text><Input placeholder="0 2 * * mon-fri" value={form.cronInput} onChange={e=>update("cronInput",e.target.value)}/></Box>}
@@ -175,16 +177,15 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
       <BandwidthControl value={form.bandwidth} onChange={v=>update("bandwidth",v)}/>
     </details>
     <details open={!!(job?.include_patterns||job?.exclude_patterns||Object.values(job?.file_rules||{}).some(v=>v!=null&&v!==''))||undefined}><summary>File filters</summary><Stack gap="2">
-      <small>One name or directory pattern per line</small>
-      {["include","exclude"].map(k=><Box key={k}><Text>{k==="include"?"Include":"Exclude"}</Text><textarea aria-label={k==="include"?"Include":"Exclude"} value={form[k+"_patterns"]??""} onChange={e=>update(k+"_patterns",e.target.value)}/></Box>)}
-      {["extensions",...ruleKeys].map((k,i)=><Box key={k}><Text>{["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]}</Text><Input aria-label={["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]} placeholder={i===0?"mp4, mkv":undefined} type={i===0?"text":"number"} min="0" step="any" value={form.file_rules[k]??""} onChange={e=>update("file_rules",{...form.file_rules,[k]:i===0?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}
-      <small>Leave limits blank to include all sizes or ages. Files with unknown required metadata are skipped. Mirror applies these rules to destination-only files too.</small>
-      <FilterTester rules={form.file_rules} include={form.include_patterns||""} exclude={form.exclude_patterns||""}/>
+      <small className="info-note">One name or directory pattern per line</small>
+      {["include","exclude"].map(k=><Box className={k==="exclude"?"filter-exclude":undefined} key={k}><Text>{k==="include"?"Include":"Exclude"}</Text><textarea aria-label={k==="include"?"Include":"Exclude"} value={form[k+"_patterns"]??""} onChange={e=>update(k+"_patterns",e.target.value)}/></Box>)}
+      <div className="filter-rule-grid">{["extensions",...ruleKeys].map((k,i)=><Box className={i?"filter-rule-limit":"filter-extensions"} key={k}><Text>{["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]}</Text><Input aria-label={["Extensions","Minimum size (MiB)","Maximum size (MiB)","Minimum age (minutes)","Maximum age (minutes)"][i]} placeholder={i===0?"mp4, mkv":undefined} type={i===0?"text":"number"} min="0" step="any" value={form.file_rules[k]??""} onChange={e=>update("file_rules",{...form.file_rules,[k]:i===0?e.target.value:e.target.value===""?null:Number(e.target.value)})}/></Box>)}</div>
+      <small className="info-note">Leave limits blank to include all sizes or ages. Files with unknown required metadata are skipped. Mirror applies these rules to destination-only files too.</small>
     </Stack></details>
     <footer className="sync-editor-footer"><Button type="button" variant="outline" onClick={openTemplate}>Save as template</Button><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button className="primary" type="submit" disabled={busy}>Save sync job</Button></footer>
   </Stack>{templateOpen&&<Modal title="Save as template" onClose={closeTemplate}><form className="template-dialog-form" onSubmit={e=>{e.preventDefault();e.stopPropagation();void saveTemplate()}}>
-    <label>Template name<input autoFocus required maxLength={100} value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label>
-    <p>Save these sync settings and selected directories for future jobs.</p>
+    <label>Template name<input autoFocus required maxLength={100} placeholder="e.g. Weekly media backup" value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label>
+    <p className="info-note">Save these sync settings and selected directories for future jobs.</p>
     {templateError&&<p role="alert">{templateError}</p>}
     <footer><Button type="button" variant="outline" disabled={templateBusy} onClick={closeTemplate}>Cancel</Button><Button className="primary" type="submit" disabled={templateBusy||!templateName.trim()}>{templateBusy?"Saving…":"Save template"}</Button></footer>
   </form></Modal>}{newDir&&<DirectoryModal existing={null} initialSource={mounts.find(m=>m.available)?"local:"+mounts.find(m=>m.available)!.id:sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))?"remote:"+sources.find(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))!.id:""} mounts={mounts} connections={sources.filter(s=>newDir!=="dest"||["sftp","smb","webdav"].includes(s.protocol))} onClose={()=>setNewDir(null)} onReload={()=>{void apiRequest<Connection[]>("connections").then(setSources)}} onSaved={id=>{if(id)(newDir==="source"?setFrom:setTo)("dir:"+id);void apiRequest<Directory[]>("directories").then(setDirs)}}/>}{confirmation&&<ConfirmChange title={confirmation.title} message={confirmation.message} onResult={finishConfirmation}/>}</dialog>,document.body);

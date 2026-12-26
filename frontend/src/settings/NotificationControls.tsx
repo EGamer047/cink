@@ -46,8 +46,8 @@ function Integration({provider,config,onSaved}:{provider:"telegram"|"gotify";con
  {message&&<Text role="status">{message}</Text>}</Stack></Box>;
 }
 export function NotificationControls({data,onSaved}:{data:{notifications?:Record<string,Config>;notification_types?:string[]};onSaved:()=>void}) {
- return <Stack className="notification-controls" gap="4"><Text>Connect services and choose which sync events to send.</Text><Heading size="md">Integration configuration</Heading><Text>Save each integration before sending a test message.</Text>
+ return <Stack className="notification-controls" gap="4"><Text className="info-note">Connect services and choose which sync events to send.</Text><Heading size="md">Integration configuration</Heading><Text className="info-note integration-help">Save each integration before sending a test message.</Text>
  {(["telegram","gotify"] as const).map(p=><Integration key={p} provider={p} config={data.notifications?.[p]||{}} onSaved={onSaved}/>)}
- <Heading size="md">Notification types</Heading><Text>Selected events are sent to every enabled integration.</Text>
- <Box borderWidth="1px" rounded="lg" p="4"><NoticeTypes initial={data.notification_types||EMPTY_TYPES} onSaved={onSaved}/></Box><DeliveryHistory/></Stack>;
+ <Heading size="md" className="notification-types-heading">Notification types</Heading><Text className="info-note events-help">Selected events are sent to every enabled integration.</Text>
+ <Box className="notification-types-card" borderWidth="1px" rounded="lg" p="4"><NoticeTypes initial={data.notification_types||EMPTY_TYPES} onSaved={onSaved}/></Box><DeliveryHistory/></Stack>;
 }

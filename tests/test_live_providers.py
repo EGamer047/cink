@@ -211,7 +211,10 @@ class LiveProviders(unittest.TestCase):
             result = main.run_job(jid)
             self.assertEqual(result["status"], "error")
             self.assertEqual(result["counts"]["removed"], 0)
-            self.assertIn("Remote listing failed", result["logs"])
+            expected = ("The server omitted the requested folder from its WebDAV listing. "
+                        "Check the endpoint and folder permissions." if protocol == "webdav"
+                        else "Remote listing failed")
+            self.assertIn(expected, result["logs"])
             self.assertTrue(keep.exists())
             self.assertFalse((self.mount / ".cink-trash").exists())
             for endpoint in ("connections", "logs", "runs"):

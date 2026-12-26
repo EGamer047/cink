@@ -12,6 +12,34 @@ from app import main, file_manager as fm
 class FileManagerTests(unittest.TestCase):
     setUp = foundation.Foundation.setUp
 
+    def test_background_delete_validates_and_tracks_disposable_items(self):
+        (self.mount / "first.txt").write_text("first")
+        (self.mount / "second.txt").write_text("second")
+        (self.mount / "keep.txt").write_text("keep")
+        root = {"kind": "local", "id": "media", "path": ""}
+        first = {**root, "path": "first.txt"}
+        second = {**root, "path": "second.txt"}
+        with foundation.server() as request:
+            endpoint = "/api/file-manager/deletions"
+            self.assertEqual(request("POST", endpoint, json={"sources": [first]}).status_code, 400)
+            self.assertEqual(request("POST", endpoint, json={"sources": [root], "confirm": True}).status_code, 400)
+            self.assertEqual(request("POST", endpoint, json={"sources": [first, first], "confirm": True}).status_code, 400)
+            self.assertEqual(request("POST", endpoint, json={"sources": [first, {**root, "path": "sub/file"}], "confirm": True}).status_code, 400)
+            started = request("POST", endpoint, json={"sources": [first, second], "confirm": True})
+            started.raise_for_status()
+            transfer_id = started.json()["id"]
+            for _ in range(100):
+                status = request("GET", "/api/file-manager/transfers/" + transfer_id).json()
+                if status["status"] != "running":
+                    break
+                time.sleep(.02)
+            self.assertEqual(status["status"], "success", status)
+            self.assertEqual(status["files_done"], 2)
+            self.assertEqual(status["percent"], 100)
+            self.assertFalse((self.mount / "first.txt").exists())
+            self.assertFalse((self.mount / "second.txt").exists())
+            self.assertTrue((self.mount / "keep.txt").exists())
+
     def test_local_operations_and_protection(self):
         other = self.root / "downloads"
         other.mkdir()

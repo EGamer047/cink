@@ -1,13 +1,19 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import {createPortal} from "react-dom";
 import type {Driver, DriveStep, PopoverDOM} from "driver.js";
 import "driver.js/dist/driver.css";
 import "./onboarding.css";
 import {tours} from "./tours";
 import {setTourSample} from "./tourSample";
 import {apiRequest, ApiError} from "../api";
+import {notify} from "../notifications";
 import {takeProgress, type Progress} from "./progress";
 
+// DOM rectangles are viewport pixels. Fixed-position CSS values inside a
+// zoomed document are expressed in unscaled CSS pixels.
+function documentScale(){
+ const scale=Number.parseFloat(getComputedStyle(document.documentElement).zoom);
+ return Number.isFinite(scale)&&scale>0?scale:1;
+}
 function visible(selector:string){
  if(!selector)return undefined;
  return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(el=>el.getClientRects().length>0&&getComputedStyle(el).visibility!=="hidden");
@@ -39,10 +45,7 @@ function icon(direction:"back"|"next"|"done"){
 }
 
 export function Onboarding({page,username,role,automaticEnabled,menuItem=false,onMenuOpen,onMenuReturn}:{page:string;username?:string;role?:string;automaticEnabled:boolean;menuItem?:boolean;onMenuOpen?:()=>void;onMenuReturn?:()=>void}){
- const [menu,setMenu]=useState(false),[progress,setProgress]=useState<Progress|null>(null);
- const [menuPosition,setMenuPosition]=useState({top:70,right:12});
- const menuPanel=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(menu&&menuItem)menuPanel.current?.querySelector("button")?.focus()},[menu,menuItem]);
+ const [progress,setProgress]=useState<Progress|null>(null);
  const [loadError,setLoadError]=useState(false);
  const progressRef=useRef<Progress|null>(null),writes=useRef(Promise.resolve());
  const progressRequest=useRef(0),dismissedPages=useRef(new Set<string>());
@@ -81,7 +84,7 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
  useEffect(()=>{if(username&&allowed)void loadTourRuntime().catch(()=>{})},[username,allowed]);
  const start=useCallback(async()=>{
   if(!username||!allowed||running.current)return;
-  setMenu(false);running.current=true;
+  running.current=true;
   const token=++generation.current;
   try{
    const [{driver},{createActualPreview}]=await loadTourRuntime();
@@ -124,7 +127,8 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
        .filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden").map(e=>e.getBoundingClientRect());
       if(!rects.length)return;
       const left=Math.min(...rects.map(r=>r.left)),top=Math.min(...rects.map(r=>r.top));
-      Object.assign(proxy.style,{left:left+"px",top:top+"px",width:(Math.max(...rects.map(r=>r.right))-left)+"px",height:(Math.max(...rects.map(r=>r.bottom))-top)+"px"});
+      const scale=documentScale();
+      Object.assign(proxy.style,{left:left/scale+"px",top:top/scale+"px",width:(Math.max(...rects.map(r=>r.right))-left)/scale+"px",height:(Math.max(...rects.map(r=>r.bottom))-top)/scale+"px"});
      };
      update();window.addEventListener("resize",update);window.addEventListener("scroll",update,true);
      groups.push(()=>{window.removeEventListener("resize",update);window.removeEventListener("scroll",update,true);proxy.remove()});
@@ -140,7 +144,7 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
     // The workspace becomes inert before Driver mounts its popover. Move
     // keyboard focus into the popover once it has been attached to the page.
     queueMicrotask(()=>{if(popover.wrapper.isConnected&&!popover.wrapper.contains(document.activeElement))popover.closeButton.focus({preventScroll:true})});
-    popover.wrapper.style.maxWidth=Math.max(0,document.documentElement.clientWidth-24)+"px";
+    popover.wrapper.style.maxWidth=Math.max(0,document.documentElement.clientWidth/documentScale()-24)+"px";
     const last=opts.index===steps.length-1;
     popover.previousButton.replaceChildren(icon("back"));popover.previousButton.setAttribute("aria-label","Previous step");popover.previousButton.title="Previous step";
     popover.nextButton.replaceChildren(icon(last?"done":"next"));popover.nextButton.setAttribute("aria-label",last?"Finish tour":"Next step");popover.nextButton.title=last?"Finish tour":"Next step";
@@ -162,43 +166,48 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
     shade=Array.from({length:4},()=>{const el=document.createElement("div");el.className="cink-tour-glass";el.setAttribute("aria-hidden","true");layer.append(el);return el});
     const update=()=>{
      if(!element.isConnected)return;
-     const r=element.getBoundingClientRect(),p=12,w=layer.getBoundingClientRect().width,h=layer.getBoundingClientRect().height;
+     const r=element.getBoundingClientRect(),scale=documentScale(),p=12*scale;
+     const w=document.documentElement.clientWidth,h=document.documentElement.clientHeight;
      const l=Math.max(0,Math.min(w,r.left-p)),t=Math.max(0,Math.min(h,r.top-p)),right=Math.max(l,Math.min(w,r.right+p)),bottom=Math.max(t,Math.min(h,r.bottom+p));
-     Object.assign(frame.style,{left:l+"px",top:t+"px",width:(right-l)+"px",height:(bottom-t)+"px"});
+     Object.assign(frame.style,{left:l/scale+"px",top:t/scale+"px",width:(right-l)/scale+"px",height:(bottom-t)/scale+"px"});
      const rects=[[0,0,w,t],[0,t,l,bottom-t],[right,t,w-right,bottom-t],[0,bottom,w,h-bottom]];
-     shade.forEach((el,i)=>{const [x,y,width,height]=rects[i];Object.assign(el.style,{left:x+"px",top:y+"px",width:width+"px",height:height+"px"})});
+     shade.forEach((el,i)=>{const [x,y,width,height]=rects[i];Object.assign(el.style,{left:x/scale+"px",top:y/scale+"px",width:width/scale+"px",height:height/scale+"px"})});
     };
     update();window.addEventListener("resize",update);window.addEventListener("scroll",update,true);
     cleanupShade.current=()=>{window.removeEventListener("resize",update);window.removeEventListener("scroll",update,true);clear();frame.remove()};
    };
    const instance=driver({
     steps,showProgress:true,progressText:"{{current}} of {{total}}",popoverClass:"cink-tour-popover",
-    overlayColor:"var(--cink-tour-overlay)",overlayOpacity:0.38,stagePadding:12,stageRadius:16,popoverOffset:14,
+    overlayColor:"var(--cink-tour-overlay)",overlayOpacity:0,stagePadding:12,stageRadius:16,popoverOffset:14,
     animate:false,
     overlayClickBehavior:"none",allowClose:true,allowScroll:true,disableActiveInteraction:true,
     onPopoverRender:decorate,
     onPopoverPositioned:(popover)=>{
-     const el=popover.wrapper,gap=12;
-     // Driver's top-layer container can be narrower than the document viewport.
-     const layer=el.parentElement?.getBoundingClientRect();
-     const left=layer?.left??0,top=layer?.top??0;
-     const right=Math.min(layer?.right??innerWidth,document.documentElement.clientWidth);
-     const bottom=Math.min(layer?.bottom??innerHeight,document.documentElement.clientHeight);
-     el.style.maxWidth=Math.max(0,right-left-gap*2)+"px";
+     const el=popover.wrapper,scale=documentScale(),gap=12*scale;
+     const width=document.documentElement.clientWidth,height=document.documentElement.clientHeight;
+     el.style.maxWidth=Math.max(0,(width-2*gap)/scale)+"px";
      const r=el.getBoundingClientRect();
-     const x=Math.max(left+gap,Math.min(r.left,right-r.width-gap));
-     const y=Math.max(top+gap,Math.min(r.top,bottom-r.height-gap));
-     if(Math.abs(x-r.left)>1||Math.abs(y-r.top)>1){
-      el.style.left=x+"px";el.style.top=y+"px";el.style.right="auto";el.style.bottom="auto";
-     }
      const target=document.querySelector(".driver-active-element")?.getBoundingClientRect();
-     const arrow=popover.arrow;
-     arrow.style.visibility="";
-     if(target&&(arrow.className.includes("side-bottom")||arrow.className.includes("side-top"))){
-      arrow.style.left=Math.max(14,Math.min(r.width-24,(target.left+target.right)/2-x-5))+"px";
-     }else if(target&&(arrow.className.includes("side-left")||arrow.className.includes("side-right"))){
-      arrow.style.top=Math.max(14,Math.min(r.height-24,(target.top+target.bottom)/2-y-5))+"px";
+     if(!target)return;
+     const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(n,Math.max(min,max)));
+     const space=14*scale;
+     let x=clamp((target.left+target.right-r.width)/2,gap,width-r.width-gap);
+     let y=target.bottom+space;
+     let side="top";
+     if(y+r.height>height-gap){
+      if(target.top-space-r.height>=gap){y=target.top-space-r.height;side="bottom"}
+      else if(target.right+space+r.width<=width-gap){x=target.right+space;y=clamp((target.top+target.bottom-r.height)/2,gap,height-r.height-gap);side="left"}
+      else if(target.left-space-r.width>=gap){x=target.left-space-r.width;y=clamp((target.top+target.bottom-r.height)/2,gap,height-r.height-gap);side="right"}
+      else {y=clamp(y,gap,height-r.height-gap);side=""}
      }
+     Object.assign(el.style,{left:x/scale+"px",top:y/scale+"px",right:"auto",bottom:"auto"});
+     const arrow=popover.arrow;
+     for(const name of ["top","bottom","left","right"])arrow.classList.remove("driver-popover-arrow-side-"+name);
+     arrow.style.left="";arrow.style.top="";
+     arrow.style.visibility=side?"":"hidden";
+     if(side)arrow.classList.add("driver-popover-arrow-side-"+side);
+     if(side==="top"||side==="bottom")arrow.style.left=clamp(((target.left+target.right)/2-x)/scale-5,14,r.width/scale-24)+"px";
+     if(side==="left"||side==="right")arrow.style.top=clamp(((target.top+target.bottom)/2-y)/scale-5,14,r.height/scale-24)+"px";
     },
     onHighlightStarted:(element)=>{previews.forEach(p=>{p.style.display=p===element?"block":"none"});cleanupShade.current();updateShade(element)},
     onDestroyed:(_element,_step,options)=>{
@@ -207,7 +216,7 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
      queueMicrotask(()=>setTourSample(null));
      if(outcome!=="defer"||options.reason==="done")
       persist(p=>({...p,disabled:outcome==="all"||p.disabled,seen:[...new Set([...p.seen,page])]}));
-     help.current?.focus();
+     if(onMenuReturn)onMenuReturn();else help.current?.focus();
     }
    });
    // The highlighted control is a reference only. Inert also blocks focus and
@@ -253,8 +262,14 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
     releaseInteraction.current=()=>{};
    };
    active.current=instance;instance.drive();
-  }catch(error){releaseInteraction.current();releaseGroups.current();running.current=false;console.error("Unable to start tutorial",error)}
- },[username,allowed,page,persist]);
+  }catch(error){
+   cleanupShade.current();releaseInteraction.current();releaseGroups.current();
+   active.current=null;running.current=false;
+   console.error("Unable to start tutorial",error);
+   notify("Unable to start the tutorial. Please try again.","error");
+   if(onMenuReturn)onMenuReturn();else help.current?.focus();
+  }
+ },[username,allowed,page,persist,onMenuReturn]);
  useEffect(()=>{
   if(!automaticEnabled||!username||!allowed||!progress||progress.disabled||progress.seen.includes(page)||dismissedPages.current.has(page))return;
   if(progress.revision!=="initial"&&progress.seen.length===0&&page!=="dashboard"){
@@ -274,19 +289,11 @@ export function Onboarding({page,username,role,automaticEnabled,menuItem=false,o
   return()=>observer.disconnect();
  },[automaticEnabled,username,allowed,page,start,progress]);
  useEffect(()=>()=>{generation.current++;cleanupShade.current();active.current?.destroy();releaseInteraction.current();releaseGroups.current();active.current=null;running.current=false},[]);
- useEffect(()=>{
-  if(!menu)return;
-  const close=(e:PointerEvent)=>{if(!(e.target as Element).closest(".cink-tour-help,.cink-tour-menu"))setMenu(false)};
-  const keydown=(e:KeyboardEvent)=>{if(e.key==="Escape"){setMenu(false);if(onMenuReturn)onMenuReturn();else help.current?.focus()}};
-  document.addEventListener("pointerdown",close);document.addEventListener("keydown",keydown);
-  return()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",keydown)};
- },[menu,onMenuReturn]);
  if(!allowed||!username)return null;
  return <div className="cink-tour-help">
-  <button ref={help} type="button" data-shortcut="tutorial" aria-label="Tutorial help" title="Tutorial help" aria-expanded={menu} onClick={()=>{if(!menu&&menuItem){const r=help.current?.closest(".header-tools")?.querySelector(".header-tools-trigger")?.getBoundingClientRect();setMenuPosition({top:(r?.bottom||62)+8,right:Math.max(12,window.innerWidth-(r?.right||window.innerWidth-12))});onMenuOpen?.()}setMenu(!menu)}}>
+  <button ref={help} type="button" data-shortcut="tutorial" aria-label="Tutorial help" title={loadError?"Tutorial progress is unavailable":"Tutorial help"} onClick={()=>{onMenuOpen?.();void start()}}>
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 0 1 5.3 1c0 2-2.8 2.5-2.8 4.5M12 17h.01"/></svg>{menuItem&&<span>Tutorial &amp; onboarding</span>}
   </button>
-  {menu&&(()=>{const panel=<div ref={menuPanel} className="cink-tour-menu" style={menuItem?{position:"fixed",top:menuPosition.top,right:menuPosition.right}:undefined}><strong>Guided help</strong>{loadError&&<><p role="alert">Tutorial progress could not be loaded. Check the server connection and version.</p><button type="button" onClick={reload}>Retry loading</button></>}<button type="button" onClick={()=>{persist(p=>({...p,disabled:false}));void start()}}>Start this section</button>
-   <button type="button" onClick={()=>{persist(p=>({...p,disabled:!p.disabled}));setMenu(false);onMenuReturn?.()}}>{progress?.disabled?"Enable automatic tours":"Disable automatic tours"}</button></div>;return menuItem?createPortal(panel,document.body):panel})()}
+
  </div>;
 }

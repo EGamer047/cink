@@ -48,7 +48,7 @@ try {
     const result=new Promise(r=>pending.set(id,r));
     ws.send(JSON.stringify({id,method,params}));
     let timer;
-    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{pending.delete(id);reject(Error("Browser command timed out: "+method));},method==="Page.captureScreenshot"||method==="Runtime.evaluate"?20000:7000);});
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{pending.delete(id);reject(Error("Browser command timed out: "+method));},method==="Page.navigate"?30000:method==="Page.captureScreenshot"||method==="Runtime.evaluate"?20000:7000);});
     let reply;
     try { reply=await Promise.race([result,timeout]); } finally { clearTimeout(timer); }
     if(reply.error)throw Error(reply.error.message);
@@ -107,8 +107,7 @@ try {
     assert.equal(await evaluate("!!document.querySelector('.cink-tour-popover')"),false,"Deferred tour must not restart after progress refresh");
     await openTools();
     await evaluate("document.querySelector('.cink-tour-help button').click()");
-    await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
-    await evaluate("document.querySelector('.cink-tour-menu button')?.click()");
+
     await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
     await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip section').click()");
     await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
@@ -159,7 +158,7 @@ try {
         }
         if(page==="sync") {
           const title=await evaluate("document.querySelector('.cink-tour-popover .driver-popover-title').textContent");
-          assert.equal(title,["Welcome to sync operations","Create a sync job","Job creation wizard","Sync history","Sync and manage actions"][count],"Sync tour order");
+          assert.equal(title,["Welcome to sync operations","Create a sync job","Job creation wizard","Activity and recovery","Sync and manage actions"][count],"Sync tour order");
           if(count===2)assert.equal(await evaluate("!!document.querySelector('.cink-tour-actual-wizard .sync-guide')"),true,"Wizard must use the real guide");
           if(count===3)assert.equal(await evaluate("getComputedStyle(document.querySelector('.cink-tour-actual-wizard')).display"),"none","Wizard must close when leaving its step");
           if(count===4)assert.equal(await evaluate("document.querySelectorAll('.jobs-row .action-group').length>=2"),true,"Job row must include Sync and Manage");
@@ -208,11 +207,8 @@ try {
       assert.ok(count>=2,page+" tour has too few steps");
       assert.equal(await evaluate("document.getElementById('root').inert"),false,"Workspace must be restored after tour");
       if(page==="sync"||page==="sources"){
-        // The help menu may already be open after a tour restores focus.
         await openTools();
-        await evaluate("(()=>{const b=document.querySelector('.cink-tour-help button');if(b.getAttribute('aria-expanded')!=='true')b.click()})()");
-        await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
-        await evaluate("(()=>{window.__tourStart=performance.now();const observer=new MutationObserver(()=>{if(document.querySelector('.cink-tour-popover')){window.__tourLatency=performance.now()-window.__tourStart;observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});document.querySelector('.cink-tour-menu button')?.click()})()");
+        await evaluate("(()=>{window.__tourStart=performance.now();const observer=new MutationObserver(()=>{if(document.querySelector('.cink-tour-popover')){window.__tourLatency=performance.now()-window.__tourStart;observer.disconnect()}});observer.observe(document.body,{childList:true,subtree:true});document.querySelector('.cink-tour-help button').click()})()");
         await wait(()=>evaluate("typeof window.__tourLatency==='number'"));
         const latency=await evaluate("window.__tourLatency");
         assert.ok(latency<1500,page+" tutorial replay took "+Math.round(latency)+" ms");
@@ -233,8 +229,6 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.cink-tour-help button')"));
   await openTools();
   await evaluate("document.querySelector('.cink-tour-help button').click()");
-  await wait(()=>evaluate("!!document.querySelector('.cink-tour-menu')"));
-  await evaluate("document.querySelector('.cink-tour-menu button')?.click()");
   await wait(()=>evaluate("!!document.querySelector('.cink-tour-popover')"));
   await evaluate("[...document.querySelectorAll('.cink-tour-skip')].find(b=>b.textContent==='Skip all').click()");
   await wait(()=>evaluate("!document.querySelector('.cink-tour-popover')"));
@@ -254,8 +248,11 @@ try {
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
   await openTools();
-  await evaluate("document.querySelector('.shortcut-config-action').click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await wait(async()=>{
+    if(await evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"))return true;
+    await evaluate("(()=>{const b=document.querySelector('.shortcut-config-action');if(b&&document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')!=='true')document.querySelector('.header-tools-trigger').click();b?.click()})()");
+    return false;
+  });
   await evaluate("[...document.querySelectorAll('.shortcut-edit')].find(b=>b.getAttribute('aria-label')==='Edit Global search').click()");
   await wait(()=>evaluate("document.activeElement===document.querySelector('#shortcut-capture-input') && !!document.activeElement"));
   await command("Page.bringToFront");
@@ -283,14 +280,20 @@ try {
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   assert.equal(await evaluate("fetch('/api/preferences/shortcuts').then(r=>r.json()).then(r=>r.shortcuts.search)"),"Ctrl+Shift+J");
+  // Wait for shortcut preferences to hydrate after navigation before dispatching keys.
+  await command("Page.addScriptToEvaluateOnNewDocument",{source:"window.addEventListener('cink-form-bindings',()=>{window.__shortcutBindingsReady=true})"});
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('.header-tools-trigger')"));
+  await wait(()=>evaluate("window.__shortcutBindingsReady===true"));
   await press("J","KeyJ",74,10);
   await wait(()=>evaluate("!!document.querySelector('dialog[open] .workspace-search')"));
   await evaluate("document.querySelector('dialog[open] > header button').click()");
   await openTools();
-  await evaluate("document.querySelector('.shortcut-config-action').click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"));
+  await wait(async()=>{
+    if(await evaluate("!!document.querySelector('dialog[open] .shortcut-dialog')"))return true;
+    await evaluate("(()=>{const b=document.querySelector('.shortcut-config-action');if(b&&document.querySelector('.header-tools-trigger')?.getAttribute('aria-expanded')!=='true')document.querySelector('.header-tools-trigger').click();b?.click()})()");
+    return false;
+  });
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
@@ -430,8 +433,20 @@ try {
     await writeFile(join(process.env.CINK_AUDIT_CAPTURE_DIR,"job-guide.png"),Buffer.from(shot.data,"base64"));
   }
   await evaluate("(()=>{const i=document.querySelector('[aria-label=\"Job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Smoke job');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await evaluate("[...document.querySelectorAll('.guide-mode')].find(l=>l.textContent.includes('Two-way')).querySelector('input').click()");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Next').click()");
+  await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Location A\"]')"));
+  assert.equal(await evaluate("document.querySelector('.conflict-policy-control select')?.value"),"location_a");
+  await evaluate("document.querySelector('.conflict-policy-control select').value='newest';document.querySelector('.conflict-policy-control select').dispatchEvent(new Event('change',{bubbles:true}))");
+  assert.equal(await evaluate("document.querySelector('.conflict-policy-control select')?.value"),"newest");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Back').click()");
+  await wait(()=>evaluate("!!document.querySelector('.guide-mode')"));
+  await evaluate("[...document.querySelectorAll('.guide-mode')].find(l=>l.textContent.includes('Copy')).querySelector('input').click()");
   await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Next').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Source directory\"]')"));
+  assert.equal(await evaluate("document.querySelector('.guide-verify input')?.checked"),true,"Guided transfer verification defaults on");
+  await evaluate("document.querySelector('.guide-verify input').click()");
+  assert.equal(await evaluate("document.querySelector('.guide-verify input')?.checked"),false,"Guided verification can be disabled");
   const chevron=await evaluate("(()=>{const b=document.querySelector('[aria-label=\"Source directory\"]'),a=b.getBoundingClientRect(),s=b.querySelector('.directory-chevron').getBoundingClientRect();return Math.abs((a.top+a.bottom-s.top-s.bottom)/2)})()");
   assert.ok(chevron<=2,"Directory chevron is vertically centered: "+chevron);
   for(const [label,name] of [["Source directory","source"],["Destination directory","destination"]]){
@@ -448,6 +463,7 @@ try {
   await wait(()=>evaluate("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='Save job')"));
   await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Advanced setting').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Sync job name\"]')"));
+  assert.equal(await evaluate("[...document.querySelectorAll('label.switch')].find(l=>l.textContent.includes('Verify transferred files'))?.querySelector('input').checked"),false,"Advanced form preserves guided verification");
   await evaluate("(()=>{const input=document.querySelector('[aria-label=\"Sync job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Smoke job');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
   for(const [label,name] of [["Source directory","source"],["Destination directory","destination"]]){
     await wait(()=>evaluate("!!document.querySelector("+JSON.stringify('[aria-label="'+label+'"]')+")"));
@@ -467,18 +483,27 @@ try {
   // Analysis only, against the isolated fixture, supplies history without transferring files.
   await evaluate("(async()=>{const jobs=await (await fetch('/api/jobs')).json(),j=jobs.find(j=>j.name==='Smoke job');const r=await fetch('/api/jobs/'+j.id+'/run?analyze=true',{method:'POST',headers:{'X-Cink-Request':'1'}});if(!r.ok)throw Error('Analysis failed')})()");
   const smokeId=await evaluate("fetch('/api/jobs').then(r=>r.json()).then(j=>j.find(x=>x.name==='Smoke job').id)");
+  try { await wait(async()=>{const rows=await evaluate("fetch('/api/runs?job_id="+smokeId+"').then(r=>r.json())");return Array.isArray(rows) && rows.some(r=>!['running','queued','pending'].includes(r.status));}); }
+  catch(e){console.error("Analysis history:",await evaluate("fetch('/api/runs?job_id="+smokeId+"').then(r=>r.json())"));throw e;}
+  await wait(()=>evaluate("!document.querySelector('.sync-editor-dialog[open]')"));
+  await evaluate("window.__previousDocument=true");
   await command("Page.navigate",{url:url+"/ui/sync?job="+encodeURIComponent(smokeId)});
-  await wait(()=>evaluate("!!document.querySelector('.job-detail-dialog[open] .operations-tools summary')"));
+  try{
+    await wait(()=>evaluate("!window.__previousDocument && !!document.querySelector('.job-detail-dialog[open] .operations-tools summary')"));
+  }catch(e){
+    console.error("Job detail state:",await evaluate("({path:location.pathname,search:location.search,ready:document.readyState,dialogs:Array.from(document.querySelectorAll('dialog')).map(d=>({open:d.open,cls:d.className})),jobs:document.querySelectorAll('.jobs-row').length})"));
+    throw e;
+  }
   await evaluate("[...document.querySelectorAll('.job-detail-dialog summary')].find(s=>s.textContent==='Job notifications').click()");
   await wait(()=>evaluate("!!document.querySelector('.job-detail-dialog details[open] input[type=checkbox]:not(:disabled)')"));
   await evaluate("[...document.querySelectorAll('.job-detail-dialog details')].find(d=>d.querySelector('summary')?.textContent==='Job notifications').querySelector('input').click()");
   await wait(()=>evaluate("fetch('/api/jobs/"+smokeId+"/notifications').then(r=>r.json()).then(r=>Array.isArray(r.types))"));
-  await wait(()=>evaluate("!document.querySelector('.wait-dialog[open]')"));
-  await command("Network.setBlockedURLs",{urls:["*/api/jobs/"+smokeId+"/notifications"]});
+  await wait(()=>evaluate("!!document.querySelector('.job-detail-dialog .job-notice-events input:not(:disabled)') && !document.querySelector('.wait-dialog[open]')"));
+  await evaluate("(()=>{window.__smokeFetch=window.fetch;window.fetch=(input,init)=>String(input).includes('/notifications')&&init?.method==='PUT'?Promise.reject(Error('Simulated network failure')):window.__smokeFetch(input,init)})()");
   await evaluate("[...document.querySelectorAll('.job-detail-dialog details')].find(d=>d.querySelector('summary')?.textContent==='Job notifications').querySelectorAll('input')[1].click()");
   await wait(()=>evaluate("!!document.querySelector('.job-detail-dialog [role=alert]')"));
   assert.equal(await evaluate("[...document.querySelectorAll('.job-detail-dialog details')].find(d=>d.querySelector('summary')?.textContent==='Job notifications').querySelectorAll('input')[1].checked"),false);
-  await command("Network.setBlockedURLs",{urls:[]});
+  await evaluate("window.fetch=window.__smokeFetch;delete window.__smokeFetch");
   await evaluate("[...document.querySelectorAll('.job-detail-dialog summary')].find(s=>s.textContent==='Configuration history').click()");
   await wait(()=>evaluate("document.querySelector('.job-detail-dialog details[open]') && document.body.innerText.includes('No recorded changes yet.')"));
   await evaluate("[...document.querySelectorAll('.job-detail-dialog button')].find(b=>b.textContent==='Run log').click()");
@@ -488,23 +513,44 @@ try {
   await evaluate("document.querySelector('.job-detail-dialog [data-action=edit]').click()");
   await wait(()=>evaluate("!document.querySelector('.job-detail-dialog[open]')"));
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Sync job name\"]')"));
+  try {
   await wait(()=>evaluate("document.querySelector('.sync-editor-dialog [aria-label=\"Source directory\"] b')?.textContent==='source' && document.querySelector('.sync-editor-dialog [aria-label=\"Destination directory\"] b')?.textContent==='destination'"));
+  } catch(e) {
+    console.error("Edit directory controls:",await evaluate("Array.from(document.querySelectorAll('.sync-editor-dialog .directory-picker > button')).map(b=>({label:b.getAttribute('aria-label'),name:b.querySelector('b')?.textContent,expanded:b.getAttribute('aria-expanded')}))"));
+    console.error("Edit mode:",await evaluate("Array.from(document.querySelectorAll('.sync-editor-dialog input[type=radio]')).map(i=>({name:i.name,checked:i.checked}))"));
+    throw e;
+  }
   await evaluate("(()=>{const i=document.querySelector('[aria-label=\"Sync job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Smoke job updated');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Save sync job').click()");
   try{await wait(()=>evaluate("fetch('/api/jobs').then(r=>r.json()).then(j=>j.some(x=>x.id==="+JSON.stringify(smokeId)+"&&x.name==='Smoke job updated'))"));}
   catch(e){console.error("Edit form state:",await evaluate("[...document.querySelectorAll('dialog[open]')].map(d=>d.innerText.slice(-3000))"));throw e;}
+  await wait(()=>evaluate("!document.querySelector('.sync-editor-dialog[open]')"));
+  await evaluate("window.__previousDocument=true");
   await command("Page.navigate",{url:url+"/ui/sync?job="+encodeURIComponent(smokeId)});
-  await wait(()=>evaluate("!!document.querySelector('.job-detail-dialog[open] .operations-tools summary')"));
+  try{
+    await wait(()=>evaluate("!window.__previousDocument && !!document.querySelector('.job-detail-dialog[open] .operations-tools summary')"));
+  }catch(e){
+    console.error("Job detail state:",await evaluate("({path:location.pathname,search:location.search,ready:document.readyState,dialogs:Array.from(document.querySelectorAll('dialog')).map(d=>({open:d.open,cls:d.className})),jobs:document.querySelectorAll('.jobs-row').length})"));
+    throw e;
+  }
   await evaluate("[...document.querySelectorAll('.job-detail-dialog summary')].find(s=>s.textContent==='Configuration history').click()");
   await wait(()=>evaluate("!!document.querySelector('.revision-entry .revision-change')"));
   await evaluate("document.querySelector('.job-detail-dialog button[aria-label=Close]').click()");
   await wait(()=>evaluate("!document.querySelector('.job-detail-dialog[open]')"));
-  await command("Page.navigate",{url:url+"/ui/sync"});
-  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='New sync job')"));
+  // Closing the detail dialog removes the query string. An explicit reload
+  // guarantees a fresh document when the browser is already at /ui/sync.
+  await evaluate("window.__previousDocument=true");
+  await command("Page.reload",{ignoreCache:true});
+  await wait(()=>evaluate("!window.__previousDocument && document.readyState==='complete' && [...document.querySelectorAll('button')].some(b=>b.textContent==='New sync job')"));
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='New sync job').click()");
-  await wait(()=>evaluate("!!document.querySelector('dialog.react-modal select')"));
-  await wait(()=>evaluate("Array.from(document.querySelector('dialog.react-modal select')?.options||[]).some(o=>o.textContent==='Smoke template')"));
+  try{
+    await wait(()=>evaluate("!!document.querySelector('dialog.react-modal select')"));
+    await wait(()=>evaluate("Array.from(document.querySelector('dialog.react-modal select')?.options||[]).some(o=>o.textContent==='Smoke template')"));
+  }catch(e){console.error("Template wizard state:",await evaluate("({dialogs:[...document.querySelectorAll('dialog')].map(d=>[d.open,d.innerText.slice(0,1800)]),body:document.body.innerText.slice(-1000)})"),await evaluate("fetch('/api/operations/templates').then(r=>r.json()).then(t=>t.map(x=>x.name))"));throw e;}
+  await wait(()=>evaluate("!!document.querySelector('dialog.react-modal select:not(:disabled)')"));
   await evaluate("(()=>{const s=document.querySelector('dialog.react-modal select');s.value=Array.from(s.options).find(o=>o.textContent==='Smoke template').value;s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  try { await wait(()=>evaluate("[...document.querySelectorAll('dialog.react-modal select')].some(s=>s.selectedOptions[0]?.textContent==='Smoke template')")); }
+  catch(e){console.error("Template selection:",await evaluate("[...document.querySelectorAll('dialog[open]')].map(d=>d.innerText.slice(0,1500))"));throw e;}
   await evaluate("(()=>{const i=document.querySelector('[aria-label=\"Job name\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Template smoke job');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   await evaluate("[...document.querySelectorAll('dialog.react-modal[open] button')].find(b=>b.textContent==='Next').click()");
   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Source directory\"]')"));
@@ -560,6 +606,14 @@ try {
   assert.ok(await evaluate("!!document.querySelector('#network-chart svg path[stroke]')"));
   await command("Page.navigate",{url:url+"/ui/settings#app-details"});
   await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Run diagnostics')"));
+  // Exercise update states without contacting the public registry.
+  await evaluate(`(()=>{window.cinkOriginalFetch=window.fetch;window.cinkUpdateResponse={installed:"1.0.7.8",latest:"1.0.7.9",update_available:true,image:"ghcr.io/egamer047/cink@sha256:"+"a".repeat(64)};window.fetch=(url,options)=>String(url).includes("/settings/check-updates")?Promise.resolve(new Response(JSON.stringify(window.cinkUpdateResponse),{status:200,headers:{"Content-Type":"application/json"}})):window.cinkOriginalFetch(url,options)})()`);
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Check for updates').click()");
+  await wait(()=>evaluate("document.querySelector('.app-details-cards')?.textContent.includes('Verified release image')"));
+  assert.ok(await evaluate("document.querySelector('.app-details-cards').textContent.includes('ghcr.io/egamer047/cink:latest')"));
+  await evaluate("window.cinkUpdateResponse={installed:'1.0.7.8',latest:'1.0.7.8',update_available:false,image:null};[...document.querySelectorAll('button')].find(b=>b.textContent==='Check for updates').click()");
+  await wait(()=>evaluate("document.querySelector('.app-details-cards')?.textContent.includes('No newer release available')"));
+  await evaluate("window.fetch=window.cinkOriginalFetch;delete window.cinkOriginalFetch;delete window.cinkUpdateResponse");
   const diagnosticCount=await evaluate("document.querySelectorAll('.diagnostic-grid .feature-status').length");
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Run diagnostics').click()");
   await wait(()=>evaluate("[...document.querySelectorAll('.diagnostic-grid')].some(g=>g.textContent.includes('Healthy'))"));
@@ -576,7 +630,7 @@ try {
   await evaluate("document.activeElement.blur()");
   await command("Page.navigate",{url:url+"/ui/settings#backups"});
   await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Set up backup password')"));
-  assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').disabled"),true);
+  assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Back up now').disabled"),true);
   assert.equal(await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Restore backup').disabled"),true);
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Set up backup password').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog[open] input[name=new_password]')"));
@@ -606,8 +660,8 @@ try {
   await evaluate("(()=>{const d=document.querySelector('dialog[open]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [n,v] of Object.entries({new_password:'independent-backup-password',confirm_password:'independent-backup-password',password:'isolated-test-password'})){const i=d.querySelector('[name='+n+']');set.call(i,v);i.dispatchEvent(new Event('input',{bubbles:true}));}d.querySelector('form').requestSubmit()})()");
   await wait(()=>evaluate("document.body.innerText.includes('Backup encryption configured') && !document.querySelector('dialog.settings-recovery-dialog[open]')"));
   assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Reset backup password')"),false);
-  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now')"));
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+  await wait(()=>evaluate("[...document.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')==='Back up now')"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Back up now').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open]')"));
   await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
   await wait(()=>evaluate("!document.querySelector('dialog.settings-recovery-dialog[open]')"));
@@ -616,8 +670,8 @@ try {
   await setCritical(false);
   for(const section of ["backups","all"]) {
     await command("Page.navigate",{url:url+"/ui/settings?smoke="+section+"#"+section});
-    await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes("+JSON.stringify("?smoke="+section)+") && [...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now'&&!b.disabled)"));
-    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+    await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes("+JSON.stringify("?smoke="+section)+") && [...document.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')==='Back up now'&&!b.disabled)"));
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Back up now').click()");
     try {await wait(()=>evaluate("document.body.innerText.includes('Backup created.')"));}
     catch(e){console.error("Backup UI state:",await evaluate("document.body.innerText.slice(-3500)"));throw e;}
     assert.equal(await evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open]')"),false);
@@ -639,8 +693,8 @@ try {
     await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
   }
   await command("Page.navigate",{url:url+"/ui/settings?smoke=enabled#all"});
-  await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes('?smoke=enabled') && [...document.querySelectorAll('button')].some(b=>b.textContent==='Back up now'&&!b.disabled)"));
-  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Back up now').click()");
+  await wait(()=>evaluate("document.readyState==='complete' && performance.getEntriesByType('navigation')[0]?.name.includes('?smoke=enabled') && [...document.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')==='Back up now'&&!b.disabled)"));
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Back up now').click()");
   await wait(()=>evaluate("!!document.querySelector('dialog.settings-recovery-dialog[open] input[type=password]')"));
   await evaluate("document.querySelector('.settings-recovery-dialog-footer button').click()");
   // Exercise a disposable analysis to obtain a real run-detail chart.
@@ -658,7 +712,7 @@ try {
   // Hold the upload transport open and simulate browser progress events.
   await evaluate("(()=>{const original=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(body){if(!this.responseURL){setTimeout(()=>this.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:50,total:100})),50);return;}return original.call(this,body)};const input=document.querySelector('#file-manager input[type=file]');const dt=new DataTransfer();dt.items.add(new File(['fixture'],'smoke-upload.txt'));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await wait(()=>evaluate("!!document.querySelector('dialog.fm-upload-dialog[open]') && document.querySelector('.fm-upload-dialog [role=status]')?.textContent.includes('50%')"));
-  assert.ok(await evaluate("!!document.querySelector('.fm-upload-dialog svg[aria-label*=\"Upload speed\"]')"));
+  assert.ok(await evaluate("!!document.querySelector('.fm-upload-dialog svg[aria-label*=\"Transfer speed\"]')"));
   await command("Page.navigate",{url:url+"/ui/dashboard"});
   await wait(()=>evaluate("!!document.querySelector('#network-chart') && document.querySelector('.dashboard-cards')?.textContent.includes('Smoke job') && document.querySelector('.dashboard-cards')?.textContent.includes('Analyzed')"));
   for(const width of [1440,900,390]) {
@@ -703,8 +757,24 @@ try {
   // delayed settings responses. Observe every DOM update during navigation.
   await post("users",{username:"smoke-general",password:"initial-password-123",role:"general"});
   await post("users",{username:"smoke-mfa",password:"initial-password-123",role:"general",force_mfa:true});
+  // Seed distinct histories only in this disposable browser profile.
+  const adminNoticeId=await evaluate(`(async()=>{const s=await (await fetch('/api/auth/session')).json();
+    const history=JSON.stringify([{text:'Admin-only smoke notice',type:'success',time:Date.now(),read:false}]);
+    localStorage.setItem('cink-notifications-v2:'+s.user_id+':history',history);
+    localStorage.setItem('cink-toast-history-v1',history);return s.user_id})()`);
   await post("auth/login",{username:"smoke-general",password:"initial-password-123"});
   await post("auth/password",{username:"smoke-general",current_password:"initial-password-123",password:"changed-password-123"});
+  await evaluate(`(async()=>{const s=await (await fetch('/api/auth/session')).json();
+    localStorage.setItem('cink-notifications-v2:'+s.user_id+':history',JSON.stringify([{text:'General-only smoke notice',type:'success',time:Date.now(),read:false}]))})()`);
+  await command("Page.navigate",{url:url+"/ui/dashboard"});
+  await wait(()=>evaluate("!!document.querySelector('#notification-button')"));
+  await evaluate("document.querySelector('#notification-button').click()");
+  await wait(()=>evaluate("!!document.querySelector('#notification-menu')"));
+  assert.ok(await evaluate("document.querySelector('#notification-menu').textContent.includes('General-only smoke notice')"));
+  assert.equal(await evaluate("document.querySelector('#notification-menu').textContent.includes('Admin-only smoke notice')"),false);
+  await evaluate("[...document.querySelectorAll('#notification-menu button')].find(b=>b.textContent==='Mark all read').click()");
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('cink-notifications-v2:${adminNoticeId}:history'))[0].read`),false);
+  await evaluate("document.querySelector('#notification-menu button[aria-label=\"Close notifications\"]').click()");
   await evaluate("fetch('/api/settings/avatar',{method:'PUT',headers:{'Content-Type':'application/json','X-Cink-Request':'1'},body:JSON.stringify({action:'generate'})}).then(r=>r.json())");
   const monitor=await command("Page.addScriptToEvaluateOnNewDocument",{source:`
     window.__roleLeaks=[];
@@ -732,7 +802,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.theme-controls')"));
   await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].find(b=>b.textContent==='User Profile').click()");
   await wait(()=>evaluate("!!document.querySelector('.profile-role')"));
-  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.7')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.8')"));
   assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
   await command("Page.navigate",{url:url+"/ui/sync"});
   await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));

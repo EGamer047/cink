@@ -13,7 +13,7 @@ export function DependencyControl({jobId}:{jobId:string}){
  return <details className="operations-tools"><summary><FeatureIcon name="two_way"/>Run after another job{ready&&savedParent&&<small className="dependency-summary"> · {savedName}</small>}</summary>
  {ready&&<p><b>Saved dependency</b> · {savedParent?savedName:"None"}</p>}
  {ready&&savedParent&&enabled!==undefined&&!enabled&&<p role="status">This job is disabled, so the dependency will not run it. Enable automatic runs in the job editor to activate it. Its schedule will also apply.</p>}
-  <p>When the selected job succeeds, this job runs if enabled. Analyses and individual file retries do not trigger it.</p>
+  <p className="info-note">When the selected job succeeds, this job runs if enabled. Analyses and individual file retries do not trigger it.</p>
   <label>Preceding job<select value={parent} onChange={e=>setParent(e.target.value)}><option value="">None</option>
   {jobs.filter(j=>j.id!==jobId).map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
  <button disabled={!ready} onClick={()=>void save()}>Save dependency</button>{message&&<p className={error?"dependency-error":undefined} role={error?"alert":"status"}>{message}</p>}

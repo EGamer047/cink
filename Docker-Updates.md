@@ -1,20 +1,47 @@
 # Docker updates
 
-## Published images
+## Release distribution
 
-The release workflow tests the tagged commit, publishes multi-platform images to GHCR under the version tag, signs the image digest in the private `release-metadata` branch, then updates `ghcr.io/egamer047/cink:latest`. Version tags and signed digests identify releases. The mutable `latest` tag supports Docker managers that check a container's configured image tag for changes.
+Cink's source repository may remain private. The published GHCR container
+package must be public for credential-free installation and update checks.
+Public images expose their contents, including the application code. Review
+the Docker build context before publishing.
+
+The release workflow tests the tagged commit, builds Linux amd64 and arm64
+images, signs the immutable image digest using the release signing key, and
+publishes the version tag and `latest`. It also publishes the signed envelope
+as the `release-metadata` OCI artifact in the same package. Keep the signing
+key in the Actions secret with a protected offline backup. The public key
+ships with Cink.
+
+After the first authorized publication, open the package settings on GitHub.
+Disable inherited repository permissions if necessary and set the package
+visibility to Public. Preserve the repository's Actions write access to the
+package. Verify an anonymous pull on a clean Docker client and check the
+release from Cink before announcing availability. Changing package visibility
+and publishing a release require owner authorization.
 
 ## Dockhand and other Docker managers
 
-1. Authenticate the Docker host or manager to GHCR with a token authorized to read this private package. Configure credentials in the manager's protected registry settings or the host's Docker credential store. Keep tokens out of Compose files and Git.
-2. Configure the existing service to use `ghcr.io/egamer047/cink:latest` if you want update notifications from the manager's image check. Alternatively pin a version or digest and select new releases manually.
-3. Run the manager's check-update action. After reviewing the available update, finish active syncs and file operations, back up the database, credential key and private configuration, and retain the previous image. Pull and recreate the service with the same volumes, mounts and environment.
-4. Verify health, version, database integrity and record counts. Restore the previous image and configuration if health fails. Restore a pre-upgrade database and matching key only with the app stopped if migration prevents rollback.
+Configure the service image as `ghcr.io/egamer047/cink:latest` for manager
+update checks. The manager can pull the public image without a registry login.
+In Dockhand, check the container for updates and use its update action after
+reviewing the release. A version tag or verified digest can be used to pin a
+specific release.
 
-The `latest` tag is published by successful release workflow runs containing this change.
+Before recreating the container, finish active syncs and file operations,
+back up the database and credential key, and retain the previous image and
+configuration for rollback. Preserve volumes, mounts, environment and the
+credential key. Verify health, version and database integrity after updating.
 
 ## In-app update check
 
-Settings → App Details → Check for updates reads the signed GitHub release metadata and verifies its Ed25519 signature and expected GHCR repository. For this private repository, configure `CINK_GITHUB_TOKEN` with read-only repository contents access in the protected environment. Set `CINK_GITHUB_REPOSITORY` to override the default `EGamer047/cink`; a public repository can be checked without a token. The app needs outbound HTTPS access to `api.github.com`. This token is separate from the Docker host's GHCR credentials.
+Settings → App Details → Check for updates reads the public GHCR metadata
+artifact and verifies its Ed25519 signature and expected image repository.
+No GitHub token or Docker socket is required. Outbound HTTPS access to GHCR
+and its blob delivery hosts is required. Set `CINK_GITHUB_REPOSITORY` to
+override the default repository name. A custom HTTPS version feed configured
+with `CINK_RELEASE_URL` takes precedence and does not verify an image.
 
-The app reports availability and never pulls images or restarts itself. A custom HTTPS JSON version feed can be configured with `CINK_RELEASE_URL` for existing installations. It takes precedence and must be trusted by the operator. The custom feed is a version check and does not verify a signed image.
+Cink reports availability and the verified image reference. Container
+replacement is performed by the Docker manager or deployment process.

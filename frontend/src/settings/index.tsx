@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Legacy API payloads contain heterogeneous fields. */
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { Box, Button, Heading, Input, Stack, Text, Flex } from "@chakra-ui/react";
 import { apiRequest } from "../api";
 import {useWorkspaceSession} from "../sessionContext";
@@ -11,6 +11,7 @@ import { Changelog } from "./Changelog";
 import { AppDetails } from "./AppDetails";
 import { Logs } from "./Logs";
 import "./settings-parity.css";
+import "./settings-annotations.css";
 import { GeneralControls } from "./GeneralControls";
 import { NotificationControls } from "./NotificationControls";
 import { AvatarControls } from "./AvatarControls";
@@ -56,6 +57,9 @@ export function SettingsPage({section}:{section?:string} = {}) {
  },[search,tab,section]);
 
  const tabs=settingsTabsForRole(currentSession?.role);
+ useLayoutEffect(()=>{
+  if(!section)window.scrollTo({top:0,left:0,behavior:"auto"});
+ },[tab,section]);
  function selectTab(tab:string) {
   if(restricted&&!["Profile","Theme"].includes(tab))return;
   setTab(tab);
@@ -86,13 +90,13 @@ export function SettingsPage({section}:{section?:string} = {}) {
  <Flex className="react-settings-tabs" onKeyDown={e=>arrowFocus(e,"button")} data-tour="settings-tabs" wrap="wrap" gap="2">{tabs.map(t=><Button key={t} data-tour={t==="All settings"?"settings-all":undefined} aria-current={t===tab?"page":undefined} variant={t===tab?"solid":"outline"} onClick={()=>selectTab(t)}>{t==="Profile"?"User Profile":t==="All settings"?"All Settings":t}{t==="Changelog"&&releaseNotice?.unread&&<span className="settings-new-badge">New</span>}</Button>)}</Flex>
  </div>}
  {error&&<Text role="alert" color="fg.error">{error}</Text>}
- {tab==="All settings" ? <article data-tour="settings-panel" ref={panelRef} id="settings-panel" className="settings-panel all-settings"><h2>All Settings</h2><p>Browse settings by section.</p><Stack className="settings-groups" gap="3">
- {["General","Profile","Notifications","Logs","Theme","App details","Backups"].map(t=><details key={t} className="settings-group" open>
+ {tab==="All settings" ? <article data-tour="settings-panel" ref={panelRef} id="settings-panel" className="settings-panel all-settings"><h2>All Settings</h2><Stack className="settings-groups" gap="0">
+ {tabs.filter(t=>t!=="All settings"&&t!=="Changelog").map(t=><details key={t} className="settings-group" open>
  <summary style={{cursor:"pointer",padding:"12px",fontWeight:600}}>{t==="Profile"?"User Profile":t}</summary>
  <LazySection section={t}/>
- </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box data-tour="settings-panel" id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
+ </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box data-tour="settings-panel" id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{!section&&tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
  {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled}/>}
- {tab==="Profile"&&<div className="profile-intro"><Text color="fg.muted">Manage your Cink account and sign-in security.</Text>
+ {tab==="Profile"&&<div className="profile-intro"><Text className="info-note">Manage your Cink account and sign-in security.</Text>
   <span className="profile-role">Role · {({admin:"Admin user",network:"Network user",general:"General user"} as Record<string,string>)[currentSession?.role||""]||"Unknown"}</span></div>}
  {tab==="Profile"&&<AvatarControls username={session.username} avatar={data.avatar||null} onSaved={()=>void reload()}/>}
  {tab==="Profile"&&<ProfileSecurity session={session} onSaved={()=>void reload()}/>}
@@ -100,7 +104,7 @@ export function SettingsPage({section}:{section?:string} = {}) {
  {tab==="Logs"&&<Logs/>}
  {tab==="App details"&&<AppDetails/>}
  {tab==="Changelog"&&<Changelog/>}
- {tab==="Theme"&&<ThemeControls/>}
+ {tab==="Theme"&&<ThemeControls hideHeading={!!section}/>}
  {tab==="Backups"&&<RecoveryControls mfa={!!session.mfa_enabled} clock={data} critical={data.critical_verification??true} onSaved={()=>void reload()}/>}
 
  </Stack></Box>}</Stack>;

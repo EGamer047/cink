@@ -20,10 +20,10 @@ export function Logs() {
  const filtered=items.filter(e=>(kind==="all"||kind===e.type||kind==="errors"&&["error","interrupted"].includes(e.level))&&(e.text+" "+e.level).toLowerCase().includes(filter.toLowerCase())).sort((a,b)=>b.time-a.time);
  const pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(page,pages-1);
  let day="";
- return <Stack gap="3" className="settings-log-list"><Flex justify="space-between" align="center"><Text>Recent application events and completed sync logs.</Text><RefreshButton onClick={()=>void load()}/></Flex>
+ return <Stack gap="3" className="settings-log-list"><Flex justify="space-between" align="center"><Text className="info-note">Recent application events and completed sync logs.</Text><RefreshButton onClick={()=>void load()}/></Flex>
  <Box className="settings-log-filters"><Box><label>Search<Input placeholder="Search events or runs" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0)}}/></label></Box>
  <Box><label>Type<select value={kind} onChange={e=>{setKind(e.target.value);setPage(0)}}>{[["all","All activity"],["events","Application"],["runs","Sync runs"],["errors","Errors"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></Box></Box>
- <Text color="fg.muted" fontSize="sm">History is retained for 30 days, up to 2,000 application events and 2,000 completed runs. Lifetime usage totals are preserved.</Text>
+ <Text className="info-note">History is retained for 30 days, up to 2,000 application events and 2,000 completed runs. Lifetime usage totals are preserved.</Text>
  {error&&<Text role="alert">{error}</Text>}
  {filtered.slice(current*size,(current+1)*size).map((e,i)=>{
  const d=new Date(e.time*1000),date=displayDate(d),heading=date!==day;day=date;

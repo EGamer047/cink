@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import requests
 from fastapi import HTTPException
 
-from app import automation, notice_delivery, operations_insights as ops
+from app import automation, notice_delivery, operations_insights as ops, file_rules, storage
 
 
 class OperationsControls(unittest.TestCase):
@@ -49,13 +49,18 @@ class OperationsControls(unittest.TestCase):
         self.assertEqual((row["status"], row["attempts"]), ("delivered", 2))
         self.assertNotIn("private", str(tuple(row)))
 
-    def test_filters_analysis_and_revision(self):
-        self.assertIn("Exclude pattern 'media/*.tmp'", ops.test_filter("media/file.tmp", 2, 10, {}, "", "media/*.tmp")["reason"])
-        self.assertIn("extension", ops.test_filter("media/file.txt", 2, 10, {"extensions": "mkv"}, "", "")["reason"])
-        self.assertIn("smaller", ops.test_filter("media/file.mkv", 2, 10, {"min_size_mib": 3}, "", "")["reason"])
-        self.assertTrue(ops.test_filter("media/file.mkv", 2, 10, {"extensions": "mkv"}, "", "")["included"])
-        self.assertFalse(ops.test_filter("media/.hidden", 2, 10, {}, "", "")["included"])
-        self.assertFalse(ops.test_filter("media/file.txt", 2, 10, {"extensions": "mkv"}, "", "")["included"])
+    def test_file_selection_and_rules(self):
+        job = {"include_patterns": "*.mkv", "exclude_patterns": "media/*.tmp"}
+        self.assertFalse(storage.selected(job, "media/file.tmp", False))
+        self.assertFalse(storage.selected(job, "media/.hidden", False))
+        self.assertFalse(storage.selected(job, "media/file.txt", False))
+        self.assertTrue(storage.selected(job, "media/file.mkv", False))
+        self.assertTrue(storage.selected(job, "media/folder", True))
+        self.assertIn("extension", file_rules.exclusion_reason({"extensions": "mkv"}, "file.txt", 2, 10, 100))
+        self.assertIn("smaller", file_rules.exclusion_reason({"min_size_mib": 3}, "file.mkv", 2, 10, 100))
+        self.assertIsNone(file_rules.exclusion_reason({"extensions": "mkv"}, "file.mkv", 2, 10, 100))
+
+    def test_analysis_and_revision(self):
         self.assertEqual(ops.analysis_entries("Create: a\nWould remove: b", kind="remove")["items"],
                          [{"kind": "remove", "detail": "b"}])
         ops.record_revision(self.conn, "a", {"name": "old"}, {"name": "new"})

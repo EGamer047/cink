@@ -74,7 +74,7 @@ export function DirectoryModal({existing,initialSource,mounts,connections,onClos
  <div className="directory-path"><label>Folder path<input placeholder="Leave blank for the root" value={path} onChange={e=>setPath(e.target.value)}/></label>
  {source&&<button type="button" onClick={()=>setPicker(true)}><FolderIcon/> Browse or create folder</button>}
  <small>{remote?"Browse folders under the configured remote root.":source?"Choose an existing folder or create one while browsing.":"No available storage source."}</small></div>
- <p>Directories are saved on the server for reuse in sync jobs.</p><small>General users access directories through File Manager. Directory access rules also apply there.</small>
+ <p className="info-note">Directories are saved on the server for reuse in sync jobs.</p><small className="info-note">General users access directories through File Manager. Directory access rules also apply there.</small>
  {error&&<p role="alert">{error}</p>}
  <footer><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy||!source}>Save directory</button></footer>
  </form>{picker&&<DirectoryPicker source={source} start={path} onPick={setPath} onClose={()=>setPicker(false)}/>}</Modal>;

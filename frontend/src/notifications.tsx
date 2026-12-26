@@ -5,11 +5,12 @@ import CloseIcon from "./CloseIcon";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { apiRequest } from "./api";
 import { detectRunNotices, type ObservedRun, type RunStates } from "./runNotices";
-const key="cink-toast-history-v1";
+import {noticeStorageKey, noticeUser} from "./noticeStorage";
+import {useWorkspaceSession} from "./sessionContext";
 type Notice={text:string;type:string;time:number;read:boolean};
-function read():Notice[]{try{const v=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(v)?v.filter(n=>typeof n.text==="string"&&Number.isFinite(n.time)).slice(0,200):[];}catch{return [];}}
-function save(n:Notice[]){localStorage.setItem(key,JSON.stringify(n.slice(0,200)));window.dispatchEvent(new Event("cink-notices-changed"));}
-export function notify(text:string,type="success"){save([{text:text.slice(0,2000),type,time:Date.now(),read:false},...read()]);window.dispatchEvent(new CustomEvent("cink-toast",{detail:{text,type}}));}
+function read():Notice[]{const key=noticeStorageKey("history",noticeUser());if(!key)return [];try{const v=JSON.parse(localStorage.getItem(key)||"[]");return Array.isArray(v)?v.filter(n=>n&&typeof n.text==="string"&&Number.isFinite(n.time)).slice(0,200):[];}catch{return [];}}
+function save(n:Notice[]){const key=noticeStorageKey("history",noticeUser());if(!key)return;try{localStorage.setItem(key,JSON.stringify(n.slice(0,200)));}catch{/* Storage unavailable. */}window.dispatchEvent(new Event("cink-notices-changed"));}
+export function notify(text:string,type="success"){if(noticeUser()===null)return;save([{text:text.slice(0,2000),type,time:Date.now(),read:false},...read()]);window.dispatchEvent(new CustomEvent("cink-toast",{detail:{text,type}}));}
 const noticePaths:Record<string,string>={
  success:"M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M8 12l3 3 5-6",
  error:"M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M12 7v6m0 3v.1",
@@ -19,23 +20,26 @@ const noticePaths:Record<string,string>={
 function noticeKind(type:string){return ["success","warning","error"].includes(type)?type:"info"}
 function relative(time:number){const minutes=Math.max(0,Math.floor((Date.now()-time)/60000));return minutes<1?"Now":minutes<60?minutes+"m ago":minutes<1440?Math.floor(minutes/60)+"h ago":displayDate(new Date(time));}
 function useRunNotifications(){
+ const userId=useWorkspaceSession()?.user_id??null;
  useEffect(()=>{
-  const stateKey="cink-observed-runs-v1",deliveryKey="cink-delivered-runs-v1";
+  const keys={state:noticeStorageKey("observed",userId),delivery:noticeStorageKey("delivered",userId)};
+  if(!keys.state||!keys.delivery)return;
+  const stateKey:string=keys.state,deliveryKey:string=keys.delivery;
   let previous:RunStates|null=null,live=true,pending=false;
   try{const stored=sessionStorage.getItem(stateKey);if(stored)previous=JSON.parse(stored) as RunStates;}catch{/* Start with a fresh baseline. */}
   async function poll(){
-   if(pending||!live)return;
+   if(pending||!live||noticeUser()!==userId)return;
    pending=true;
    try{
     const runs=await apiRequest<ObservedRun[]>("runs");
-    if(!live||!Array.isArray(runs))return;
+    if(!live||noticeUser()!==userId||!Array.isArray(runs))return;
     const result=detectRunNotices(runs,previous);
     let delivered:string[]=[];
     try{delivered=JSON.parse(localStorage.getItem(deliveryKey)||"[]") as string[];}catch{/* No saved deliveries. */}
     const unseen=result.notices.filter(n=>!delivered.includes(n.id));
     let jobs:Array<{id:string;name:string}>=[];
     if(unseen.length){try{jobs=await apiRequest("jobs");}catch{/* Use the job ID if its name is unavailable. */}}
-    if(!live)return;
+    if(!live||noticeUser()!==userId)return;
     // Re-read after the asynchronous request so other tabs can record delivery first.
     try{delivered=JSON.parse(localStorage.getItem(deliveryKey)||"[]") as string[];}catch{/* No saved deliveries. */}
     for(const n of unseen){
@@ -51,7 +55,7 @@ function useRunNotifications(){
   void poll();const timer=setInterval(()=>void poll(),8000);
   const focus=()=>void poll();window.addEventListener("focus",focus);
   return()=>{live=false;clearInterval(timer);window.removeEventListener("focus",focus)};
- },[]);
+ },[userId]);
 }
 export function NotificationHistory({menuItem=false,onMenuOpen,onMenuReturn}:{menuItem?:boolean;onMenuOpen?:()=>void;onMenuReturn?:()=>void}){
  useRunNotifications();

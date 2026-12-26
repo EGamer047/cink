@@ -47,8 +47,8 @@ class BandwidthPeriod(BaseModel):
 
 
 class BandwidthSettings(BaseModel):
-    rate_kib: int = Field(default=0, ge=0, le=10485760)
-    scheduled_kib: int | None = Field(default=None, ge=0, le=10485760)
+    rate_kib: float = Field(default=0, ge=0, le=10485760, allow_inf_nan=False)
+    scheduled_kib: float | None = Field(default=None, ge=0, le=10485760, allow_inf_nan=False)
     periods: list[BandwidthPeriod] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="before")
@@ -97,6 +97,7 @@ class Job(BaseModel):
     dest_connection: str | None = None
     dest_path: str = ""
     sync_mode: Literal["one_way", "two_way"] = "one_way"
+    conflict_policy: Literal["location_a", "location_b", "newest"] = "location_a"
     enabled: bool = True
     automatic: bool | None = None
     interval: int = Field(default=0, ge=0)

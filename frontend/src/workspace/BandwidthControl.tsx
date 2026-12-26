@@ -25,9 +25,9 @@ function ranges(p:Period):[number,number][]{
  return a<b?[[a,b]]:([[a,1440],[0,b]] as [number,number][]).filter(([x,y])=>x<y);
 }
 export function bandwidthError(value:Bandwidth){
- if(!Number.isInteger(value.rate_kib)||value.rate_kib<0||value.rate_kib>10485760)return "Enter a valid normal rate.";
+ if(!Number.isFinite(value.rate_kib)||value.rate_kib<0||value.rate_kib>10485760)return "Enter a valid global rate.";
  if(value.scheduled_kib===null)return "";
- if(!Number.isInteger(value.scheduled_kib)||value.scheduled_kib<0||value.scheduled_kib>10485760)return "Enter a valid scheduled rate.";
+ if(!Number.isFinite(value.scheduled_kib)||value.scheduled_kib<0||value.scheduled_kib>10485760)return "Enter a valid scheduled rate.";
  if(!value.periods.length||value.periods.length>5)return "Use between one and five periods.";
  const used:[number,number][]=[];
  for(const p of value.periods){
@@ -39,9 +39,31 @@ export function bandwidthError(value:Bandwidth){
  return "";
 }
 const clock=(m:number)=>String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+const units={"B/s":1,"kB/s":1000,"MB/s":1000000,"GB/s":1000000000,
+ "KiB/s":1024,"MiB/s":1048576,"GiB/s":1073741824} as const;
+type RateUnit=keyof typeof units;
+export function preferredRateUnit(value:number):RateUnit {
+ if(!value)return "KiB/s";
+ const bytes=value*1024;
+ return (["GiB/s","GB/s","MiB/s","MB/s","KiB/s","kB/s","B/s"] as RateUnit[])
+  .find(u=>bytes>=units[u]&&Number.isInteger(bytes/units[u]))??"B/s";
+}
+function RateInput({label,value,disabled,onChange}:{label:string;value:number;disabled:boolean;onChange:(v:number)=>void}){
+ const [unit,setUnit]=useState<RateUnit>(()=>preferredRateUnit(value));
+ const amount=Number((value*1024/units[unit]).toPrecision(12));
+ function change(n:number,u:RateUnit){onChange(Math.round(n*units[u])/1024)}
+ return <div className="bandwidth-rate-input">
+  <Input aria-label={label+" amount"} aria-describedby="bandwidth-zero-help" type="number" min={0}
+   step="any" max={10737418240/units[unit]} value={amount} disabled={disabled}
+   onChange={e=>change(Math.max(0,Number(e.target.value)),unit)}/>
+  <select aria-label={label+" unit"} value={unit} disabled={disabled} onChange={e=>{
+   const next=e.target.value as RateUnit;setUnit(next);change(amount,next);
+  }}>{(Object.keys(units) as RateUnit[]).map(u=><option key={u} value={u}>{u}</option>)}</select>
+ </div>;
+}
 function RateIcon({scheduled=false}:{scheduled?:boolean}){
  return <svg className="bandwidth-rate-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-  <path d={scheduled?"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-15v5l3 2":"M3.34 19a10 10 0 1 1 17.32 0M12 14l4-4"}/>
+  <path d={scheduled?"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-15v5l3 2":"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM2 12h20M12 2c-5 5-5 15 0 20M12 2c5 5 5 15 0 20M12 12l5-5"}/>
  </svg>;
 }
 export function BandwidthControl({value,onChange}:{value:Bandwidth;onChange:(v:Bandwidth)=>void}){
@@ -66,16 +88,16 @@ export function BandwidthControl({value,onChange}:{value:Bandwidth;onChange:(v:B
  }
  return <div className="bandwidth-control">
   <div className="bandwidth-rates">
-   <div className="bandwidth-rate"><span className="bandwidth-rate-label"><RateIcon/>Normal rate</span>
-    <label className="switch"><input type="checkbox" aria-label="Enable normal rate limit" checked={normalEnabled} onChange={e=>{setNormalEnabled(e.target.checked);if(!e.target.checked)previousNormal.current=value.rate_kib;update({rate_kib:e.target.checked?previousNormal.current||1024:0})}}/><span className="switch-track" aria-hidden="true"/></label>
-    <Input aria-label="Normal rate in KiB/s" type="number" min={0} max={10485760} value={value.rate_kib} disabled={!normalEnabled} onChange={e=>update({rate_kib:Number(e.target.value)})}/><small>KiB/s</small>
+   <div className="bandwidth-rate"><span className="bandwidth-rate-label"><RateIcon/>Global rate</span>
+    <label className="switch"><input type="checkbox" aria-label="Enable global rate limit" checked={normalEnabled} onChange={e=>{setNormalEnabled(e.target.checked);if(!e.target.checked)previousNormal.current=value.rate_kib;update({rate_kib:e.target.checked?previousNormal.current||1024:0})}}/><span className="switch-track" aria-hidden="true"/></label>
+    <RateInput label="Global rate" value={value.rate_kib} disabled={!normalEnabled} onChange={rate_kib=>update({rate_kib})}/>
    </div>
    <div className="bandwidth-rate"><span className="bandwidth-rate-label"><RateIcon scheduled/>Scheduled rate</span>
     <label className="switch"><input type="checkbox" aria-label="Enable scheduled rate" checked={active} onChange={e=>{
       if(!e.target.checked){previousSchedule.current=value;update({scheduled_kib:null,periods:[]})}
       else update({scheduled_kib:previousSchedule.current?.scheduled_kib??512,periods:previousSchedule.current?.periods.length?previousSchedule.current.periods:[defaultPeriod()]});
     }}/><span className="switch-track" aria-hidden="true"/></label>
-    <Input aria-label="Scheduled rate in KiB/s" type="number" min={0} max={10485760} value={value.scheduled_kib??""} disabled={!active} onChange={e=>update({scheduled_kib:Number(e.target.value)})}/><small>KiB/s</small>
+    <RateInput label="Scheduled rate" value={value.scheduled_kib??0} disabled={!active} onChange={scheduled_kib=>update({scheduled_kib})}/>
    </div>
   </div>
   {active&&<>
@@ -91,9 +113,9 @@ export function BandwidthControl({value,onChange}:{value:Bandwidth;onChange:(v:B
      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
     </button>
    </div>)}
-   <small>Up to five daily periods. Times use the application time zone.</small>
+   <small className="info-note">Up to five daily periods. Times use the application time zone.</small>
   </>}
-  <small>Zero means unlimited. Parallel transfers share the job rate.</small>
+  <small id="bandwidth-zero-help" className="info-note">Zero means unlimited. Parallel transfers share the job rate.</small>
   {error&&<small role="alert" className="bandwidth-error">{error}</small>}
  </div>;
 }

@@ -26,13 +26,13 @@ export function AutomationTokens(){
  }catch(err){setMessage((err as Error).message)}finally{setBusy(false)}}
  async function revoke(id:string){setBusy(true);try{await waitForOperation(()=>apiRequest("settings/automation-tokens/"+id,"DELETE"));reload();notify("Token revoked.")}catch(e){notify((e as Error).message,"error")}finally{setBusy(false)}}
  return <Box borderWidth="1px" rounded="lg" p="4"><Stack gap="3"><Heading size="md">Automation tokens</Heading>
- <Text>Use scoped bearer tokens with the integration API. Tokens are shown once after creation.</Text>
+ <Text className="info-note automation-token-intro">Use scoped bearer tokens with the integration API. Tokens are shown once after creation.</Text>
  {secret&&<div className="feature-status token-secret"><span className="feature-symbol"><FeatureIcon name="token"/></span><div><p>Copy this token to your automation now.</p><code style={{overflowWrap:"anywhere"}}>{secret}</code></div><Button variant="outline" onClick={()=>setSecret("")}>Dismiss</Button></div>}
  <form className="automation-token-form" onSubmit={create}>
  <label>Name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
  <fieldset><legend>Scopes</legend>{scopes.map(s=><Switch key={s} checked={selected.includes(s)} onChange={()=>toggle(s,selected,setSelected)}>{s}</Switch>)}</fieldset>
  {selected.includes("jobs:trigger")&&<fieldset><legend>Jobs this token may trigger</legend>
-  <p className="token-scope-help">Select at least one job to enable token creation. This token can trigger only the jobs selected here.</p>
+  <p className="token-scope-help info-note">Select at least one job to enable token creation. This token can trigger only the jobs selected here.</p>
   {!jobs.length?<p role="status" className="token-scope-help">No sync jobs are available. Create a job first or remove the jobs:trigger scope.</p>:jobs.map(j=><Switch key={j.id} checked={allowed.includes(j.id)} onChange={()=>toggle(j.id,allowed,setAllowed)}>{j.name}</Switch>)}</fieldset>}
  <label>Expires in days<input type="number" required min={1} max={365} value={days} onChange={e=>setDays(Number(e.target.value))}/></label>
  <PasswordField label="Current password" value={password} set={setPassword}/>

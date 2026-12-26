@@ -23,14 +23,13 @@
 .header-tools-trigger {display:flex;align-items:center;gap:5px}
 .header-tools-trigger svg {width:20px;height:20px}
 .header-tools-trigger svg:last-child {width:13px;height:13px}
-.header-tools-menu {position:absolute;top:calc(100% + 8px);right:0;width:244px;z-index:45;padding:6px;background:var(--card);border:1px solid var(--edge);border-radius:9px;box-shadow:0 12px 28px #0004}
+.header-tools-menu {position:absolute;top:calc(100% + 8px);right:0;width:201px;z-index:45;padding:6px;background:var(--card);border:1px solid var(--edge);border-radius:9px;box-shadow:0 12px 28px #0004}
 .header-tools-menu[hidden] {display:none!important}
 .header-tools-menu .header-tool-item,.header-tools-menu > div > button {display:flex!important;align-items:center;justify-content:flex-start!important;gap:10px;width:100%!important;min-width:0!important;height:auto!important;min-height:34px;padding:7px 9px!important;border:0!important;border-radius:5px;background:transparent!important;text-align:left;font-size:13px;white-space:nowrap}
 .header-tools-menu .header-tool-item:hover,.header-tools-menu > div > button:hover,.header-tools-menu button:focus-visible {background:var(--hover)!important}
 .header-tools-menu button svg {width:19px!important;height:19px!important;flex:none;color:var(--soft)}
 .header-tools-menu .notice-count {position:static;display:inline-grid;margin-left:auto}
 .header-tools-menu .cink-tour-help,.header-tools-menu .notice-anchor {display:block}
-.header-tools-menu .cink-tour-menu {position:absolute;right:0;top:100%;z-index:46}
 .header-tools-menu .tool-separator {border-top:1px solid var(--edge);margin:4px 2px}
 .header-tools-menu .tool-label {flex:1}
 .header-tools-menu .tool-key {color:var(--soft);font-size:10px}
@@ -42,7 +41,7 @@
 /* The workspace actions share one header control at all widths. */
 html .cink-react.cink-react.cink-react main > .workspace-header > .header-tools {position:relative;justify-self:end;flex:none}
 html .cink-react.cink-react.cink-react main > .workspace-header > .header-tools > .header-tools-trigger {display:flex!important;align-items:center;justify-content:center;gap:3px;min-width:42px;width:42px;height:36px;padding:5px;border:1px solid var(--edge);border-radius:7px;background:var(--card)}
-html .cink-react.cink-react.cink-react .header-tools-menu {position:absolute!important;top:calc(100% + 8px)!important;right:0!important;left:auto!important;display:block;width:244px;max-width:calc(100vw - 24px);z-index:60}
+html .cink-react.cink-react.cink-react .header-tools-menu {position:absolute!important;top:calc(100% + 8px)!important;right:0!important;left:auto!important;display:block;width:201px;max-width:calc(100vw - 24px);z-index:60}
 html .cink-react.cink-react.cink-react .header-tools-menu[hidden] {display:none!important}
 html .cink-react.cink-react.cink-react .header-tools-menu > button,
 html .cink-react.cink-react.cink-react .header-tools-menu > .cink-tour-help > button,
@@ -56,7 +55,6 @@ html .cink-react.cink-react.cink-react .header-tools-menu button:focus-visible {
 .header-tools-menu .tool-avatar .profile-avatar {width:19px!important;height:19px!important}
 .header-tools-menu .cink-tour-help,.header-tools-menu .notice-anchor {display:block}
 .header-tools-menu .notice-count {position:static;display:inline-grid;margin-left:auto}
-.header-tools-menu .cink-tour-menu {position:absolute;right:0;top:100%;z-index:65}
 @media(max-width:870px) {
  html .cink-react.cink-react.cink-react main > .workspace-header {
   display:grid!important;grid-template-columns:40px minmax(0,1fr) 42px!important;

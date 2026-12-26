@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 TABLES = (
     "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,protocol TEXT,host TEXT,port INTEGER,username TEXT,password TEXT,path TEXT,verify_tls INTEGER DEFAULT 1)",
     "CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,name TEXT,source_type TEXT,source_connection TEXT,source_path TEXT,dest_mount TEXT,dest_path TEXT,enabled INTEGER DEFAULT 1,interval INTEGER DEFAULT 0,cron TEXT DEFAULT '',include_patterns TEXT DEFAULT '',exclude_patterns TEXT DEFAULT '',created REAL)",
@@ -215,6 +215,13 @@ def initialize(path, cipher):
                 EXISTS(SELECT 1 FROM job_access) OR EXISTS(SELECT 1 FROM resource_access)""")
             connection.execute("PRAGMA user_version = 28")
 
+        if version < 29:
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(jobs)")}
+            if "conflict_policy" not in columns:
+                connection.execute("""ALTER TABLE jobs ADD COLUMN conflict_policy TEXT NOT NULL DEFAULT 'location_a'
+                    CHECK(conflict_policy IN ('location_a','location_b','newest'))""")
+            connection.execute("PRAGMA user_version = 29")
+
         connection.execute("""UPDATE runs SET status='interrupted', end=?,
             logs=coalesce(logs,'') || 'Run interrupted by service restart. Verify before retrying.'
             WHERE status='running'""", (time.time(),))
@@ -231,4 +238,3 @@ def initialize(path, cipher):
                     cipher.decrypt(row[0].encode())
                 except InvalidToken:
                     raise RuntimeError("Cannot decrypt saved credentials. Restore the original key.") from None
-

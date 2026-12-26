@@ -16,7 +16,7 @@ export function Changelog() {
  const load=()=>{setError("");void apiRequest<{version:string;releases:Release[]}>("changelog").then(setData).catch(e=>setError(e.message))};
  useEffect(load,[]);
  return <Stack gap="4" className="release-notes">
-  <Text color="fg.muted">Release history and improvements for Cink.</Text>
+  <Text className="info-note">Release history and improvements for Cink.</Text>
   {error?<><Text role="alert">{error}</Text><Button onClick={load}>Retry</Button></>:!data?<Text>Loading release notes…</Text>:data.releases.map(r=>
    <Box key={r.version} borderWidth="1px" rounded="lg" className="release-card">
     <details open={r.version===data.version}>
