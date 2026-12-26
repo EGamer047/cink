@@ -7,7 +7,7 @@ export async function waitForOperation<T>(operation:()=>Promise<T>):Promise<T>{
  const dialog=document.createElement("dialog");
  dialog.className="wait-dialog";
  dialog.setAttribute("aria-label","Operation in progress");
- dialog.innerHTML='<div class="wait-content"><span class="wait-spinner" aria-hidden="true"></span><div role="status"><b>Working…</b><small>Please wait while Cink completes this operation.</small></div></div>';
+ dialog.innerHTML='<div class="wait-content"><span class="wait-spinner" aria-hidden="true"></span><div role="status"><b>Working…</b><small>Please wait while Cink Stor completes this operation.</small></div></div>';
  dialog.addEventListener("cancel",e=>e.preventDefault());
  document.body.append(dialog);dialog.showModal();
  const started=performance.now();

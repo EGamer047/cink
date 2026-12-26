@@ -97,7 +97,7 @@ export function SettingsPage({section}:{section?:string} = {}) {
  <LazySection section={t}/>
  </details>)}</Stack>{!!search.trim()&&!matches&&<p>No matching settings found.</p>}</article> :  <Box data-tour="settings-panel" id={section?undefined:"settings-panel"} className={"settings-panel "+(section?"nested-settings-panel":"")}><Stack gap="3">{!section&&tab!=="Theme"&&<Heading size="lg">{tab==="Profile"?"User Profile":tab}</Heading>}
  {tab==="General"&&<GeneralControls data={data} mfa={!!session.mfa_enabled}/>}
- {tab==="Profile"&&<div className="profile-intro"><Text className="info-note">Manage your Cink account and sign-in security.</Text>
+ {tab==="Profile"&&<div className="profile-intro"><Text className="info-note">Manage your Cink Stor account and sign-in security.</Text>
   <span className="profile-role">Role · {({admin:"Admin user",network:"Network user",general:"General user"} as Record<string,string>)[currentSession?.role||""]||"Unknown"}</span></div>}
  {tab==="Profile"&&<AvatarControls username={session.username} avatar={data.avatar||null} onSaved={()=>void reload()}/>}
  {tab==="Profile"&&<ProfileSecurity session={session} onSaved={()=>void reload()}/>}

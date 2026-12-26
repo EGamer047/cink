@@ -295,6 +295,7 @@ try {
     return false;
   });
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Reset to default').click()");
+  await wait(()=>evaluate("[...document.querySelectorAll('.shortcut-row')].find(r=>r.firstElementChild?.textContent==='Global search')?.querySelector('kbd')?.textContent==='V'"));
   await evaluate("[...document.querySelectorAll('.shortcut-footer button')].find(b=>b.textContent==='Save shortcuts').click()");
   await wait(()=>evaluate("!document.querySelector('dialog[open]')"));
   // A letter prefix remains held while successive actions navigate within React.
@@ -395,7 +396,7 @@ try {
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
   await command("Network.setBlockedURLs",{urls:["*/ui-assets/assets/index-*.js"]});
   await command("Page.navigate",{url:url+"/ui/dashboard"});
-  await wait(()=>evaluate("document.querySelector('[role=status]')?.textContent.includes('Cink is loading') && !!document.querySelector('#root a')"));
+  await wait(()=>evaluate("document.querySelector('[role=status]')?.textContent.includes('Cink Stor is loading') && !!document.querySelector('#root a')"));
   await command("Network.setBlockedURLs",{urls:[]});
   await command("Page.reload",{ignoreCache:true});
   await wait(()=>evaluate("document.body.innerText.includes('Sync overview')"));
@@ -791,7 +792,7 @@ try {
     }).observe(document,{subtree:true,childList:true});
   `});
   await command("Page.navigate",{url:url+"/ui/settings"});
-  await wait(()=>evaluate("document.body.innerText.includes('Manage your Cink account and sign-in security.')"));
+  await wait(()=>evaluate("document.body.innerText.includes('Manage your Cink Stor account and sign-in security.')"));
   await sleep(1500);
   assert.deepEqual(await evaluate("window.__roleLeaks"),[]);
   assert.equal(await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].map(b=>b.textContent).join(',')"),"User Profile,Theme");
@@ -802,7 +803,7 @@ try {
   await wait(()=>evaluate("!!document.querySelector('.theme-controls')"));
   await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].find(b=>b.textContent==='User Profile').click()");
   await wait(()=>evaluate("!!document.querySelector('.profile-role')"));
-  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink v1.0.7.8.1')"));
+  assert.ok(await evaluate("document.querySelector('aside footer')?.textContent.includes('Cink Stor v1.0.7.9')"));
   assert.ok(await evaluate("!!document.querySelector('#profile-button .profile-avatar')"));
   await command("Page.navigate",{url:url+"/ui/sync"});
   await wait(()=>evaluate("!!document.querySelector('main .source-header-action')"));

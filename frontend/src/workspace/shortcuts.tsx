@@ -130,7 +130,7 @@ export function ShortcutDialog({bindings,onClose,onSave,allowed}:{bindings:Short
  const selected=shortcutActions.find(a=>a.id===editing);
  return <Modal title="Keyboard shortcuts" wide onClose={()=>editing?cancelEdit():onClose()}>
   <div className="shortcut-dialog">
-   <p className="shortcut-description info-note">View and customize keyboard shortcuts for Cink</p>
+   <p className="shortcut-description info-note">View and customize keyboard shortcuts for Cink Stor</p>
    <input aria-label="Search shortcuts" type="search" placeholder="Search shortcuts…" value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="shortcut-tabs" aria-label="Shortcut categories">{["All",...groups].map(g=><button type="button" key={g} aria-pressed={tab===g} onClick={()=>{setTab(g);setEditing(null);setError("")}}>{g}</button>)}</div>
    <div className="shortcut-workspace">

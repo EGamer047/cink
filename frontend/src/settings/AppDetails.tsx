@@ -39,7 +39,7 @@ const metricIcons:Record<string,string>={
  Upload:"M12 16V4m-5 5 5-5 5 5M4 20h16"
 };
 const metricColors:Record<string,string>={CPU:"var(--purple)",Memory:"var(--blue)",Download:"var(--cink-accent)",Upload:"var(--gold)"};
-const cardIcons:Record<string,string>={Cink:"details","Install Cink":"download","System resources":"activity",Updates:"restore","System diagnostics":"review"};
+const cardIcons:Record<string,string>={"Cink Stor":"details","Install Cink Stor":"download","System resources":"activity",Updates:"restore","System diagnostics":"review"};
 function Card({title,children}:{title:string;children:React.ReactNode}){return <Box className="app-details-card" borderWidth="1px" rounded="lg" p="4"><Stack gap="3">
  <Heading size="md" className="app-details-card-title"><span className="app-details-icon"><FeatureIcon name={cardIcons[title]}/></span>{title}</Heading>{children}</Stack></Box>}
 type UpdateResult={installed:string;latest:string;update_available:boolean;image:string|null};
@@ -50,14 +50,14 @@ function UpdatesCard(){
   try{setResult(await apiRequest<UpdateResult>("settings/check-updates","POST"))}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <Card title="Updates"><Text className="info-note">Check for a newer Cink release. Manage container updates in Dockhand or your Docker manager.</Text>
+ return <Card title="Updates"><Text className="info-note">Check for a newer Cink Stor release. Manage container updates in Dockhand or your Docker manager.</Text>
  <Flex gap="2" wrap="wrap"><Button variant="outline" disabled={busy} onClick={()=>void check()}>{busy?"Checking…":"Check for updates"}</Button>
  <Button asChild variant="outline" className="view-changelog-button"><a href="#changelog">View changelog</a></Button></Flex>
  {error&&<Text role="alert">{error}</Text>}
  {result&&<Box role="status"><Text>Installed {result.installed} · Latest {result.latest}</Text>
  <Text>{result.update_available?"Update available":"No newer release available"}</Text>
  {result.update_available&&<Box mt="2">
- <Text className="info-note">In Dockhand, check the container for updates, then update it. Keep the existing volumes and settings. Back up Cink and finish active transfers first.</Text>
+ <Text className="info-note">In Dockhand, check the container for updates, then update it. Keep the existing volumes and settings. Back up Cink Stor and finish active transfers first.</Text>
  {result.image&&<Box mt="2"><Text className="info-note">For automatic image checks, configure your manager to use</Text>
  <Text as="code" overflowWrap="anywhere">{result.image.split("@")[0]}:latest</Text>
  <Text fontSize="sm" mt="2">Verified release image</Text><Text as="code" overflowWrap="anywhere">{result.image}</Text></Box>}</Box>}
@@ -75,8 +75,8 @@ export function AppDetails() {
 
  return <Stack gap="4" className="app-details-cards">
  {message&&<Text role="alert">{message}</Text>}
- <Card title="Cink"><Text className="app-version">Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>
- <Card title="Install Cink"><Text className="info-note">Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</Text><Button alignSelf="start" data-install-pwa hidden>Install app</Button></Card>
+ <Card title="Cink Stor"><Text className="app-version">Version {details.version||"…"} · Schema {details.schema_version||"…"}</Text><Text color="fg.muted">{details.records?Object.entries(details.records).map(([k,v])=>v+" "+k).join(" · "):"Loading application details…"}</Text></Card>
+ <Card title="Install Cink Stor"><Text className="info-note">Use your browser's install option on a trusted HTTPS address. On iPhone or iPad, use Share → Add to Home Screen.</Text><Button alignSelf="start" data-install-pwa hidden>Install app</Button></Card>
  <Card title="System resources"><Box className="app-resource-grid" display="grid" gap="3">{[
  ["CPU",metrics.cpu_percent==null?"Sampling…":metrics.cpu_percent.toFixed(1)+"%"],
  ["Memory",bytes(metrics.memory_bytes)],["Download",bytes(metrics.network_received_per_second)+"/s"],["Upload",bytes(metrics.network_sent_per_second)+"/s"]

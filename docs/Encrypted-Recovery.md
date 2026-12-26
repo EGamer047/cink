@@ -13,7 +13,7 @@ backup passwords available after changing or resetting them.
 
 The format encrypts the recovery ZIP with a random AES-256-GCM key. RSA-3072
 OAEP wraps that key. The RSA private key is protected by a salted scrypt-derived
-key and AES-GCM. Cink stores only the public key and encrypted private key for
+key and AES-GCM. Cink Stor stores only the public key and encrypted private key for
 scheduled backups. The backup password is never stored. Changing it requires
 the old backup password and rotates the RSA key pair. Existing archives still
 require their original password, and cannot be recovered if that password is lost.
@@ -27,7 +27,7 @@ Login password changes and offline login resets leave the backup password and
 scheduled backups unchanged.
 
 Older ZIP recovery archives contain an unencrypted credential key. Downloading
-one from Cink wraps it in a new encrypted `.cink` archive using the configured
+one from Cink Stor wraps it in a new encrypted `.cink` archive using the configured
 backup password. The original file on the server remains unchanged and must be
 protected separately. Plaintext database-only exports are disabled.
 
@@ -37,7 +37,7 @@ archives remain readable using the password originally used to create them.
 
 ## Restore on a fresh installation
 
-1. Start a fresh Cink installation and complete the initial owner sign-in and
+1. Start a fresh Cink Stor installation and complete the initial owner sign-in and
    mandatory password change. Leave jobs, sources and saved directories empty.
 2. Configure a dedicated backup password in Settings. This enables recovery
    controls on the fresh installation. It can differ from the password used
@@ -55,7 +55,7 @@ and review the schedule after signing in.
 
 For an older unencrypted ZIP, extract `cink-backup.sqlite3` and
 `credential-key.txt` securely and use the legacy SQLite and key restore
-fields. A legacy ZIP downloaded through Cink can instead be restored directly
+fields. A legacy ZIP downloaded through Cink Stor can instead be restored directly
 after it has been wrapped as `.cink`. Sync files, mount definitions and host
 configuration must be restored separately.
 

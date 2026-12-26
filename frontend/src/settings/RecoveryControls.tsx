@@ -67,7 +67,7 @@ export function RecoveryControls({critical=true,mfa=false,clock}:{critical?:bool
  {message&&<Text role="status">{message}</Text>}
  {data.encryption_configured===false&&<Box role="alert" className="cink-backup-notice"><Text fontWeight="bold">Set up a backup password</Text><Text className="info-note">Create a dedicated password below to enable backups and restore. When restoring, you will also need the original archive password.</Text></Box>}
  <>
- <Text className="info-note">Schedule and manage encrypted recovery archives for your Cink database and credential key.</Text>
+ <Text className="info-note">Schedule and manage encrypted recovery archives for your Cink Stor database and credential key.</Text>
  <Box className="cink-backup-card"><Stack gap="2" className="backup-card-content backup-location-content"><Text fontWeight="bold" as="h3">Backup location</Text><code>{data.directory||"Unavailable"}</code><Text className="info-note">Keep the backup password used when an archive was created. You will need it to restore the archive.</Text></Stack></Box>
  {typeof data.encryption_configured==="boolean"&&<BackupPasswordControls configured={data.encryption_configured} critical={critical} mfa={mfa} onSaved={load}/>}
  <Box className="cink-backup-card"><Stack gap="3" className="backup-card-content backup-database-content"><Text fontWeight="bold" as="h3">Database recovery</Text>
@@ -84,7 +84,7 @@ export function RecoveryControls({critical=true,mfa=false,clock}:{critical?:bool
  {form.frequency==="monthly"&&<label>Day of month<Input type="number" required min={1} max={28} value={form.month_day??1} onChange={e=>change("month_day",Number(e.target.value))}/></label>}
  <label>Backup time<Input type="time" required value={form.time||"03:00"} onChange={e=>change("time",e.target.value)}/></label>
  <label>Archives to keep<Input type="number" required min={1} max={365} value={form.retention??7} onChange={e=>change("retention",Number(e.target.value))}/></label></Box>
- <small>Time zone · {data.timezone||"UTC"}</small><small className="info-note">Older Cink-generated archives are removed after a successful backup.</small>
+ <small>Time zone · {data.timezone||"UTC"}</small><small className="info-note">Older Cink Stor-generated archives are removed after a successful backup.</small>
  <Button alignSelf="start" type="submit" disabled={data.encryption_configured!==true}>Save backup settings</Button></Stack></Box></form>
  <Box className="cink-backup-card"><Stack gap="3" className="backup-card-content backup-archives-content"><div className="backup-archives-header"><Text fontWeight="bold" as="h3">Recovery archives</Text><div className="backup-archive-actions"><RefreshButton onClick={()=>void load()}/><Button className="settings-backup-primary" aria-label="Back up now" title="Back up now" disabled={data.encryption_configured!==true||working} onClick={backupNow}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16v13H4zM3 4h18v3H3zM9 12h6m-3-3v6"/></svg></Button></div></div>
  {data.last&&<Text>Last attempt · {stamp(data.last.time)} · {data.last.status}</Text>}

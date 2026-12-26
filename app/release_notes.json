@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.0.7.9",
+    "date": "2026-12-26",
+    "summary": "Cink Stor introduces the updated product identity across the application and documentation.",
+    "changes": {
+      "Branding": [
+        "Update the application name, interface and installation guidance to Cink Stor.",
+        "Update repository links to cink-stor while retaining existing container image and configuration identifiers for compatibility."
+      ],
+      "Compatibility": [
+        "Existing installations, data and configuration remain supported."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.8.1",
     "date": "2026-12-26",
     "summary": "Stabilization phase with safer recovery, faster refreshes and clearer sync navigation.",

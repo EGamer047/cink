@@ -1,4 +1,4 @@
-"""Build the editable Cink user guide from documented UI behavior."""
+"""Build the editable Cink Stor user guide from documented UI behavior."""
 from pathlib import Path
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
@@ -52,11 +52,11 @@ path_style.font.color.rgb = RGBColor.from_string('14776E')
 path_style.paragraph_format.space_after = Pt(8)
 header = sec.header.paragraphs[0]
 header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-header.add_run('CINK  /  USER GUIDE').font.color.rgb = RGBColor.from_string('14776E')
+header.add_run('CINK STOR  /  USER GUIDE').font.color.rgb = RGBColor.from_string('14776E')
 header.runs[0].font.size = Pt(9)
 foot = sec.footer.paragraphs[0]
 foot.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-foot.add_run('Cink User Guide  •  ')
+foot.add_run('Cink Stor User Guide  •  ')
 field = OxmlElement('w:fldSimple')
 field.set(qn('w:instr'), 'PAGE')
 foot._p.append(field)
@@ -143,8 +143,8 @@ def table(rows):
             cell.text = value
     t.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
 
-DOC.add_paragraph('CINK', 'Guide Note')
-DOC.add_heading('Cink User Guide', 0)
+DOC.add_paragraph('CINK STOR', 'Guide Note')
+DOC.add_heading('Cink Stor User Guide', 0)
 p('File synchronization, storage management and recovery')
 p('A practical guide for general users, network users and administrators.')
 p('Edition 1  •  December 2026', 'Guide Note')
@@ -163,15 +163,15 @@ table([
     ('7  Reference', 'Troubleshooting and safe practices'),
 ])
 h('Before you begin')
-p('Cink runs in your browser. Obtain the workspace address and sign-in details from your administrator. The screens in this guide use example data. Your available actions depend on your role, configured storage and application version.')
+p('Cink Stor runs in your browser. Obtain the workspace address and sign-in details from your administrator. The screens in this guide use example data. Your available actions depend on your role, configured storage and application version.')
 note('Screenshots show the desktop workspace. On smaller screens, open the navigation menu and scroll within dialogs as needed.')
 
-page('Administrator first-use setup', 'Use this checklist after the Cink instance has been deployed and the initial administrator credentials have been provided.')
+page('Administrator first-use setup', 'Use this checklist after the Cink Stor instance has been deployed and the initial administrator credentials have been provided.')
 note('Fresh installation only: the documented initial username is admin and the initial password is admin. Change the password immediately. Existing installations use their configured credentials.')
 steps('Open the workspace address and sign in with the initial administrator account. Complete the required password change. Choose a unique password.',
       'Open Settings → User Profile → Account security. Set up MFA with an authenticator, enter the verification code and securely store the one-time recovery codes.',
       'Open Settings → General. Select the application time zone, clock formats and automatic sign-out period. Save and check the displayed time.',
-      'Open Settings → Backups. Configure a dedicated backup password of at least 12 characters, different from the login password. Store it securely outside Cink.',
+      'Open Settings → Backups. Configure a dedicated backup password of at least 12 characters, different from the login password. Store it securely outside Cink Stor.',
       'Set an automatic backup schedule and retention if required. Create a recovery archive and retain a protected copy with its original password.')
 note('The backup password cannot be recovered or reset without the old password. Changing your login password does not change backup passwords. Restores replace account settings and require the original archive password.')
 
@@ -187,7 +187,7 @@ note('The initial credentials do not apply after the account has been changed. C
 page('Set up account security')
 pathbar('Settings → User Profile → Account security → Set up MFA')
 illustration('profile', 'User Profile and Account security. Enabled and disabled controls vary with your account.', 4.3)
-steps('Choose Set up MFA. Confirm your Cink password and follow the authenticator setup instructions.',
+steps('Choose Set up MFA. Confirm your Cink Stor password and follow the authenticator setup instructions.',
       'Enter the current six-digit code. Save the recovery codes securely and acknowledge that you have backed them up.',
       'Use Change password for future credential changes. Use Forget trusted devices when those devices should verify again.')
 
@@ -203,7 +203,7 @@ note('Test with disposable directories before enabling production schedules. A s
 
 page('1  Sign in and navigate')
 h('Sign in')
-steps('Open the Cink address supplied by your administrator.',
+steps('Open the Cink Stor address supplied by your administrator.',
       'Enter your username and password. If prompted, change your initial password.',
       'If authenticator MFA is enabled, enter the current code or an unused recovery code.',
       'Use the sign-out control in the header when finished, especially on a shared device.')
@@ -258,18 +258,18 @@ page('3  Sync modes')
 table([
     ('Mode', 'Behavior and when to use it'),
     ('Copy', 'Copies changes from source to destination. Destination-only files are kept. Use for one-direction delivery without cleanup.'),
-    ('Mirror', 'Copies changes and can move destination-only files to Cink Trash. Use when the destination should reflect the source. The guided flow requires a local destination.'),
+    ('Mirror', 'Copies changes and can move destination-only files to Cink Stor Trash. Use when the destination should reflect the source. The guided flow requires a local destination.'),
     ('Two-way', 'Shares changes between both writable directories. Missing files are restored from the other side; deletions are not propagated.'),
 ])
 h('Understand safety')
 p('Analyze a job before running it. Review planned transfers, skips, warnings and potential removals. Mirror blocks removals if the source has no eligible files, and a removal limit protects against large deletion plans. Verify mounts and filters before requesting an exception from an administrator.')
 h('Comparison and conflicts')
-p('Cink compares file metadata to determine changes. Content verification can read back staged transfers and compare checksums. Two-way conflict detection compares existing files. When both sides change, the source version wins and the previous destination version is preserved as a conflict copy. Review Preserved versions in run details.')
+p('Cink Stor compares file metadata to determine changes. Content verification can read back staged transfers and compare checksums. Two-way conflict detection compares existing files. When both sides change, the source version wins and the previous destination version is preserved as a conflict copy. Review Preserved versions in run details.')
 note('A metadata match may hide changes that preserve both size and modification time. Review transfer safety options and use content checking where available.')
 
 page('How comparison works')
-p('For one-way jobs, Cink uses file size and modification time and can retain synchronization state for remote destinations. Enable Compare local file contents to read equal-size local files when timestamps alone are insufficient. This adds disk activity.')
-p('For two-way jobs, Cink compares file content and the last shared baseline. If only one side changed, the changed version is copied to the other side. If both changed differently, or different versions exist without a baseline, the source wins and the destination version is preserved. A missing file is copied from the other side.')
+p('For one-way jobs, Cink Stor uses file size and modification time and can retain synchronization state for remote destinations. Enable Compare local file contents to read equal-size local files when timestamps alone are insufficient. This adds disk activity.')
+p('For two-way jobs, Cink Stor compares file content and the last shared baseline. If only one side changed, the changed version is copied to the other side. If both changed differently, or different versions exist without a baseline, the source wins and the destination version is preserved. A missing file is copied from the other side.')
 h('Review an example')
 table([
     ('Situation', 'Expected result'),
@@ -328,7 +328,7 @@ pathbar('Sync operations → Edit job → File filters')
 illustration('filter-settings', 'File filter fields for patterns, extensions and size limits.', 3.35)
 h('Choose limits')
 p('Simultaneous file transfers use additional connections and bandwidth. Maximum attempts and Retry delay control retry behavior for supported modes. Minimum free space reserves capacity at the destination. A transfer stops if the file and reserve cannot fit.')
-p('Verify transferred files reads staged data back and compares checksums before publishing. Cink Trash retention controls how long recovered run folders remain. Zero keeps them indefinitely. A positive value permits permanent cleanup after expiry, including files added inside those folders.')
+p('Verify transferred files reads staged data back and compares checksums before publishing. Cink Stor Trash retention controls how long recovered run folders remain. Zero keeps them indefinitely. A positive value permits permanent cleanup after expiry, including files added inside those folders.')
 h('Filter a job')
 steps('Expand File filters. Enter one include or exclude name or directory pattern per line.',
       'Optionally enter extensions and minimum or maximum size and age. Leave unused limits blank.',
@@ -364,7 +364,7 @@ steps('Open job details and expand Run after another job.',
       'Select the preceding job and save the dependency.',
       'Ensure the dependent job is enabled for automatic runs. A successful full sync of the preceding job can trigger it.',
       'Check run history to confirm the sequence. Analyses and individual file retries do not trigger dependencies.')
-p('Cink rejects circular dependencies. A job’s own schedule continues to apply independently.')
+p('Cink Stor rejects circular dependencies. A job’s own schedule continues to apply independently.')
 h('Reuse a template')
 steps('Open the advanced job form and choose Save as template. Give the template a meaningful name.',
       'Start a new job and select the template. Review the mode, options and directory selections.',
@@ -414,7 +414,7 @@ steps('Open User Profile to generate, upload or reset your profile image.',
       'Use Account security to change your credentials or sign out.',
       'To set up MFA, follow the authenticator instructions, enter a code and securely retain the recovery codes.',
       'Use the available security controls to disable MFA or forget trusted devices after verification.')
-note('Recovery codes are intended for one-time use. Keep them somewhere secure outside Cink.')
+note('Recovery codes are intended for one-time use. Keep them somewhere secure outside Cink Stor.')
 
 page('Administrator settings')
 h('General and appearance')
@@ -492,7 +492,7 @@ settings_figure('Application logs', 'Settings → Logs',
      'Choose All activity, Application, Sync runs or Errors from Type.',
      'Review matching entries. Use Details for a run and the page controls when results span multiple pages.'])
 
-settings_figure('Application information', 'Settings → App details → Cink / System resources / Updates',
+settings_figure('Application information', 'Settings → App details → Cink Stor / System resources / Updates',
     'app-details', 'Version, install guidance, resource usage and update controls.',
     ['Review the version and schema, record counts, and resource metrics.',
      'Use the browser install option on a trusted HTTPS address when available.',
@@ -514,13 +514,13 @@ settings_figure('Backup password', 'Settings → Backups → Backup password',
     'backup-password-settings', 'Backup encryption status and password control. The backup location is redacted.',
     ['Select Set up backup password if encryption is not configured.',
      'Enter and confirm a dedicated password of at least 12 characters. Complete identity verification when required.',
-     'Save it securely outside Cink. When changing it later, enter the current backup password too.'],
+     'Save it securely outside Cink Stor. When changing it later, enter the current backup password too.'],
     'The password used to create each archive is required to restore that archive.')
 
 settings_figure('Changing a backup password', 'Settings → Backups → Backup password → Change backup password',
     'backup-password', 'Change dialog for an already configured backup password.',
     ['Enter the current backup password.',
-     'Enter and confirm the new password. Supply the Cink login password and MFA code if requested.',
+     'Enter and confirm the new password. Supply the Cink Stor login password and MFA code if requested.',
      'Save the new password and retain the old one for existing archives.'])
 
 settings_figure('Automatic backup schedule', 'Settings → Backups → Automatic schedule',
@@ -580,9 +580,9 @@ h('Safe working checklist')
 p('Before a sync, confirm both paths, mode and available space. Analyze after changing filters or schedules. Before restoring or deleting, check the target and retain a verified backup. Use disposable test directories when learning unfamiliar controls.')
 note('If an issue persists, record the job name, run time, status and relevant log message. Remove passwords, tokens and private paths before sharing diagnostics.')
 
-DOC.core_properties.title = 'Cink User Guide'
+DOC.core_properties.title = 'Cink Stor User Guide'
 DOC.core_properties.subject = 'Role-based application and synchronization guide'
-DOC.core_properties.author = 'Cink'
+DOC.core_properties.author = 'Cink Stor'
 out = ROOT / 'docs' / 'Cink-User-Guide.docx'
 DOC.save(out)
 print(out)

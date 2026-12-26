@@ -648,7 +648,7 @@ async def lifespan(app):
         EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.8.1", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink Stor", version="1.0.7.9", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -1145,7 +1145,7 @@ def send_notice(provider,config,message):
     if provider=='telegram':
         response=requests.post('https://api.telegram.org/bot'+config['token']+'/sendMessage',json={'chat_id':config['target'],'text':message},timeout=10,allow_redirects=False)
     else:
-        response=requests.post(config['url'].rstrip('/')+'/message',headers={'X-Gotify-Key':config['token']},json={'title':'Cink','message':message},timeout=10,allow_redirects=False)
+        response=requests.post(config['url'].rstrip('/')+'/message',headers={'X-Gotify-Key':config['token']},json={'title':'Cink Stor','message':message},timeout=10,allow_redirects=False)
     if not 200 <= response.status_code < 300: raise ValueError('Notification delivery failed')
     if provider == 'telegram' and response.json().get('ok') is False:
         raise ValueError('Telegram rejected the notification')
@@ -1166,7 +1166,7 @@ def format_run_notice(name,status,run):
         unit+=1
     titles={'success':'✅ Sync completed','analyzed':'🔎 Analysis completed',
             'error':'❌ Sync or analysis failed','cancelled':'⚠️ Run cancelled'}
-    lines=[titles.get(status,'Cink run'),'',f'📁 Job: {name}',f'⏱ Duration: {duration}']
+    lines=[titles.get(status,'Cink Stor run'),'',f'📁 Job: {name}',f'⏱ Duration: {duration}']
     if status in ('success','analyzed'):
         if status=='success':
             elapsed=progress.get('transfer_seconds') or (max(0,(run['end'] or run['start'])-run['start']) if run else 0)
@@ -1705,9 +1705,9 @@ def clean_expired_trash():
     finally:
         FILESYSTEM.release()
     if removed:
-        event("info", f"Expired Cink Trash removed for {removed} sync runs.")
+        event("info", f"Expired Cink Stor Trash removed for {removed} sync runs.")
     if failures:
-        event("error", f"Cink Trash cleanup could not process {failures} runs. Check destination permissions.")
+        event("error", f"Cink Stor Trash cleanup could not process {failures} runs. Check destination permissions.")
 
 def refresh_schedule():
     with SCHEDULE_LOCK:
@@ -2379,7 +2379,7 @@ def cancel_job(jid):
     e.set()
     with db() as c:
         row=c.execute("SELECT name FROM jobs WHERE id=?", (jid,)).fetchone()
-    event('info',f'Stop requested for “{row["name"] if row else "Cink job"}”.')
+    event('info',f'Stop requested for “{row["name"] if row else "Cink Stor job"}”.')
     return {'status':'cancelling'}
 @app.post('/api/jobs/{jid}/duplicate')
 def duplicate_job(jid):
@@ -2673,7 +2673,7 @@ def notice_types(data:NoticeTypes):
 def test_notice(provider:str):
     if provider not in ('telegram','gotify'): raise HTTPException(404,'Unknown integration')
     config=notification_config().get(provider,{})
-    try: send_notice(provider,config,'Cink notification test')
+    try: send_notice(provider,config,'Cink Stor notification test')
     except Exception: raise HTTPException(400,'Notification delivery failed. Check the saved configuration.')
     event('info',provider+' test notification sent')
     return {'status':'sent'}
@@ -2705,7 +2705,7 @@ def application_details():
         schema = c.execute("PRAGMA user_version").fetchone()[0]
         counts = {table: c.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                   for table in ("jobs", "runs", "connections", "directories")}
-    return {'name':'Cink','version':app.version,'update_check_available':True,
+    return {'name':'Cink Stor','version':app.version,'update_check_available':True,
             'update_install_available':False,
             'schema_version':schema,'records':counts,'disk':{'total':usage.total,'used':usage.used,'free':usage.free}}
 
@@ -3107,8 +3107,8 @@ def check_updates():
         newer=version_tuple(latest)>version_tuple(app.version)
     except PublicReleaseError as exc:
         if exc.status in (401, 403, 404):
-            raise HTTPException(502, 'Public GHCR release metadata is unavailable. The Cink package may be private or its signed release metadata has not been published yet.') from None
-        raise HTTPException(502, 'The public release channel is unavailable. Check internet access and that the Cink GHCR package and release metadata are public.') from None
+            raise HTTPException(502, 'Public GHCR release metadata is unavailable. The Cink Stor package may be private or its signed release metadata has not been published yet.') from None
+        raise HTTPException(502, 'The public release channel is unavailable. Check internet access and that the Cink Stor GHCR package and release metadata are public.') from None
     except HTTPError as exc:
         if exc.code in (401, 403, 404):
             raise HTTPException(502, 'GitHub denied access to release metadata. Check repository access, token permissions and API rate limits.') from None

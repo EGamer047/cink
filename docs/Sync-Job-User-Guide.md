@@ -15,7 +15,7 @@ Open **Sync operations → New sync job**. The full form lets you choose directo
 
 Choose separate locations that do not contain each other. Access depends on your account permissions and the availability of the storage. If a directory is missing, check its connection or mount and ask an administrator about access. Use Tab to move between controls, arrow keys to move through directory results, Enter to select and Escape to close the picker.
 
-One-way sync can replace a destination file when the source changes. For a local destination, Cink preserves a detected destination edit as a conflict copy before replacing it. Review the run details and conflict browser if a conflict is reported. Keep independent backups of important files.
+One-way sync can replace a destination file when the source changes. For a local destination, Cink Stor preserves a detected destination edit as a conflict copy before replacing it. Review the run details and conflict browser if a conflict is reported. Keep independent backups of important files.
 
 ## Sync settings and transfer safety
 
@@ -31,7 +31,7 @@ One-way sync can replace a destination file when the source changes. For a local
 | Maximum attempts | One-way transfer attempts before reporting failure. Default 3; range 1–8. |
 | Retry delay in seconds | Delay used for retrying a failed one-way transfer. Default 1 second; range 1–60. |
 | Minimum free space (MiB) | Reserves space when checking whether a transfer fits. Default 0; range 0–1,048,576. A transfer stops if the file and reserve cannot fit. One MiB is 1,048,576 bytes. |
-| Cink Trash retention in days | Zero (default) keeps recovery folders indefinitely. A positive value, up to 3,650 days, allows hourly cleanup to permanently delete expired run folders, including files added to them. Available with one-way jobs and a local destination. |
+| Cink Stor Trash retention in days | Zero (default) keeps recovery folders indefinitely. A positive value, up to 3,650 days, allows hourly cleanup to permanently delete expired run folders, including files added to them. Available with one-way jobs and a local destination. |
 | Mirror · Remove destination-only files | Off by default. Moves matching destination-only files into `.cink-trash` on a local destination. An empty source can move all matching files. Hidden files, conflict copies and folders stay in place. Analyze first and review the confirmation when saving. Mirror cannot use a remote destination or two-way mode. |
 
 Enabling Trash cleanup prompts for confirmation. Keep retention at zero if you need recovery folders preserved until you review them. Two-way mode has no Mirror, Trash cleanup or monitoring controls.
@@ -94,7 +94,7 @@ See [Sync job access](Sync-Job-Access.md) for permission details and [Mirror saf
 
 **Weekly media copy:** Select One-way sync, choose a media source and a separate backup destination, leave Mirror off, and keep transfer verification on. Enable automatic runs, select Weekly, choose the weekday and time, and review the summary. Add `mp4, mkv` under Extensions if only those types should be copied.
 
-**Local mirror with recovery:** Choose separate local folders, enable Mirror, and leave retention at zero until you decide how long recovery copies should remain. Analyze an example with disposable files before running it. Destination-only matching files move to Cink Trash; setting retention later can permanently remove expired recovery folders.
+**Local mirror with recovery:** Choose separate local folders, enable Mirror, and leave retention at zero until you decide how long recovery copies should remain. Analyze an example with disposable files before running it. Destination-only matching files move to Cink Stor Trash; setting retention later can permanently remove expired recovery folders.
 
 **Shared folders:** Select Two-way sync and two writable directories. Review the Location A and Location B paths and select the conflict policy for simultaneous changes. Begin with disposable copies and inspect the conflict result before using important files.
 ## Finding sync jobs

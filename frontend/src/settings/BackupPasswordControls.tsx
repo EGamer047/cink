@@ -43,7 +43,7 @@ export function BackupPasswordControls({configured,mfa,critical,onSaved}:{config
     <PasswordField label="New backup password" name="new_password" autoComplete="new-password" value={password} set={setPassword}/>
     <PasswordField label="Confirm backup password" name="confirm_password" autoComplete="new-password" value={confirm} set={setConfirm}/>
     <PasswordStrength value={password} confirm={confirm}/>
-    {critical&&<><PasswordField label="Current Cink login password" name="password" value={owner} set={setOwner}/>
+    {critical&&<><PasswordField label="Current Cink Stor login password" name="password" value={owner} set={setOwner}/>
     {mfa&&<label>Authenticator or recovery code<Input autoComplete="one-time-code" required value={code} onChange={e=>setCode(e.target.value)}/></label>}</>}
     {error&&<Text role="alert">{error}</Text>}
     <footer className="settings-recovery-dialog-footer"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button type="submit" disabled={busy}>{busy?"Saving…":"Save backup password"}</Button></footer>
