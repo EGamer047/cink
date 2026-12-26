@@ -792,7 +792,7 @@ try {
     }).observe(document,{subtree:true,childList:true});
   `});
   await command("Page.navigate",{url:url+"/ui/settings"});
-  await wait(()=>evaluate("document.body.innerText.includes('Manage your Cink account and sign-in security.')"));
+  await wait(()=>evaluate("document.body.innerText.includes('Manage your Cink Stor account and sign-in security.')"));
   await sleep(1500);
   assert.deepEqual(await evaluate("window.__roleLeaks"),[]);
   assert.equal(await evaluate("[...document.querySelectorAll('.react-settings-tabs button')].map(b=>b.textContent).join(',')"),"User Profile,Theme");
