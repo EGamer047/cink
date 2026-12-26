@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-The editor records one combination at a time. Hold modifiers and press the final key, such as `Alt+Shift+N`. For navigation prefixes, hold the first key and press the second, such as `G+D`. Keep the prefix held to use another action. Previously saved sequences remain supported. Browser and operating-system shortcuts may be intercepted before Cink receives them.
+The editor records one combination at a time. Hold modifiers and press the final key, such as `Alt+Shift+N`. For navigation prefixes, hold the first key and press the second, such as `G+D`. Keep the prefix held to use another action. Previously saved sequences remain supported. Browser and operating-system shortcuts may be intercepted before Cink Stor receives them.
 
 ## Shortcut hints
 
@@ -34,7 +34,7 @@ Open Workspace tools → Configure shortcuts on desktop or tablet to customize b
 
 Hold the first key while pressing the second key. For focused sync jobs, Tab to the job row first. Review shortcuts open the job details and focus the relevant action without executing it. File copy, cut, paste and deletion require the applicable selection or clipboard state.
 
-Global search also accepts Ctrl/Meta+K and Ctrl/Meta+Shift+K while its default is in use. Browser and operating-system shortcuts may be intercepted before reaching Cink. Actions are limited by role and available interface features.
+Global search also accepts Ctrl/Meta+K and Ctrl/Meta+Shift+K while its default is in use. Browser and operating-system shortcuts may be intercepted before reaching Cink Stor. Actions are limited by role and available interface features.
 
 ## Navigation
 

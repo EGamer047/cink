@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Cink",
-  "short_name": "Cink",
-  "description": "Manage file synchronization and storage with Cink.",
+  "name": "Cink Stor",
+  "short_name": "Cink Stor",
+  "description": "Manage file synchronization and storage with Cink Stor.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -31,7 +31,7 @@ def initialize(path, cipher):
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise RuntimeError("Database requires a newer Cink release.")
+            raise RuntimeError("Database requires a newer Cink Stor release.")
         if version == 0:
             for statement in TABLES:
                 connection.execute(statement)

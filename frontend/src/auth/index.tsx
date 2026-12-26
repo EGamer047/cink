@@ -49,7 +49,7 @@ export function AuthGate({children}:{children:ReactNode}) {
  const logout=useCallback(async(message="")=>{
   try {await apiRequest("auth/logout","POST");announceNoticeSession();lock(message);} catch {lock("Sign-out could not reach the server. Your session may still be active. Reconnect and sign out again.");}
  },[lock]);
- useEffect(()=>{apiRequest<Session>("auth/session").then(setSession).catch(()=>lock("Could not reach Cink."));},[lock]);
+ useEffect(()=>{apiRequest<Session>("auth/session").then(setSession).catch(()=>lock("Could not reach Cink Stor."));},[lock]);
  useEffect(()=>{
   const expired=()=>lock("Your session has expired. Sign in again.");
   const signout=()=>{void logout().catch(()=>{});};
@@ -98,7 +98,7 @@ export function AuthGate({children}:{children:ReactNode}) {
    setNewPassword("");setSession(resolved);
   }catch(err){setError((err as Error).message);}finally{setBusy(false);}
  }
- if(!session)return <Box p="6">Loading Cink…</Box>;
+ if(!session)return <Box p="6">Loading Cink Stor…</Box>;
  if(session.authenticated&&!session.must_change&&session.force_mfa&&!session.mfa_enabled)return <RequiredMfa password={loginPassword.current} onDone={next=>{loginPassword.current="";setSession(next)}} onLogout={()=>void logout()}/>;
  if(session.authenticated&&!session.must_change){
   if(!themeReady)return <Box p="6">Loading workspace…</Box>;
@@ -114,9 +114,9 @@ export function AuthGate({children}:{children:ReactNode}) {
  return <Flex minH="100vh" align="center" justify="center" p="4">
   <Box className="auth-card" width="full" maxW="460px" borderWidth="1px" borderColor="border" bg="bg.panel" borderRadius="xl" p="6">
    <Stack gap="4">
-    <Flex align="center" gap="3"><img src="/static/cink.svg" width="42" alt=""/><Heading size="lg">Cink</Heading></Flex>
+    <Flex align="center" gap="3"><img src="/static/cink.svg" width="42" alt=""/><Heading size="lg">Cink Stor</Heading></Flex>
     <Heading size="xl">{change?"Change your password":mfa?"Verify your sign in":"Sign in"}</Heading>
-    <Text color="fg.muted">{change?"Choose a new password to continue.":mfa?"Enter an authenticator or recovery code.":"Sign in to manage your Cink workspace."}</Text>
+    <Text color="fg.muted">{change?"Choose a new password to continue.":mfa?"Enter an authenticator or recovery code.":"Sign in to manage your Cink Stor workspace."}</Text>
     {restored&&!change&&!mfa&&<div className="restore-account-warning" role="status"><b>Backup restored</b><p>Sign in with the username and password from the backup. Use its MFA method if prompted. The account created during fresh setup has been replaced.</p></div>}
     <form key={mode} onSubmit={submit}><Stack gap="3">
      {!mfa&&<label>Username<Input name="username" defaultValue={session.username||""} autoComplete="username" required autoFocus/> </label>}
@@ -140,7 +140,7 @@ function RequiredMfa({password,onDone,onLogout}:{password:string;onDone:(s:Sessi
  async function start(){try{setError("");setSetup(await apiRequest("auth/mfa/setup","POST",{password:current}));}catch(e){setError((e as Error).message)}}
  async function confirm(e:FormEvent<HTMLFormElement>){e.preventDefault();try{const code=new FormData(e.currentTarget).get("code");const result=await apiRequest<{recovery_codes:string[]}>("auth/mfa/confirm","POST",{code});setCodes(result.recovery_codes)}catch(e){setError((e as Error).message)}}
  return <Flex minH="100vh" align="center" justify="center" p="4"><Box className="auth-card" width="full" maxW="540px" p="6"><Stack gap="4">
- <Flex align="center" gap="3"><img src="/static/cink.svg" width="42" alt=""/><Heading size="lg">Cink</Heading></Flex>
+ <Flex align="center" gap="3"><img src="/static/cink.svg" width="42" alt=""/><Heading size="lg">Cink Stor</Heading></Flex>
  <Heading size="xl">{codes?"Save your recovery codes":"Set up MFA"}</Heading><Text color="fg.muted">{codes?"Keep these codes somewhere safe before continuing.":"Your administrator requires authenticator setup before you can continue."}</Text>
  {!setup&&<>{!password&&<label>Current password<Input type="password" value={current} onChange={e=>setCurrent(e.target.value)} autoComplete="current-password"/></label>}<Button onClick={()=>void start()}>Set up authenticator</Button></>}
  {setup&&!codes&&<><MfaSetupGuide qr={setup.qr} secret={setup.secret}/><form onSubmit={confirm}><Stack gap="3"><label>Six-digit code<Input name="code" required pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code"/></label><Button type="submit">Verify</Button></Stack></form></>}

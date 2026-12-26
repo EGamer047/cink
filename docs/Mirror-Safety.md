@@ -1,6 +1,6 @@
 # Mirror removal safeguard
 
-Mirror stops before moving destination-only files to Cink Trash when the planned removal count exceeds 100. Analyze still reports the plan and the warning. Review the source mount and connection before changing the limit.
+Mirror stops before moving destination-only files to Cink Stor Trash when the planned removal count exceeds 100. Analyze still reports the plan and the warning. Review the source mount and connection before changing the limit.
 
 Set `CINK_MIRROR_MAX_REMOVALS` in the application container environment to a positive integer to adjust the limit. Recreate the application container after changing the environment. Invalid values fail closed. Raising the limit permits larger automatic removals on subsequent runs.
 

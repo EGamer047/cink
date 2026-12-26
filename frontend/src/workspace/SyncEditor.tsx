@@ -108,8 +108,8 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
       if(form.enabled&&["minutes","hours"].includes(mode)&&(!Number.isInteger(Number(form.every))||Number(form.every)<1||Number(form.every)>(mode==="hours"?24:59)))throw Error("Enter a valid repeat interval.");
       const cron=expression(form);
       if(form.enabled&&String(cron).trim().split(/\s+/).length!==5)throw Error("Enter all five cron fields.");
-      if(form.delete_extras&&!two&&!await confirmChange("Save mirror job?","Manual and scheduled runs will remove destination-only files, including files Cink never copied. Recover them from .cink-trash. An empty source can remove all matching files."))return;
-      if(form.trash_retention_days>0&&form.trash_retention_days!==(job?.trash_retention_days||0)&&!await confirmChange("Enable automatic Trash cleanup?","Expired Cink Trash run folders will be permanently deleted, including anything added inside them."))return;
+      if(form.delete_extras&&!two&&!await confirmChange("Save mirror job?","Manual and scheduled runs will remove destination-only files, including files Cink Stor never copied. Recover them from .cink-trash. An empty source can remove all matching files."))return;
+      if(form.trash_retention_days>0&&form.trash_retention_days!==(job?.trash_retention_days||0)&&!await confirmChange("Enable automatic Trash cleanup?","Expired Cink Stor Trash run folders will be permanently deleted, including anything added inside them."))return;
       setBusy(true);
       const payload={...form,name:form.name.trim(),source_type:a.remote?"connection":"local",source_connection:a.remote||null,source_mount:a.mount||null,
         source_directory:a.id||null,source_path:ap,dest_directory:b.id||null,dest_mount:b.mount||"",dest_connection:b.remote||null,dest_path:bp,
@@ -153,7 +153,7 @@ export function SyncEditor({job,initial,onClose,onSaved,timezone="UTC"}:{job:Row
     {field("Retry delay in seconds","retry_delay","number",1,60)}</>}
     {field("Minimum free space (MiB)","reserve_mib","number",0,1048576)}
     <small className="info-note">Transfers stop when the destination cannot accommodate the file and reserved space.</small>
-    {form.sync_mode!=="two_way"&&<>{field("Cink Trash retention in days","trash_retention_days","number",0,3650)}
+    {form.sync_mode!=="two_way"&&<>{field("Cink Stor Trash retention in days","trash_retention_days","number",0,3650)}
     <small className="info-note">Zero keeps recovery folders indefinitely. Positive values permanently delete expired run folders, including anything added inside them. Cleanup checks hourly.</small>
     </>}
     {form.sync_mode!=="two_way"&&check("Mirror · Remove destination-only files","delete_extras")}

@@ -1,16 +1,16 @@
-# Cink
+# Cink Stor
 
-**Self-hosted file synchronization and file management.** Run Cink on a Raspberry Pi, Linux server or Docker host to manage local and remote transfers from a responsive React workspace.
+**Self-hosted file synchronization and file management.** Run Cink Stor on a Raspberry Pi, Linux server or Docker host to manage local and remote transfers from a responsive React workspace.
 
-Cink combines scheduled jobs, a file manager, access controls, encrypted recovery archives and operational monitoring in one service.
+Cink Stor combines scheduled jobs, a file manager, access controls, encrypted recovery archives and operational monitoring in one service.
 
 ## Quick start
 
 Install Docker with the Compose plugin, then clone the repository using an account with access:
 
 ```sh
-git clone https://github.com/EGamer047/cink.git
-cd cink
+git clone https://github.com/EGamer047/cink-stor.git
+cd cink-stor
 cp .env.example .env
 mkdir -p secrets data/media data/downloads
 ```
@@ -111,7 +111,7 @@ The workflow illustrations below show individual controls and dialogs. Layouts c
 | Mode | Behavior |
 | --- | --- |
 | Copy | Copies new or changed files to the destination and keeps destination-only files. |
-| Mirror | Copies changes and moves matching destination-only files to local Cink Trash. Opt in per job and review Analyze first. |
+| Mirror | Copies changes and moves matching destination-only files to local Cink Stor Trash. Opt in per job and review Analyze first. |
 | Two-way | Shares changes across compatible local, SFTP, SMB and WebDAV folders. Conflicts preserve a version for recovery. |
 
 - Run manually, on an interval or cron schedule, or use a preceding job to trigger dependent jobs after a successful full sync.
@@ -120,11 +120,11 @@ The workflow illustrations below show individual controls and dialogs. Layouts c
 - Monitor local source folders with a configurable quiet period. See [folder monitoring](docs/Folder-Monitoring.md) for event and polling behavior.
 - Cancel active runs, inspect run history, review configuration changes and use the local recovery and conflict browsers where available.
 
-**Review destructive behavior carefully.** Mirror can move files that Cink never copied. Confirm the source is mounted and use a dedicated destination. Trash is stored under `.cink-trash/<run-id>/` and consumes disk space until removed. Two-way mode restores a file deleted on one side from the other; it does not propagate deletions or renames. FTP/FTPS are available for one-way sources.
+**Review destructive behavior carefully.** Mirror can move files that Cink Stor never copied. Confirm the source is mounted and use a dedicated destination. Trash is stored under `.cink-trash/<run-id>/` and consumes disk space until removed. Two-way mode restores a file deleted on one side from the other; it does not propagate deletions or renames. FTP/FTPS are available for one-way sources.
 
 ## Access control
 
-Cink has three account roles:
+Cink Stor has three account roles:
 
 | Role | Workspace access |
 | --- | --- |
@@ -146,7 +146,7 @@ The Compose service runs as UID/GID `10001` by default, with a read-only root fi
 | --- | --- |
 | `APP_BIND`, `APP_PORT` | Host address and port; defaults to loopback and 8080 |
 | `MEDIA_HOST_PATH`, `DOWNLOADS_HOST_PATH` | Host directories mounted at `/mnt/media` and `/mnt/downloads` |
-| `CINK_SYNC_MOUNTS` | Comma-separated container paths available to Cink |
+| `CINK_SYNC_MOUNTS` | Comma-separated container paths available to Cink Stor |
 | `CREDENTIAL_KEY_HOST_PATH` | Host file containing the Fernet credential key |
 | `CINK_UID`, `CINK_GID` | Container identity; match host filesystem permissions |
 | `TZ` | Container timezone; the saved application timezone controls schedules |
@@ -164,7 +164,7 @@ services:
 
 Add `/mnt/archive` to `CINK_SYNC_MOUNTS` in `.env`, ensure permissions are correct, then recreate the service after active transfers finish. Avoid exposing the same directory through multiple mount aliases.
 
-For trusted LAN access, set `APP_BIND` to the host's LAN address and restrict access with a firewall. For network use, configure a trusted HTTPS reverse proxy, set `CINK_SECURE_COOKIE=true`, set the hostname allowlist and trust only the immediate proxy addresses. See [HTTPS and mobile installation](HTTPS-and-Mobile-Install.md) for proxy configuration and installing Cink as a web app.
+For trusted LAN access, set `APP_BIND` to the host's LAN address and restrict access with a firewall. For network use, configure a trusted HTTPS reverse proxy, set `CINK_SECURE_COOKIE=true`, set the hostname allowlist and trust only the immediate proxy addresses. See [HTTPS and mobile installation](HTTPS-and-Mobile-Install.md) for proxy configuration and installing Cink Stor as a web app.
 
 ### Published images and updates
 
@@ -242,4 +242,4 @@ In `frontend`, run `pnpm run typecheck`, `pnpm run lint` and `pnpm run test`. Se
 - [Project handover](docs/Project-Handover.md)
 - [Security and architecture](Architecture-and-Threat-Model.md)
 
-Cink is developed with AI-assisted tools, with human direction and review.
+Cink Stor is developed with AI-assisted tools, with human direction and review.

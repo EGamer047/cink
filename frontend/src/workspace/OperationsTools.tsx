@@ -119,7 +119,7 @@ export function RecoveryBrowser() {
    {loading?<p role="status">Loading folder…</p>:error?null:!items.length?<p>This folder is empty.</p>:<ul className="tool-list recovery-list">{items.map(i=>{const p=path?path+"/"+i.name:i.name;return <li key={i.name}>
     {i.is_directory?<button onClick={()=>setPath(p)}><span className="feature-symbol"><FeatureIcon name="folder"/></span><span className="tool-file-name">{i.name}</span><span className="recovery-open">Open ›</span></button>:<div className="tool-item"><span className="feature-symbol"><FeatureIcon name="file"/></span><span className="tool-file-name">{i.name}</span><button onClick={()=>setConfirm(p)}>Restore</button></div>}
    </li>})}</ul>}</>:
-  <><p className="info-note">Browse files moved into Cink Trash by recent local Mirror runs.</p>
+  <><p className="info-note">Browse files moved into Cink Stor Trash by recent local Mirror runs.</p>
    {loading?<p role="status">Loading recoverable runs…</p>:error?null:!runs.length?<p>No recoverable runs found.</p>:<ul className="tool-list recovery-list">{runs.map(r=><li key={r.id}><button onClick={()=>{setRun(r.id);setPath("")}}><span className="feature-symbol" data-kind="backup"><FeatureIcon name="folder"/></span><span className="tool-file-name"><b>{r.name}</b><small>{displayTimestamp(new Date(r.start*1000))}</small></span><span className="recovery-open">Open ›</span></button></li>)}</ul>}</>}
   </div></Modal>}</>;
 }

@@ -31,7 +31,7 @@ def main():
         if exc.code != 404:
             raise
         api("/git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": os.environ["GITHUB_SHA"]})
-    data = {"message": "Publish signed Cink release metadata",
+    data = {"message": "Publish signed Cink Stor release metadata",
             "branch": branch, "content": base64.b64encode(Path(sys.argv[1]).read_bytes()).decode()}
     try:
         data["sha"] = api("/contents/latest.json?ref=" + branch)["sha"]

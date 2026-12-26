@@ -38,8 +38,8 @@ export function Logs() {
 }
 
 export function friendlyEvent(message:string,jobs:{id:string;name:string}[]) {
- const old=message.match(/^Cink ([a-f0-9]{8}) (.+)$/i);
- if(!old)return message.replace("Application started","Cink service started.");
+ const old=message.match(/^Cink(?: Stor)? ([a-f0-9]{8}) (.+)$/i);
+ if(!old)return message.replace("Application started","Cink Stor service started.");
  const name=jobs.find(j=>j.id.startsWith(old[1]))?.name||"Deleted sync job";
  const action=old[2].replace("finished: success","completed").replace("finished: error","failed")
   .replace("started sync","sync started").replace("started analysis","analysis started");
