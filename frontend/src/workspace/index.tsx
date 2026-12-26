@@ -1,4 +1,8 @@
 import {RunSpeedGraph} from "./RunSpeedGraph";
+import {selectJobPage} from "./jobList";
+import {JobListPages} from "./JobListPages";
+import {usePolling} from "./polling";
+import {DASHBOARD_INITIAL_WAIT_MS,dashboardLoadingState} from "./dashboardLoading";
 import {useTourSample} from "../onboarding/tourSample";
 import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
@@ -23,14 +27,14 @@ import { JobNoticeControl } from "./JobNoticeControl";
 import { JobRevisions } from "./JobRevisions";
 import { requestPageAction, listenPageAction } from "../pageActions"
 import { notify } from "../notifications"
-import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
+import { DashboardCharts, ChartTooltips, smoothPath, closedAreaPath } from "./DashboardCharts"
 import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
 import { ConflictOutcomes } from "./ConflictOutcomes"
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
 import {HeaderTools} from "./HeaderTools";
 import {arrowFocus,useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {releasePresentation,withPresentationTimeout} from "../onboarding/presentation";
-import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
+import { Box, Button, Flex, Heading, Input, Text, Stack } from "@chakra-ui/react"
 
 type Job = { id:string; name:string; enabled:boolean; sync_mode?:string; delete_extras?:boolean; next_run?:string; interval?:number; [key:string]:unknown }
 type Run = { id:string; job_id:string; status:string; start:number|string }
@@ -62,6 +66,7 @@ const icons:Record<string,string>={
  settings:"M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9zM13 16h4v4h-4z"
 };
 const request = apiRequest
+const pollRequest = <T,>(route:string,signal:AbortSignal)=>apiRequest<T>(route,"GET",undefined,signal)
 function Icon({path,color}:{path:string;color?:string}) {
  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={color?{color}:undefined}><path d={path}/></svg>
 }
@@ -157,7 +162,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
  const shortcuts=useKeyboardShortcuts({role,enabledPages,current,toggleSidebar:menu});
  const title=current==="users"?"User management":pages.find(p=>p[0]===current)?.[1]||"Dashboard";
  return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
-  <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
+  <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" height="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
    <nav aria-label="Workspace" onKeyDown={e=>arrowFocus(e,"a[href]")}>{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
    <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig?.timezone||"Loading time zone…"}</small>{version&&<small>Cink v{version}</small>}</footer>
   </aside>
@@ -175,9 +180,13 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
 }
 function Card({children,id}:{children:ReactNode;id?:string}) {return <article id={id}>{children}</article>}
 function useWorkspace() {
- const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState("")
- const refresh=()=>Promise.all([request<Job[]>("jobs"),request<Status>("status")]).then(([j,s])=>{setJobs(j);setStatus(s);setError("")}).catch(e=>setError(e.message))
- useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),5000);return()=>clearInterval(t)},[])
+ const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState(""),[loaded,setLoaded]=useState(false)
+ const refresh=usePolling(async signal=>{
+  const [jobsResult,statusResult]=await Promise.allSettled([pollRequest<Job[]>("jobs",signal),pollRequest<Status>("status",signal)]);
+  if(jobsResult.status==="rejected")throw jobsResult.reason;
+  if(statusResult.status==="rejected")throw statusResult.reason;
+  return [jobsResult.value,statusResult.value] as const;
+ },([j,s])=>{setJobs(j);setStatus(s);setError("");setLoaded(true)},e=>{setError(e.message);setLoaded(true)},5000)
  async function action(job:Job,kind:string) {
   if(job.delete_extras&&(kind==="run"||kind==="toggle"&&!job.enabled)){
    if(!await confirmJob(kind==="run"?"Run mirror?":"Enable scheduled mirror?","Mirror moves destination-only files in "+String(job.dest_path||"/")+" to .cink-trash. Use Analyze to preview removals."))return false;
@@ -191,33 +200,47 @@ function useWorkspace() {
    notify(({run:"Sync requested.",analyze:"Analysis requested.",cancel:"Stopping the run.",duplicate:"Sync job duplicated. Its schedule is paused.",reset:"Sync state reset.",toggle:job.enabled?"Automatic sync paused.":"Automatic sync enabled.",delete:"Sync job deleted."} as Record<string,string>)[kind]||"Sync job action requested.",kind==="cancel"?"warning":"success");await refresh();return true
   }catch(e){setError((e as Error).message);notify("Sync job action failed.","error");return false}
  }
- return {jobs,status,error,action,refresh}
+ return {jobs,status,error,action,refresh,loaded}
 }
 export function Dashboard() {
- const {jobs,status,error,action}=useWorkspace()
+ const {jobs,status,error,action,loaded}=useWorkspace()
+ const [attentionLimit,setAttentionLimit]=useState(5)
  const [progressView,setProgressView]=useState<{job:Job;progress?:Record<string,unknown>}|null>(null);
  const openProgress=(job:Job)=>setProgressView({job,progress:status.progress[job.id]});
  const [showManual,setShowManual]=useState(false)
- const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState("");
+ const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState(""),[healthReady,setHealthReady]=useState(false);
  const [available,setAvailable]=useState({recovery:false,conflicts:false});
- useEffect(()=>{let live=true;const load=()=>void request<typeof available>("operations/availability")
-  .then(v=>{if(live)setAvailable(v)}).catch(()=>{if(live)setAvailable({recovery:false,conflicts:false})});
-  load();const timer=setInterval(load,30000);return()=>{live=false;clearInterval(timer)}},[]);
- useEffect(()=>{let live=true;const load=()=>{void request<JobHealth[]>("operations/health").then(h=>{if(live){setHealth(h);setHealthError("")}}).catch(e=>{if(live)setHealthError(e.message)})};load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer)}},[]);
+ usePolling(signal=>pollRequest<typeof available>("operations/availability",signal),setAvailable,
+  ()=>setAvailable({recovery:false,conflicts:false}),30000);
+ usePolling(signal=>pollRequest<JobHealth[]>("operations/health",signal),h=>{setHealth(h);setHealthError("");setHealthReady(true)},
+  e=>{setHealthError(e.message);setHealthReady(true)},15000);
  const [clockConfig,setClockConfig]=useState({clock_hours:"24",clock_date:"short"})
  useEffect(()=>{void request<{dashboard_show_manual?:boolean;clock_hours:string;clock_date:string}>("settings").then(v=>{setShowManual(!!v.dashboard_show_manual);setClockConfig(v)}).catch(()=>{})},[])
  const [period,setPeriod]=useState<"today"|"week">("today"),[data,setData]=useState<DashboardData|null>(null),[failure,setFailure]=useState("")
- useEffect(()=>{let live=true;const load=()=>request<DashboardData>("dashboard?period="+period).then(d=>{if(live){setData(d);setFailure("")}}).catch(e=>{if(live)setFailure(e.message)});void load();const t=setInterval(()=>void load(),10000);return()=>{live=false;clearInterval(t)}},[period])
+ usePolling(signal=>pollRequest<DashboardData>("dashboard?period="+period,signal),d=>{setData(d);setFailure("")},
+  e=>setFailure(e.message),10000,period);
+ const fillerValue="-";
+ const [waitExpired,setWaitExpired]=useState(false);
+ const loadingState=dashboardLoadingState(loaded,healthReady,!!data||!!failure,waitExpired);
+ useEffect(()=>{
+  if(loadingState!=="waiting")return;
+  const timer=setTimeout(()=>setWaitExpired(true),DASHBOARD_INITIAL_WAIT_MS);
+  return()=>clearTimeout(timer);
+ },[loadingState]);
+ // Show available content if an ancillary request is slow.
+ if(loadingState==="waiting")return <div className="stack" role="status"><p>Loading dashboard...</p></div>
  return <div className="stack dashboard-cards">
   {(error||failure)&&<Text color="fg.error" role="alert">{error||failure}</Text>}
   <section data-tour="dashboard-intro" className="stack dashboard-intro" aria-label="Dashboard overview">
-  <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
+  <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time{loadingState==="partial"&&<span role="status"> · Loading remaining data...</span>}</Text></Box>
   <div className="tabs" aria-label="Dashboard period">{(["today","week"] as const).map(p=><button key={p} type="button" data-shortcut={"dashboard-"+p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</button>)}</div></Flex>
-  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{n}</strong></div></article>)}</div>
+  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{(i<2?!loaded:!data)?fillerValue: Number(n).toLocaleString()}</strong></div></article>)}</div>
   </section>
 
   {health.some(h=>h.state==="attention")&&<article><header><h2>Jobs needing attention</h2></header>
-   {health.filter(h=>h.state==="attention").map(h=><div className="line attention-job" key={h.id}><span className="tint" style={{color:"var(--red)"}}><Icon path={statusIcons.error[1]}/></span><div className="grow"><b>{h.name}</b><small>{h.consecutive_failures} consecutive failed or interrupted run(s)</small></div><a className="attention-action" href={"/ui/sync?job="+encodeURIComponent(h.id)}><Icon path={infoIcon}/>View job</a></div>)}
+   {health.filter(h=>h.state==="attention").slice(0,attentionLimit).map(h=><div className="line attention-job" key={h.id}><span className="tint" style={{color:"var(--red)"}}><Icon path={statusIcons.error[1]}/></span><div className="grow"><b>{h.name}</b><small>{h.consecutive_failures} consecutive failed or interrupted run(s)</small></div><a className="attention-action" href={"/ui/sync?job="+encodeURIComponent(h.id)}><Icon path={infoIcon}/>View job</a></div>)}
+   {health.filter(h=>h.state==="attention").length>attentionLimit&&<button type="button" onClick={()=>setAttentionLimit(n=>n+5)}>Show more jobs</button>}
+   {attentionLimit>5&&<button type="button" onClick={()=>setAttentionLimit(5)}>Show fewer</button>}
   </article>}
   {healthError&&<Text color="fg.error" role="alert">{healthError}</Text>}
   {!!status.active.length&&<article className="dashboard-active"><header><h2>In progress</h2></header>{jobs.filter(j=>status.active.includes(j.id)).sort((a,b)=>Number(status.progress[a.id]?.start||0)-Number(status.progress[b.id]?.start||0)).map((j,i)=>{
@@ -229,9 +252,9 @@ export function Dashboard() {
     <div className="dashboard-transfer"><small>{total?`${bytes(done)} / ${bytes(total)} · ${percent.toFixed(0)}%`:"Waiting for transfer plan"}</small><TransferBar value={percent} moving label="Download progress"/></div></div>
     <button className="progress-button" onClick={()=>openProgress(j)}><Icon path={infoIcon}/>Progress</button></div>
   })}</article>}
-  <ResourceMetrics traffic={status.traffic}/>
+  {loaded?<ResourceMetrics traffic={status.traffic}/>:<article role="status">Loading transfer speed...</article>}
   <div className="grid">
-   <DashboardCharts buckets={data?.buckets??[]} totals={data?.totals??{}} files={data?.files??0} skipped={data?.skipped??0} weekly={period==="week"}/>
+   {data?<DashboardCharts buckets={data.buckets} totals={data.totals} files={data.files} skipped={data.skipped} weekly={period==="week"}/>:<article role="status">{failure?"Dashboard summary unavailable.":"Loading dashboard summary..."}</article>}
 </div>
   <div className="grid">
    <Card><header data-tour="dashboard-activity" className="recent-activity-header"><h2>Recent activity</h2><div className="dashboard-operations">
@@ -239,7 +262,7 @@ export function Dashboard() {
     {available.recovery&&<RecoveryBrowser/>}{available.conflicts&&<ConflictBrowser/>}
    </div></header>
    {data?.recent?.slice(0,5).map(r=><div className="line" key={r.id}><span className="tint" style={{color:r.status==="error"?"var(--red)":r.status==="interrupted"?"var(--blue)":r.status==="success"?"var(--mint)":r.status==="analyzed"?"var(--purple)":"var(--gold)"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow"><b>{jobs.find(j=>j.id===r.job_id)?.name??r.job_id}</b><small>{stampRun(r.start,status.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}
-   {!data?.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
+   {!data?<div className="empty" role="status">{failure?"Recent activity unavailable.":"Loading recent activity..."}</div>:!data.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
    <Card><header><h2>{showManual?"Sync Jobs":"Schedules"}</h2><a className="link" href="/ui/sync">View jobs</a></header>
    {jobs.filter(j=>showManual||j.enabled&&Boolean(j.cron||j.interval)).slice(0,5).map(j=><div className="line dashboard-job" key={j.id}>
     <span className="tint" style={{color:"var(--blue)"}}><Icon path={j.cron||j.interval?"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2":icons.sync}/></span>
@@ -248,11 +271,12 @@ export function Dashboard() {
     {(status.active.includes(j.id)?[["Progress","progress",infoIcon],["Stop sync","cancel","M6 6h12v12H6z"]]:[["Run sync","run","M7 4l14 8-14 8z"],["Run analysis","analyze","M4 19h16M6 15V9m6 6V4m6 11V7"]]).map(([label,kind,path])=><button key={kind} className="icon-action" data-action={kind} aria-label={label} title={label} onClick={()=>kind==="progress"?openProgress(j):void action(j,kind)}><Icon path={path}/></button>)}
     <JobDetails job={j}/></div>
    </div>)}
-   {!jobs.some(j=>showManual||j.enabled&&Boolean(j.cron||j.interval))&&<div className="empty"><b>No active schedules</b><p>Enabled schedules appear here.</p></div>}</Card></div>
+   {!loaded?<div className="empty" role="status">Loading schedules...</div>:!jobs.some(j=>showManual||j.enabled&&Boolean(j.cron||j.interval))&&<div className="empty"><b>No active schedules</b><p>Enabled schedules appear here.</p></div>}</Card></div>
  {progressView&&<ProgressDetails job={progressView.job} progress={progressView.progress} autoOpen onClose={()=>setProgressView(null)}/>}
  </div>
 }
 export function SyncPage() {
+ const [jobSearch,setJobSearch]=useState(""),[jobPage,setJobPage]=useState(0),[jobSize,setJobSize]=useState(20)
  const tourSample=useTourSample();
  const {jobs,status,error,action,refresh}=useWorkspace()
  const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
@@ -289,6 +313,12 @@ export function SyncPage() {
  const exampleJob:Job={id:"tour-job",name:"Weekly media backup",enabled:false,sync_mode:"one_way",source_directory:"tour-src",dest_directory:"tour-dst",source_mount:"media",dest_mount:"downloads",source_path:"archive",dest_path:"backup"};
  const exampleLocations:Locations={directories:[{id:"tour-src",name:"Media archive",mount:"media",connection_id:null,path:"archive"},{id:"tour-dst",name:"Backup folder",mount:"downloads",connection_id:null,path:"backup"}],mounts:[],sources:[]};
  const showExample=tourSample==="sync-row"&&!jobs.length;
+ const {count:matchingCount,page,items:pageJobs}=selectJobPage(jobs,jobSearch,jobPage,jobSize,j=>
+  (["source","dest"] as const).flatMap(side=>{
+   if(j[side+"_restricted"])return []
+   const location=jobLocation(j,side,locations)
+   return [location.name,location.path,location.relative]
+  }))
  const renderJob=(j:Job,example=false)=><div key={j.id} className="jobs-row" tabIndex={example?undefined:0} data-job-shortcut-id={j.id} data-tour-example={example||undefined} inert={example||undefined}><div className="job-overview"><b>{j.name}</b><small>{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"} · {!example&&status.active.includes(j.id)?"In progress":"Idle"}</small>
  <div className="job-schedule"><Icon path={clockIcon}/><span>{j.cron||j.interval?scheduleLabel(j):"Manual run"}</span></div>
  {j.next_run&&<small>Next · {stampRun(j.next_run,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small>}</div>
@@ -301,8 +331,11 @@ export function SyncPage() {
  {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} initial={editor?undefined:initial} timezone={getDisplayClock().timezone} onClose={()=>{setEditor(undefined);setInitial(undefined)}} onSaved={()=>void refresh()}/>}
  {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
  <article data-tour="sync-jobs"><header><Heading size="lg">Sync jobs</Heading><div className="dashboard-operations" data-tour="sync-activity"><OperationsCenter/><RecoveryBrowser/><ConflictBrowser/></div></header>
- {(jobs.length||showExample)?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
- {showExample?renderJob(exampleJob,true):jobs.map(j=>renderJob(j))}</div>:<div className="empty sync-jobs-empty"><span className="sync-jobs-empty-icon"><FeatureIcon name="two_way"/></span><b>No sync jobs yet</b><p className="info-note">Choose New sync job to connect two directories.</p></div>}</article></div>
+ {jobs.length>0&&<div className="sync-job-toolbar"><label>Search sync jobs<Input type="search" placeholder="Search names, paths or locations…" value={jobSearch} onChange={e=>{setJobSearch(e.target.value);setJobPage(0)}}/></label><Text className="sync-job-count" role="status">{matchingCount.toLocaleString()} {matchingCount===1?"job":"jobs"}</Text></div>}
+ {(jobs.length||showExample)?<JobListPages size={jobSize} page={page} total={matchingCount} onSize={n=>{setJobSize(n);setJobPage(0)}} onPage={setJobPage}><div className="jobs-table" role="region" aria-label="Sync job results"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
+ {showExample?renderJob(exampleJob,true):pageJobs.map(j=>renderJob(j))}</div>
+ {!showExample&&!matchingCount&&<p>No sync jobs match your search.</p>}
+ </JobListPages>:<div className="empty sync-jobs-empty"><span className="sync-jobs-empty-icon"><FeatureIcon name="two_way"/></span><b>No sync jobs yet</b><p className="info-note">Choose New sync job to connect two directories.</p></div>}</article></div>
 }
 
 
@@ -319,7 +352,7 @@ function ResourceMetrics({traffic}:{traffic:number[]}) {
  const path=smoothPath(rates.map((v,i)=>[100*i/Math.max(1,rates.length-1),95-85*v/max]))
  const unit=max>=1048576?1048576:1024,unitLabel=unit===1024?"KiB/s":"MiB/s";
  return <Stack gap="4"><Card id="network-chart"><Flex justify="space-between" align="center"><Box><Heading size="md">Transfer speed</Heading><Text color="fg.muted">All active sync payloads · 5-second average</Text></Box><Text fontWeight="bold">{((rates[rates.length-1]||0)/unit).toFixed(2)} {unitLabel}</Text></Flex>
- <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={path+" L100 95 L0 95 Z"} fill="url(#react-network-fill)"/><path d={path} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={displayTime(new Date(Date.now()-(rates.length-1-i)*1000))+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
+ <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={closedAreaPath(path," L100 95 L0 95 Z")} fill="url(#react-network-fill)"/><path d={path || undefined} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={displayTime(new Date(Date.now()-(rates.length-1-i)*1000))+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
 </Stack>
 }
 

@@ -171,3 +171,25 @@ dialog.job-detail-dialog details.operations-tools > summary {padding-block:0;min
 .cink-react .sync-jobs-empty-icon svg { width: 24px; height: 24px; }
 .cink-react .sync-jobs-empty > b { margin: 10px 0 12px; }
 .cink-react .sync-jobs-empty > .info-note { width: 100%; margin: 0; }
+.cink-react .sync-job-toolbar {
+ display:flex;
+ align-items:flex-end;
+ flex-wrap:wrap;
+ gap:8px 14px;
+ margin:12px 0 8px;
+}
+.cink-react .sync-job-toolbar label {
+ display:grid;
+ gap:5px;
+ flex:0 1 300px;
+ min-width:min(100%, 180px);
+ font-size:13px;
+ font-weight:600;
+}
+.cink-react .sync-job-toolbar input {width:100%;min-width:0}
+.cink-react .sync-job-toolbar .sync-job-count {
+ color:var(--soft);
+ font-size:13px;
+ line-height:1.5;
+ padding-bottom:8px;
+}

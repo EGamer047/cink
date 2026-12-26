@@ -53,6 +53,51 @@ def directory(root, relative="", create=False, allow_colon=False):
         os.close(fd)
 
 
+@contextmanager
+def read_directory(root, relative=""):
+    """Translate directory traversal errors into the file API's responses."""
+    try:
+        with directory(root, relative) as opened:
+            yield opened
+    except (NotADirectoryError, OSError) as exc:
+        if isinstance(exc, FileNotFoundError):
+            raise HTTPException(404, "Path not found") from None
+        if isinstance(exc, NotADirectoryError):
+            raise HTTPException(400, "Not a folder") from None
+        if exc.errno in (errno.ELOOP, errno.EACCES, errno.EPERM):
+            raise HTTPException(403, "Storage access denied") from None
+        raise
+
+
+def listing_entry(path):
+    """Read the entry itself without following a concurrently replaced link."""
+    info = path.lstat()
+    return {"name": path.name, "is_directory": stat.S_ISDIR(info.st_mode),
+            "is_symlink": stat.S_ISLNK(info.st_mode), "size": info.st_size,
+            "modified": info.st_mtime}
+
+
+def file_properties(root, relative, name):
+    """Read Linux properties through an opened parent and a no-follow handle."""
+    parts = validate_path(relative).parts
+    parent = "/".join(parts[:-1])
+    with read_directory(root, parent) as opened:
+        if parts:
+            fd = os.open(opened / parts[-1], os.O_PATH | os.O_NOFOLLOW)
+        else:
+            fd = os.open(opened, os.O_PATH)
+        try:
+            info = os.fstat(fd)
+            if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+                raise HTTPException(403, "Links and special files are disabled")
+            handle = f"/proc/self/fd/{fd}"
+            return {"name": name, "type": "folder" if stat.S_ISDIR(info.st_mode) else "file",
+                    "size": info.st_size, "modified": info.st_mtime,
+                    "readable": os.access(handle, os.R_OK), "writable": os.access(handle, os.W_OK)}
+        finally:
+            os.close(fd)
+
+
 def publish(source, target):
     if sys.platform.startswith("linux"):
         # RENAME_NOREPLACE prevents a late collision from overwriting another file.

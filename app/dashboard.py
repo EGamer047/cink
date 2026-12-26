@@ -1,6 +1,7 @@
 """Dashboard aggregates over the complete selected calendar period."""
 import json
 from datetime import datetime, time, timedelta
+from itertools import islice
 from zoneinfo import ZoneInfo
 
 STATUSES = ("success", "error", "analyzed", "cancelled", "interrupted")
@@ -24,11 +25,20 @@ def overview(connection, zone_name, period, now=None, visible=None):
     ]
     totals = empty_counts()
     files = skipped = 0
+    visibility = {}
+
+    def can_view(job_id):
+        if not visible:
+            return True
+        if job_id not in visibility:
+            visibility[job_id] = visible(connection, job_id)
+        return visibility[job_id]
+
     rows = connection.execute(
         "SELECT job_id,start,status,summary FROM runs WHERE start>=? AND start<?",
         (start, end))
     for row in rows:
-        if visible and not visible(connection, row["job_id"]):
+        if not can_view(row["job_id"]):
             continue
         status = row["status"]
         if status not in totals:
@@ -49,8 +59,8 @@ def overview(connection, zone_name, period, now=None, visible=None):
                 skipped += max(0, int(summary.get("skipped") or 0))
         except (ValueError, TypeError, OverflowError):
             continue
-    recent = [r for r in connection.execute(
+    recent = list(islice((r for r in connection.execute(
         "SELECT id,job_id,start,end,status FROM runs ORDER BY start DESC")
-        if not visible or visible(connection, r["job_id"])][:5]
+        if can_view(r["job_id"])), 5))
     return {"buckets": buckets, "totals": totals, "files": files, "skipped": skipped,
             "recent": [dict(row) for row in recent], "timezone": zone_name}

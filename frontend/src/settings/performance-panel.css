@@ -1,0 +1,25 @@
+.performance-panel {
+  border: 1px solid var(--chakra-colors-border);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  min-width: 0;
+}
+
+.performance-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.performance-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.performance-table-scroll th,
+.performance-table-scroll td {
+  border-bottom: 1px solid var(--chakra-colors-border);
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
+}

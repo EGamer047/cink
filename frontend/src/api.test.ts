@@ -4,6 +4,16 @@ import { apiRequest } from "./api";
 describe("concurrent resource requests", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("propagates an abort while reading a successful response body", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => { controller.abort(); throw new DOMException("Aborted", "AbortError"); }
+    })));
+    await expect(apiRequest("jobs", "GET", undefined, controller.signal))
+      .rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("returns mount arrays to every caller while the same query is pending", async () => {
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
