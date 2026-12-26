@@ -9,10 +9,12 @@
         "Navigate large job lists using the shared pagination controls below the results."
       ],
       "Performance": [
+        "Stabilize initial dashboard rendering and cache fingerprinted interface assets for faster repeat visits.",
         "Reduce repeated dashboard and workspace requests and improve large run-history queries.",
         "View recent API latency, scheduler activity and filesystem queue waits in Settings under Logs as an administrator."
       ],
       "Reliability": [
+        "Prevent invalid chart paths while transfer data is loading.",
         "Improve scheduler isolation and cleanup, and guard recovery against concurrent restores.",
         "Strengthen guarded local file metadata access and retain existing sync and recovery behavior."
       ]

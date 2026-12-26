@@ -2,6 +2,7 @@ import {RunSpeedGraph} from "./RunSpeedGraph";
 import {selectJobPage} from "./jobList";
 import {JobListPages} from "./JobListPages";
 import {usePolling} from "./polling";
+import {DASHBOARD_INITIAL_WAIT_MS,dashboardLoadingState} from "./dashboardLoading";
 import {useTourSample} from "../onboarding/tourSample";
 import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
@@ -26,7 +27,7 @@ import { JobNoticeControl } from "./JobNoticeControl";
 import { JobRevisions } from "./JobRevisions";
 import { requestPageAction, listenPageAction } from "../pageActions"
 import { notify } from "../notifications"
-import { DashboardCharts, ChartTooltips, smoothPath } from "./DashboardCharts"
+import { DashboardCharts, ChartTooltips, smoothPath, closedAreaPath } from "./DashboardCharts"
 import { GlobalSearch, OperationsCenter, RecoveryBrowser, ConflictBrowser, AnalysisResults, FailureHelp, MonitorHealth, type JobHealth } from "./OperationsTools"
 import { ConflictOutcomes } from "./ConflictOutcomes"
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
@@ -161,7 +162,7 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
  const shortcuts=useKeyboardShortcuts({role,enabledPages,current,toggleSidebar:menu});
  const title=current==="users"?"User management":pages.find(p=>p[0]===current)?.[1]||"Dashboard";
  return <div className={"cink-react"+(collapsed?" nav-collapsed":"")}>
-  <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
+  <aside id="side" className={open?"open":""}><header><img src="/static/cink.svg" width="38" height="38" alt=""/><span className="brand-label">Cink</span><button ref={closeButton} id="closeMenu" aria-label="Close navigation" onClick={()=>{setOpen(false);menuButton.current?.focus()}}><CloseIcon/></button></header>
    <nav aria-label="Workspace" onKeyDown={e=>arrowFocus(e,"a[href]")}>{[0,1,2,3,4,5].map(i=>{const [id,label]=pages[i];if(role==="general"&&["directories","sources"].includes(id))return null;return <a key={id} href={"/ui/"+id+(id==="settings"&&role!=="admin"?"#profile":"")} title={label} aria-label={label} aria-current={current===id?"page":undefined}><Icon path={icons[id]}/><span className="nav-label">{label}</span></a>})}{role==="admin"&&<a className="nav-subitem" href="/ui/users" aria-current={current==="users"?"page":undefined} title="User management"><Icon path="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m14-6a4 4 0 0 1 4 4v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0m3-4a4 4 0 0 1 0 8"/><span className="nav-label">User management</span></a>}</nav>
    <footer><span id="health" role="status" style={{color:online===false?"var(--red)":online?"var(--mint)":"var(--soft)"}}>{online===false?"Offline":online?"Server online":"Connecting..."}</span><small id="zone">{clockConfig?.timezone||"Loading time zone…"}</small>{version&&<small>Cink v{version}</small>}</footer>
   </aside>
@@ -179,13 +180,13 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
 }
 function Card({children,id}:{children:ReactNode;id?:string}) {return <article id={id}>{children}</article>}
 function useWorkspace() {
- const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState("")
+ const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState(""),[loaded,setLoaded]=useState(false)
  const refresh=usePolling(async signal=>{
   const [jobsResult,statusResult]=await Promise.allSettled([pollRequest<Job[]>("jobs",signal),pollRequest<Status>("status",signal)]);
   if(jobsResult.status==="rejected")throw jobsResult.reason;
   if(statusResult.status==="rejected")throw statusResult.reason;
   return [jobsResult.value,statusResult.value] as const;
- },([j,s])=>{setJobs(j);setStatus(s);setError("")},e=>setError(e.message),5000)
+ },([j,s])=>{setJobs(j);setStatus(s);setError("");setLoaded(true)},e=>{setError(e.message);setLoaded(true)},5000)
  async function action(job:Job,kind:string) {
   if(job.delete_extras&&(kind==="run"||kind==="toggle"&&!job.enabled)){
    if(!await confirmJob(kind==="run"?"Run mirror?":"Enable scheduled mirror?","Mirror moves destination-only files in "+String(job.dest_path||"/")+" to .cink-trash. Use Analyze to preview removals."))return false;
@@ -199,31 +200,41 @@ function useWorkspace() {
    notify(({run:"Sync requested.",analyze:"Analysis requested.",cancel:"Stopping the run.",duplicate:"Sync job duplicated. Its schedule is paused.",reset:"Sync state reset.",toggle:job.enabled?"Automatic sync paused.":"Automatic sync enabled.",delete:"Sync job deleted."} as Record<string,string>)[kind]||"Sync job action requested.",kind==="cancel"?"warning":"success");await refresh();return true
   }catch(e){setError((e as Error).message);notify("Sync job action failed.","error");return false}
  }
- return {jobs,status,error,action,refresh}
+ return {jobs,status,error,action,refresh,loaded}
 }
 export function Dashboard() {
- const {jobs,status,error,action}=useWorkspace()
+ const {jobs,status,error,action,loaded}=useWorkspace()
  const [attentionLimit,setAttentionLimit]=useState(5)
  const [progressView,setProgressView]=useState<{job:Job;progress?:Record<string,unknown>}|null>(null);
  const openProgress=(job:Job)=>setProgressView({job,progress:status.progress[job.id]});
  const [showManual,setShowManual]=useState(false)
- const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState("");
+ const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState(""),[healthReady,setHealthReady]=useState(false);
  const [available,setAvailable]=useState({recovery:false,conflicts:false});
  usePolling(signal=>pollRequest<typeof available>("operations/availability",signal),setAvailable,
   ()=>setAvailable({recovery:false,conflicts:false}),30000);
- usePolling(signal=>pollRequest<JobHealth[]>("operations/health",signal),h=>{setHealth(h);setHealthError("")},
-  e=>setHealthError(e.message),15000);
+ usePolling(signal=>pollRequest<JobHealth[]>("operations/health",signal),h=>{setHealth(h);setHealthError("");setHealthReady(true)},
+  e=>{setHealthError(e.message);setHealthReady(true)},15000);
  const [clockConfig,setClockConfig]=useState({clock_hours:"24",clock_date:"short"})
  useEffect(()=>{void request<{dashboard_show_manual?:boolean;clock_hours:string;clock_date:string}>("settings").then(v=>{setShowManual(!!v.dashboard_show_manual);setClockConfig(v)}).catch(()=>{})},[])
  const [period,setPeriod]=useState<"today"|"week">("today"),[data,setData]=useState<DashboardData|null>(null),[failure,setFailure]=useState("")
  usePolling(signal=>pollRequest<DashboardData>("dashboard?period="+period,signal),d=>{setData(d);setFailure("")},
   e=>setFailure(e.message),10000,period);
+ const fillerValue="-";
+ const [waitExpired,setWaitExpired]=useState(false);
+ const loadingState=dashboardLoadingState(loaded,healthReady,!!data||!!failure,waitExpired);
+ useEffect(()=>{
+  if(loadingState!=="waiting")return;
+  const timer=setTimeout(()=>setWaitExpired(true),DASHBOARD_INITIAL_WAIT_MS);
+  return()=>clearTimeout(timer);
+ },[loadingState]);
+ // Show available content if an ancillary request is slow.
+ if(loadingState==="waiting")return <div className="stack" role="status"><p>Loading dashboard...</p></div>
  return <div className="stack dashboard-cards">
   {(error||failure)&&<Text color="fg.error" role="alert">{error||failure}</Text>}
   <section data-tour="dashboard-intro" className="stack dashboard-intro" aria-label="Dashboard overview">
-  <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
+  <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time{loadingState==="partial"&&<span role="status"> · Loading remaining data...</span>}</Text></Box>
   <div className="tabs" aria-label="Dashboard period">{(["today","week"] as const).map(p=><button key={p} type="button" data-shortcut={"dashboard-"+p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</button>)}</div></Flex>
-  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{Number(n).toLocaleString()}</strong></div></article>)}</div>
+  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{(i<2?!loaded:!data)?fillerValue: Number(n).toLocaleString()}</strong></div></article>)}</div>
   </section>
 
   {health.some(h=>h.state==="attention")&&<article><header><h2>Jobs needing attention</h2></header>
@@ -241,9 +252,9 @@ export function Dashboard() {
     <div className="dashboard-transfer"><small>{total?`${bytes(done)} / ${bytes(total)} · ${percent.toFixed(0)}%`:"Waiting for transfer plan"}</small><TransferBar value={percent} moving label="Download progress"/></div></div>
     <button className="progress-button" onClick={()=>openProgress(j)}><Icon path={infoIcon}/>Progress</button></div>
   })}</article>}
-  <ResourceMetrics traffic={status.traffic}/>
+  {loaded?<ResourceMetrics traffic={status.traffic}/>:<article role="status">Loading transfer speed...</article>}
   <div className="grid">
-   <DashboardCharts buckets={data?.buckets??[]} totals={data?.totals??{}} files={data?.files??0} skipped={data?.skipped??0} weekly={period==="week"}/>
+   {data?<DashboardCharts buckets={data.buckets} totals={data.totals} files={data.files} skipped={data.skipped} weekly={period==="week"}/>:<article role="status">{failure?"Dashboard summary unavailable.":"Loading dashboard summary..."}</article>}
 </div>
   <div className="grid">
    <Card><header data-tour="dashboard-activity" className="recent-activity-header"><h2>Recent activity</h2><div className="dashboard-operations">
@@ -251,7 +262,7 @@ export function Dashboard() {
     {available.recovery&&<RecoveryBrowser/>}{available.conflicts&&<ConflictBrowser/>}
    </div></header>
    {data?.recent?.slice(0,5).map(r=><div className="line" key={r.id}><span className="tint" style={{color:r.status==="error"?"var(--red)":r.status==="interrupted"?"var(--blue)":r.status==="success"?"var(--mint)":r.status==="analyzed"?"var(--purple)":"var(--gold)"}}><Icon path={r.status==="success"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M8 12l3 3 5-6":r.status==="cancelled"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2":r.status==="error"||r.status==="interrupted"?"M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 7v6m0 3v.1":"M2 12h5l3-8 4 16 3-8h5"}/></span><div className="grow"><b>{jobs.find(j=>j.id===r.job_id)?.name??r.job_id}</b><small>{stampRun(r.start,status.timezone,clockConfig.clock_hours,clockConfig.clock_date)}</small></div><RunDetails id={r.id} label={runLabel(r.status)}/></div>)}
-   {!data?.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
+   {!data?<div className="empty" role="status">{failure?"Recent activity unavailable.":"Loading recent activity..."}</div>:!data.recent?.length&&<div className="empty"><b>No recent activity</b><p>Run a sync or analysis to see results.</p></div>}</Card>
    <Card><header><h2>{showManual?"Sync Jobs":"Schedules"}</h2><a className="link" href="/ui/sync">View jobs</a></header>
    {jobs.filter(j=>showManual||j.enabled&&Boolean(j.cron||j.interval)).slice(0,5).map(j=><div className="line dashboard-job" key={j.id}>
     <span className="tint" style={{color:"var(--blue)"}}><Icon path={j.cron||j.interval?"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l4 2":icons.sync}/></span>
@@ -260,7 +271,7 @@ export function Dashboard() {
     {(status.active.includes(j.id)?[["Progress","progress",infoIcon],["Stop sync","cancel","M6 6h12v12H6z"]]:[["Run sync","run","M7 4l14 8-14 8z"],["Run analysis","analyze","M4 19h16M6 15V9m6 6V4m6 11V7"]]).map(([label,kind,path])=><button key={kind} className="icon-action" data-action={kind} aria-label={label} title={label} onClick={()=>kind==="progress"?openProgress(j):void action(j,kind)}><Icon path={path}/></button>)}
     <JobDetails job={j}/></div>
    </div>)}
-   {!jobs.some(j=>showManual||j.enabled&&Boolean(j.cron||j.interval))&&<div className="empty"><b>No active schedules</b><p>Enabled schedules appear here.</p></div>}</Card></div>
+   {!loaded?<div className="empty" role="status">Loading schedules...</div>:!jobs.some(j=>showManual||j.enabled&&Boolean(j.cron||j.interval))&&<div className="empty"><b>No active schedules</b><p>Enabled schedules appear here.</p></div>}</Card></div>
  {progressView&&<ProgressDetails job={progressView.job} progress={progressView.progress} autoOpen onClose={()=>setProgressView(null)}/>}
  </div>
 }
@@ -341,7 +352,7 @@ function ResourceMetrics({traffic}:{traffic:number[]}) {
  const path=smoothPath(rates.map((v,i)=>[100*i/Math.max(1,rates.length-1),95-85*v/max]))
  const unit=max>=1048576?1048576:1024,unitLabel=unit===1024?"KiB/s":"MiB/s";
  return <Stack gap="4"><Card id="network-chart"><Flex justify="space-between" align="center"><Box><Heading size="md">Transfer speed</Heading><Text color="fg.muted">All active sync payloads · 5-second average</Text></Box><Text fontWeight="bold">{((rates[rates.length-1]||0)/unit).toFixed(2)} {unitLabel}</Text></Flex>
- <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={path+" L100 95 L0 95 Z"} fill="url(#react-network-fill)"/><path d={path} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={displayTime(new Date(Date.now()-(rates.length-1-i)*1000))+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
+ <div className="network-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Transfer speed over the last 60 seconds" style={{width:"100%",height:"100%"}}><defs><linearGradient id="react-network-fill" x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--mint)" stopOpacity=".36"/><stop offset="1" stopColor="var(--mint)" stopOpacity=".02"/></linearGradient></defs><path d="M0 10H100 M0 52H100 M0 95H100" stroke="var(--edge)" strokeWidth=".5" fill="none"/><path d={closedAreaPath(path," L100 95 L0 95 Z")} fill="url(#react-network-fill)"/><path d={path || undefined} stroke="var(--mint)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" fill="none"/>{rates.map((v,i)=><rect key={i} x={i*100/rates.length} y="0" width={100/rates.length} height="100" fill="transparent" tabIndex={0} data-chart-tip={displayTime(new Date(Date.now()-(rates.length-1-i)*1000))+" · "+bytes(v)+"/s"}/>) }</svg></div><div className="row" style={{justifyContent:"space-between"}}><small>60s ago</small><small>Peak {(max===1?0:max/unit).toFixed(2)} {unitLabel}</small><small>Now</small></div></Card>
 </Stack>
 }
 

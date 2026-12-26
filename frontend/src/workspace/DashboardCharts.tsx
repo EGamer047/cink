@@ -6,6 +6,9 @@ export function smoothPath(points:number[][]){
  if(!points.length)return "";
  return "M"+points[0].join(" ")+points.slice(1).map(([x,y],i)=>{const [px,py]=points[i],mid=(px+x)/2;return " C"+[mid,py,mid,y,x,y].join(" ")}).join("");
 }
+export function closedAreaPath(path:string, closure:string){
+ return path ? path+closure : undefined;
+}
 export function ChartTooltips(){
  const [tip,setTip]=useState<{text:string;x:number;y:number;container:Element}|null>(null);
  useEffect(()=>{

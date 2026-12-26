@@ -26,6 +26,7 @@ import tempfile
 from email.utils import parsedate_to_datetime
 import paramiko
 from .security import component, contained, validate_path, validate_tree, check_provider, linked
+from .static_cache import asset_cache_control
 import requests
 from cryptography.fernet import Fernet, InvalidToken
 from .scheduler import create_scheduler
@@ -817,6 +818,10 @@ async def protect_browser(request, call_next):
         response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'self'"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    else:
+        cache_control = asset_cache_control(request.url.path, response.status_code)
+        if cache_control:
+            response.headers["Cache-Control"] = cache_control
     return response
 
 
