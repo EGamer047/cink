@@ -10,6 +10,7 @@ import { RecoveryControls } from "./RecoveryControls";
 import { Changelog } from "./Changelog";
 import { AppDetails } from "./AppDetails";
 import { Logs } from "./Logs";
+import { PerformancePanel } from "./PerformancePanel";
 import "./settings-parity.css";
 import "./settings-annotations.css";
 import { GeneralControls } from "./GeneralControls";
@@ -101,7 +102,7 @@ export function SettingsPage({section}:{section?:string} = {}) {
  {tab==="Profile"&&<AvatarControls username={session.username} avatar={data.avatar||null} onSaved={()=>void reload()}/>}
  {tab==="Profile"&&<ProfileSecurity session={session} onSaved={()=>void reload()}/>}
  {tab==="Notifications"&&<NotificationControls data={data} onSaved={()=>void reload()}/>}
- {tab==="Logs"&&<Logs/>}
+ {tab==="Logs"&&<><Logs/>{!restricted&&<PerformancePanel/>}</>}
  {tab==="App details"&&<AppDetails/>}
  {tab==="Changelog"&&<Changelog/>}
  {tab==="Theme"&&<ThemeControls hideHeading={!!section}/>}

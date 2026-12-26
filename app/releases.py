@@ -16,10 +16,10 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def version_tuple(value):
-    if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+){0,2}", value):
         raise ValueError("Invalid release version")
     parts = tuple(map(int, value.split(".")))
-    return parts + (0,) * (4 - len(parts))
+    return parts + (0,) * (5 - len(parts))
 
 
 def latest_tag_version(tags):

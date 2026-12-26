@@ -7,6 +7,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from collections import deque
+from itertools import islice
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -20,12 +21,14 @@ import hashlib
 import socket
 import ipaddress
 import stat
+import sys
 import tempfile
 from email.utils import parsedate_to_datetime
 import paramiko
 from .security import component, contained, validate_path, validate_tree, check_provider, linked
 import requests
 from cryptography.fernet import Fernet, InvalidToken
+from .scheduler import create_scheduler
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
@@ -82,8 +85,10 @@ TRAFFIC_LOCK = threading.Lock()
 PROGRESS = {}
 PROGRESS_LOCK = threading.Lock()
 UPDATING = False
+SHUTTING_DOWN = False
 DEFAULT_NOTICE_TYPES = ["success", "error", "backup_success", "backup_error"]
 RESTORING = False
+RESTORE_INPUT_LOCK = asyncio.Lock()
 API_REQUESTS = 0
 
 
@@ -605,7 +610,9 @@ def db():
 
 @asynccontextmanager
 async def lifespan(app):
-    global DB, MOUNTS, CIPHER, sched
+    global DB, MOUNTS, CIPHER, sched, SHUTTING_DOWN
+    with GUARD:
+        SHUTTING_DOWN = False
     DB, MOUNTS, CIPHER = load_config()
     initialize(DB, CIPHER)
     with db() as c:
@@ -615,7 +622,7 @@ async def lifespan(app):
         save_preference("notification_types", list(dict.fromkeys([*types, "backup_success", "backup_error"])))
         save_preference("backup_notice_types_initialized", True)
     SCHEDULE_KEYS.clear()
-    sched = BackgroundScheduler(timezone=app_timezone())
+    sched = create_scheduler(app_timezone())
     sched.start(paused=True)
     try:
         WATCHER.retain(set())
@@ -633,13 +640,14 @@ async def lifespan(app):
         yield
     finally:
         with GUARD:
+            SHUTTING_DOWN = True
             for cancellation in LOCKS.values():
                 cancellation.set()
         sched.shutdown(wait=True)
         EVENT_MONITOR.retain(set())
 
 
-app = FastAPI(title="Cink", version="1.0.7.8", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Cink", version="1.0.7.8.1", lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
 @app.middleware("http")
@@ -1214,8 +1222,22 @@ def notify_run(jid,status,rid=None):
     except Exception: event('error','Notification configuration could not be read')
 
 def run_job(jid,analyze=False,retry_path=None):
+    cancel = threading.Event()
+    try:
+        return _run_job(jid, analyze, retry_path, cancel)
+    finally:
+        # Release only this invocation's reservation, including startup failures.
+        with GUARD:
+            if LOCKS.get(jid) is cancel:
+                LOCKS.pop(jid, None)
+                with PROGRESS_LOCK:
+                    PROGRESS.pop(jid, None)
+
+
+def _run_job(jid, analyze, retry_path, cancel):
     rid=uuid.uuid4().hex
     with GUARD:
+        if SHUTTING_DOWN: return {'status':'shutting_down'}
         if UPDATING: return {'status':'update_in_progress'}
         if jid in LOCKS: return {'status':'already_running'}
         with db() as c:
@@ -1223,7 +1245,7 @@ def run_job(jid,analyze=False,retry_path=None):
             if not job_row:
                 return {"status": "not_found"}
             job_name = job_row["name"]
-        cancel=threading.Event(); LOCKS[jid]=cancel
+        LOCKS[jid]=cancel
         progress=RunProgress(jid,rid,analyze)
     event('info',f'{"Analysis" if analyze else "Sync"} started for “{job_name}”.')
     start=time.time(); logs=RunLog(); counts={'downloaded':0,'skipped':0,'conflicts':0,'errors':0};
@@ -1578,7 +1600,14 @@ def run_job(jid,analyze=False,retry_path=None):
     finally:
         if acquired:
             SYNC_QUEUE.release()
-        if remote: remote.close()
+        if remote:
+            try:
+                remote.close()
+            except Exception:
+                if status != "cancelled":
+                    status = "error"
+                counts["errors"] += 1
+                logs.append("Remote connection cleanup failed.")
         if status == "cancelled":
             progress.cancel_active_files()
         progress.update(phase="Cancelled" if status == "cancelled" else "Finished")
@@ -1705,7 +1734,7 @@ def refresh_schedule():
                     trigger = IntervalTrigger(seconds=key[1],
                         start_date=datetime.fromtimestamp(key[2], timezone.utc), timezone=timezone.utc)
                 sched.add_job(scheduled, trigger, args=[jid], id=jid, replace_existing=True,
-                              max_instances=1, coalesce=True, misfire_grace_time=60)
+                              executor="sync", max_instances=1, coalesce=True, misfire_grace_time=60)
                 SCHEDULE_KEYS[jid] = key
             except (ValueError, TypeError, OverflowError):
                 if sched.get_job(jid):
@@ -2026,13 +2055,12 @@ def jobs():
     with db() as c:
         rows = [r for r in c.execute('select * from jobs order by created desc') if job_access.visible(c, r["id"])]
         manageable = {r["id"] for r in rows if job_access.can_manage(c, r["id"], job_access.current_user.get())}
-    result = []
-    for row in rows:
-        scheduled_job = sched.get_job(row["id"])
-        next_run = scheduled_job.next_run_time if scheduled_job else None
-        with db() as c:
+        result = []
+        for row in rows:
+            scheduled_job = sched.get_job(row["id"])
+            next_run = scheduled_job.next_run_time if scheduled_job else None
             public = resource_access.public_job(c, MOUNTS, row, job_access.current_user.get())
-        result.append(public | {"can_manage_access": row["id"] in manageable,
+            result.append(public | {"can_manage_access": row["id"] in manageable,
                                    "schedule_ui": json.loads(row["schedule_ui"]) if row["schedule_ui"] else None,
                                    "file_rules": json.loads(row["file_rules"]),
                                    "bandwidth": json.loads(row["bandwidth"]),
@@ -2404,8 +2432,15 @@ def runs(job_id:str|None=None):
     with db() as c:
         if job_id:
             job_access.require(c, job_id)
-        rows=[r for r in c.execute('select * from runs where (? is null or job_id=?) order by start desc',(job_id,job_id))
-              if job_access.visible(c, r["job_id"])][:100]
+        visibility = {}
+        def visible(jid):
+            if jid not in visibility:
+                visibility[jid] = job_access.visible(c, jid)
+            return visibility[jid]
+        query, parameters = ('select * from runs where job_id=? order by start desc', (job_id,)) if job_id is not None else (
+            'select * from runs order by start desc', ())
+        rows = list(islice((r for r in c.execute(query, parameters)
+            if visible(r["job_id"])), 100))
     return [public_run(x) for x in rows]
 
 
@@ -2978,6 +3013,14 @@ def install_recovery(source, key):
 
 @app.post("/api/settings/restore")
 async def restore_backup(request: Request):
+    # Bound buffering and decoding before reading a potentially large body.
+    if RESTORE_INPUT_LOCK.locked():
+        raise HTTPException(409, "A restore is already in progress.")
+    async with RESTORE_INPUT_LOCK:
+        return await _restore_backup(request)
+
+
+async def _restore_backup(request: Request):
     global RESTORING
     ensure_backup_bundle()
     limit = 90 * 1024 * 1024
@@ -3074,12 +3117,28 @@ def check_updates():
 @app.get('/api/files')
 def list_files(mount:str,path:str=''):
     f=safe_path(mount,path)
+    if sys.platform.startswith("linux"):
+        with storage.read_directory(MOUNTS.get(mount), path) as opened, db() as c:
+            items = []
+            for entry in opened.iterdir():
+                if entry.name.casefold() in {'.cink-partials','.cink-trash'} or not resource_access.allowed(
+                        c, MOUNTS, "local", mount, posixpath.join(path, entry.name)):
+                    continue
+                try:
+                    items.append(storage.listing_entry(entry))
+                except FileNotFoundError:
+                    continue  # An entry removed during listing is no longer available.
+            items.sort(key=lambda item: (not item["is_directory"], item["name"].casefold()))
+            return {'mount':mount,'path':path,'items':items}
     if not f.is_dir():raise HTTPException(400,'Not a folder')
     with db() as c:
         return {'mount':mount,'path':path,'items':[{'name':x.name,'is_directory':not linked(x) and x.is_dir(),'is_symlink':linked(x),'size':x.lstat().st_size,'modified':x.lstat().st_mtime} for x in sorted(f.iterdir(),key=lambda x:(linked(x) or not x.is_dir(),x.name.casefold())) if x.name.casefold() not in {'.cink-partials','.cink-trash'} and resource_access.allowed(c, MOUNTS, "local", mount, posixpath.join(path, x.name))]}
 @app.get('/api/properties')
 def properties(mount:str,path:str):
-    p=safe_path(mount,path);s=p.stat();return {'name':p.name or mount,'type':'folder' if p.is_dir() else 'file','size':s.st_size,'modified':s.st_mtime,'readable':os.access(p,os.R_OK),'writable':os.access(p,os.W_OK)}
+    p=safe_path(mount,path)
+    if sys.platform.startswith("linux"):
+        return storage.file_properties(MOUNTS.get(mount), path, p.name or mount)
+    s=p.stat();return {'name':p.name or mount,'type':'folder' if p.is_dir() else 'file','size':s.st_size,'modified':s.st_mtime,'readable':os.access(p,os.R_OK),'writable':os.access(p,os.W_OK)}
 @app.post('/api/files/{action}')
 def file_action(action:Literal['copy','move','rename','delete','mkdir'],b:Action):
     with db() as c:
@@ -3579,3 +3638,5 @@ def index(request: Request):
 # Register operational routes after core services are defined.
 from .operations_routes import router as operations_router
 app.include_router(operations_router)
+from .request_metrics_routes import install as install_request_metrics
+install_request_metrics(app, lambda: sched.cink_metrics.snapshot(), lambda: SYNC_QUEUE.snapshot())

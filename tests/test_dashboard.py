@@ -11,6 +11,24 @@ import test_foundation as foundation
 class Dashboard(unittest.TestCase):
     setUp = foundation.Foundation.setUp
 
+    def test_visibility_is_cached_per_request_and_recent_remains_filtered(self):
+        initialize(self.db, self.cipher)
+        now = datetime(2026, 12, 17, 12, tzinfo=ZoneInfo("UTC"))
+        calls = []
+        def visible(connection, job_id):
+            calls.append(job_id)
+            return job_id == "allowed"
+        with connect(self.db) as c:
+            for i in range(20):
+                c.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?)",
+                          (str(i), "allowed" if i < 10 else "hidden", now.timestamp()+i,
+                           None, "success", "{}", ""))
+            result = overview(c, "UTC", "today", now, visible)
+        self.assertEqual(result["totals"]["success"], 10)
+        self.assertEqual(len(result["recent"]), 5)
+        self.assertTrue(all(r["job_id"] == "allowed" for r in result["recent"]))
+        self.assertCountEqual(calls, ["allowed", "hidden"])
+
     def test_complete_period_and_analysis_exclusion(self):
         initialize(self.db, self.cipher)
         zone = ZoneInfo("Asia/Colombo")

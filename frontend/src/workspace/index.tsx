@@ -1,4 +1,7 @@
 import {RunSpeedGraph} from "./RunSpeedGraph";
+import {selectJobPage} from "./jobList";
+import {JobListPages} from "./JobListPages";
+import {usePolling} from "./polling";
 import {useTourSample} from "../onboarding/tourSample";
 import {displayTime} from "../dateFormat";
 import { entryStatus, groupScanEntries, finalScanEntries } from "./entryStatus";
@@ -30,7 +33,7 @@ import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
 import {HeaderTools} from "./HeaderTools";
 import {arrowFocus,useKeyboardShortcuts} from "./useKeyboardShortcuts";
 import {releasePresentation,withPresentationTimeout} from "../onboarding/presentation";
-import { Box, Button, Flex, Heading, Text, Stack } from "@chakra-ui/react"
+import { Box, Button, Flex, Heading, Input, Text, Stack } from "@chakra-ui/react"
 
 type Job = { id:string; name:string; enabled:boolean; sync_mode?:string; delete_extras?:boolean; next_run?:string; interval?:number; [key:string]:unknown }
 type Run = { id:string; job_id:string; status:string; start:number|string }
@@ -62,6 +65,7 @@ const icons:Record<string,string>={
  settings:"M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9zM13 16h4v4h-4z"
 };
 const request = apiRequest
+const pollRequest = <T,>(route:string,signal:AbortSignal)=>apiRequest<T>(route,"GET",undefined,signal)
 function Icon({path,color}:{path:string;color?:string}) {
  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={color?{color}:undefined}><path d={path}/></svg>
 }
@@ -176,8 +180,12 @@ export function WorkspaceShell({children,enabledPages=[]}:{children:ReactNode;en
 function Card({children,id}:{children:ReactNode;id?:string}) {return <article id={id}>{children}</article>}
 function useWorkspace() {
  const [jobs,setJobs]=useState<Job[]>([]),[status,setStatus]=useState<Status>({active:[],progress:{},timezone:"UTC",traffic:[]}),[error,setError]=useState("")
- const refresh=()=>Promise.all([request<Job[]>("jobs"),request<Status>("status")]).then(([j,s])=>{setJobs(j);setStatus(s);setError("")}).catch(e=>setError(e.message))
- useEffect(()=>{void refresh();const t=setInterval(()=>void refresh(),5000);return()=>clearInterval(t)},[])
+ const refresh=usePolling(async signal=>{
+  const [jobsResult,statusResult]=await Promise.allSettled([pollRequest<Job[]>("jobs",signal),pollRequest<Status>("status",signal)]);
+  if(jobsResult.status==="rejected")throw jobsResult.reason;
+  if(statusResult.status==="rejected")throw statusResult.reason;
+  return [jobsResult.value,statusResult.value] as const;
+ },([j,s])=>{setJobs(j);setStatus(s);setError("")},e=>setError(e.message),5000)
  async function action(job:Job,kind:string) {
   if(job.delete_extras&&(kind==="run"||kind==="toggle"&&!job.enabled)){
    if(!await confirmJob(kind==="run"?"Run mirror?":"Enable scheduled mirror?","Mirror moves destination-only files in "+String(job.dest_path||"/")+" to .cink-trash. Use Analyze to preview removals."))return false;
@@ -195,29 +203,33 @@ function useWorkspace() {
 }
 export function Dashboard() {
  const {jobs,status,error,action}=useWorkspace()
+ const [attentionLimit,setAttentionLimit]=useState(5)
  const [progressView,setProgressView]=useState<{job:Job;progress?:Record<string,unknown>}|null>(null);
  const openProgress=(job:Job)=>setProgressView({job,progress:status.progress[job.id]});
  const [showManual,setShowManual]=useState(false)
  const [health,setHealth]=useState<JobHealth[]>([]),[healthError,setHealthError]=useState("");
  const [available,setAvailable]=useState({recovery:false,conflicts:false});
- useEffect(()=>{let live=true;const load=()=>void request<typeof available>("operations/availability")
-  .then(v=>{if(live)setAvailable(v)}).catch(()=>{if(live)setAvailable({recovery:false,conflicts:false})});
-  load();const timer=setInterval(load,30000);return()=>{live=false;clearInterval(timer)}},[]);
- useEffect(()=>{let live=true;const load=()=>{void request<JobHealth[]>("operations/health").then(h=>{if(live){setHealth(h);setHealthError("")}}).catch(e=>{if(live)setHealthError(e.message)})};load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer)}},[]);
+ usePolling(signal=>pollRequest<typeof available>("operations/availability",signal),setAvailable,
+  ()=>setAvailable({recovery:false,conflicts:false}),30000);
+ usePolling(signal=>pollRequest<JobHealth[]>("operations/health",signal),h=>{setHealth(h);setHealthError("")},
+  e=>setHealthError(e.message),15000);
  const [clockConfig,setClockConfig]=useState({clock_hours:"24",clock_date:"short"})
  useEffect(()=>{void request<{dashboard_show_manual?:boolean;clock_hours:string;clock_date:string}>("settings").then(v=>{setShowManual(!!v.dashboard_show_manual);setClockConfig(v)}).catch(()=>{})},[])
  const [period,setPeriod]=useState<"today"|"week">("today"),[data,setData]=useState<DashboardData|null>(null),[failure,setFailure]=useState("")
- useEffect(()=>{let live=true;const load=()=>request<DashboardData>("dashboard?period="+period).then(d=>{if(live){setData(d);setFailure("")}}).catch(e=>{if(live)setFailure(e.message)});void load();const t=setInterval(()=>void load(),10000);return()=>{live=false;clearInterval(t)}},[period])
+ usePolling(signal=>pollRequest<DashboardData>("dashboard?period="+period,signal),d=>{setData(d);setFailure("")},
+  e=>setFailure(e.message),10000,period);
  return <div className="stack dashboard-cards">
   {(error||failure)&&<Text color="fg.error" role="alert">{error||failure}</Text>}
   <section data-tour="dashboard-intro" className="stack dashboard-intro" aria-label="Dashboard overview">
   <Flex data-tour="dashboard-overview" justify="space-between" align="center" wrap="wrap" gap="3"><Box><Heading size="lg">Sync overview</Heading><Text color="fg.muted">{status.timezone} · By start time</Text></Box>
   <div className="tabs" aria-label="Dashboard period">{(["today","week"] as const).map(p=><button key={p} type="button" data-shortcut={"dashboard-"+p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="today"?"Today":"7 days"}</button>)}</div></Flex>
-  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{n}</strong></div></article>)}</div>
+  <div data-tour="dashboard-stats" className="stats">{[["Sync jobs",jobs.length],["In progress",status.active.length],["Succeeded",data?.totals.success??0],["Failed",data?.totals.error??0]].map(([label,n],i)=><article className="stat" key={label}><span className="tint" style={{color:["var(--blue)","var(--purple)","var(--mint)","var(--red)"][i]}}><Icon path={[icons.sync,"M2 12h5l3-8 4 16 3-8h5",statusIcons.success[1],statusIcons.error[1]][i]}/></span><div><p>{label}</p><strong>{Number(n).toLocaleString()}</strong></div></article>)}</div>
   </section>
 
   {health.some(h=>h.state==="attention")&&<article><header><h2>Jobs needing attention</h2></header>
-   {health.filter(h=>h.state==="attention").map(h=><div className="line attention-job" key={h.id}><span className="tint" style={{color:"var(--red)"}}><Icon path={statusIcons.error[1]}/></span><div className="grow"><b>{h.name}</b><small>{h.consecutive_failures} consecutive failed or interrupted run(s)</small></div><a className="attention-action" href={"/ui/sync?job="+encodeURIComponent(h.id)}><Icon path={infoIcon}/>View job</a></div>)}
+   {health.filter(h=>h.state==="attention").slice(0,attentionLimit).map(h=><div className="line attention-job" key={h.id}><span className="tint" style={{color:"var(--red)"}}><Icon path={statusIcons.error[1]}/></span><div className="grow"><b>{h.name}</b><small>{h.consecutive_failures} consecutive failed or interrupted run(s)</small></div><a className="attention-action" href={"/ui/sync?job="+encodeURIComponent(h.id)}><Icon path={infoIcon}/>View job</a></div>)}
+   {health.filter(h=>h.state==="attention").length>attentionLimit&&<button type="button" onClick={()=>setAttentionLimit(n=>n+5)}>Show more jobs</button>}
+   {attentionLimit>5&&<button type="button" onClick={()=>setAttentionLimit(5)}>Show fewer</button>}
   </article>}
   {healthError&&<Text color="fg.error" role="alert">{healthError}</Text>}
   {!!status.active.length&&<article className="dashboard-active"><header><h2>In progress</h2></header>{jobs.filter(j=>status.active.includes(j.id)).sort((a,b)=>Number(status.progress[a.id]?.start||0)-Number(status.progress[b.id]?.start||0)).map((j,i)=>{
@@ -253,6 +265,7 @@ export function Dashboard() {
  </div>
 }
 export function SyncPage() {
+ const [jobSearch,setJobSearch]=useState(""),[jobPage,setJobPage]=useState(0),[jobSize,setJobSize]=useState(20)
  const tourSample=useTourSample();
  const {jobs,status,error,action,refresh}=useWorkspace()
  const [locations,setLocations]=useState<{directories:Directory[];mounts:Mount[];sources:Connection[]}>({directories:[],mounts:[],sources:[]});
@@ -289,6 +302,12 @@ export function SyncPage() {
  const exampleJob:Job={id:"tour-job",name:"Weekly media backup",enabled:false,sync_mode:"one_way",source_directory:"tour-src",dest_directory:"tour-dst",source_mount:"media",dest_mount:"downloads",source_path:"archive",dest_path:"backup"};
  const exampleLocations:Locations={directories:[{id:"tour-src",name:"Media archive",mount:"media",connection_id:null,path:"archive"},{id:"tour-dst",name:"Backup folder",mount:"downloads",connection_id:null,path:"backup"}],mounts:[],sources:[]};
  const showExample=tourSample==="sync-row"&&!jobs.length;
+ const {count:matchingCount,page,items:pageJobs}=selectJobPage(jobs,jobSearch,jobPage,jobSize,j=>
+  (["source","dest"] as const).flatMap(side=>{
+   if(j[side+"_restricted"])return []
+   const location=jobLocation(j,side,locations)
+   return [location.name,location.path,location.relative]
+  }))
  const renderJob=(j:Job,example=false)=><div key={j.id} className="jobs-row" tabIndex={example?undefined:0} data-job-shortcut-id={j.id} data-tour-example={example||undefined} inert={example||undefined}><div className="job-overview"><b>{j.name}</b><small>{j.sync_mode==="two_way"?"Two-way":j.delete_extras?"Mirror":"One-way"} · {!example&&status.active.includes(j.id)?"In progress":"Idle"}</small>
  <div className="job-schedule"><Icon path={clockIcon}/><span>{j.cron||j.interval?scheduleLabel(j):"Manual run"}</span></div>
  {j.next_run&&<small>Next · {stampRun(j.next_run,getDisplayClock().timezone,getDisplayClock().clock_hours,getDisplayClock().clock_date)}</small>}</div>
@@ -301,8 +320,11 @@ export function SyncPage() {
  {editor!==undefined&&<SyncEditor key={editor?.id??"new"} job={editor} initial={editor?undefined:initial} timezone={getDisplayClock().timezone} onClose={()=>{setEditor(undefined);setInitial(undefined)}} onSaved={()=>void refresh()}/>}
  {detail&&jobs.find(j=>j.id===detail)&&<JobDetailDialog job={jobs.find(j=>j.id===detail)!} locations={locations} active={status.active.includes(detail)} progress={status.progress[detail]} action={action} onClose={closeDetail} onEdit={()=>{setEditor(jobs.find(j=>j.id===detail)!);closeDetail()}}/>}
  <article data-tour="sync-jobs"><header><Heading size="lg">Sync jobs</Heading><div className="dashboard-operations" data-tour="sync-activity"><OperationsCenter/><RecoveryBrowser/><ConflictBrowser/></div></header>
- {(jobs.length||showExample)?<div className="jobs-table"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
- {showExample?renderJob(exampleJob,true):jobs.map(j=>renderJob(j))}</div>:<div className="empty sync-jobs-empty"><span className="sync-jobs-empty-icon"><FeatureIcon name="two_way"/></span><b>No sync jobs yet</b><p className="info-note">Choose New sync job to connect two directories.</p></div>}</article></div>
+ {jobs.length>0&&<div className="sync-job-toolbar"><label>Search sync jobs<Input type="search" placeholder="Search names, paths or locations…" value={jobSearch} onChange={e=>{setJobSearch(e.target.value);setJobPage(0)}}/></label><Text className="sync-job-count" role="status">{matchingCount.toLocaleString()} {matchingCount===1?"job":"jobs"}</Text></div>}
+ {(jobs.length||showExample)?<JobListPages size={jobSize} page={page} total={matchingCount} onSize={n=>{setJobSize(n);setJobPage(0)}} onPage={setJobPage}><div className="jobs-table" role="region" aria-label="Sync job results"><div className="jobs-heading"><span>Sync job</span><span>Folders</span><span className="action-headings"><span>Sync</span><span>Manage</span></span></div>
+ {showExample?renderJob(exampleJob,true):pageJobs.map(j=>renderJob(j))}</div>
+ {!showExample&&!matchingCount&&<p>No sync jobs match your search.</p>}
+ </JobListPages>:<div className="empty sync-jobs-empty"><span className="sync-jobs-empty-icon"><FeatureIcon name="two_way"/></span><b>No sync jobs yet</b><p className="info-note">Choose New sync job to connect two directories.</p></div>}</article></div>
 }
 
 

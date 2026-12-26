@@ -11,9 +11,9 @@ function tagsFor(route:string): ("Jobs"|"Sources"|"Directories"|"Runs"|"Status"|
   if(route.startsWith("settings"))return ["Settings"];
   return ["Status"];
 }
-export async function apiRequest<T>(route: string, method = "GET", body?: unknown): Promise<T> {
+export async function apiRequest<T>(route: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   // Cache only responses that never contain credentials, session tokens or recovery keys.
-  if(method==="GET" && cacheable.test(route)) {
+  if(method==="GET" && !signal && cacheable.test(route)) {
     const {store}=await import("./store");
     try {
       const result=await store.dispatch(apiSlice.endpoints.getResource.initiate(route,{subscribe:false,forceRefetch:true})).unwrap();
@@ -27,11 +27,15 @@ export async function apiRequest<T>(route: string, method = "GET", body?: unknow
     }
   }
   const response = await fetch("/api/" + route.replace(/^\//, ""), {
-    method, credentials: "same-origin",
+    method, credentials: "same-origin", signal,
     headers: { "Content-Type": "application/json", "X-Cink-Request": "1" },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
-  const data = await response.json().catch(() => undefined);
+  const data = await response.json().catch(error => {
+    if (signal?.aborted) throw error;
+    if (signal && response.ok) throw new ApiError(response.status, "Invalid response.");
+    return undefined;
+  });
   if (!response.ok) {
     if (response.status === 401 && !route.startsWith("auth/")) window.dispatchEvent(new Event("cink-session-expired"));
     throw new ApiError(response.status, typeof data?.detail === "string" ? data.detail : response.statusText);

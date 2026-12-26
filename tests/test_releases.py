@@ -9,6 +9,16 @@ from app.releases import verify_release, version_tuple, latest_tag_version, gith
 
 
 class ReleaseVerification(unittest.TestCase):
+    def test_stabilization_subversion_ordering_and_validation(self):
+        self.assertEqual(version_tuple("1.0.7.8"), version_tuple("1.0.7.8.0"))
+        self.assertGreater(version_tuple("1.0.7.8.1"), version_tuple("1.0.7.8"))
+        self.assertLess(version_tuple("1.0.7.8.1"), version_tuple("1.0.7.9"))
+        self.assertEqual(latest_tag_version([{"name": "v1.0.7.8"}, {"name": "v1.0.7.8.1"}]),
+                         "1.0.7.8.1")
+        for invalid in ("1.0", "1.0.7.8.1.2", "1.0.7.8.1-beta"):
+            with self.assertRaises(ValueError):
+                version_tuple(invalid)
+
     def test_latest_numeric_tag(self):
         self.assertEqual(latest_tag_version([{"name": "v1.0.9"}, {"name": "v1.0.10"},
                                              {"name": "v2.0.0-beta"}, {"name": "main"}]), "1.0.10")

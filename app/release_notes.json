@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.0.7.8.1",
+    "date": "2026-12-26",
+    "summary": "Stabilization phase with safer recovery, faster refreshes and clearer sync navigation.",
+    "changes": {
+      "Sync operations": [
+        "Search sync jobs by name, source, destination, path or location.",
+        "Navigate large job lists using the shared pagination controls below the results."
+      ],
+      "Performance": [
+        "Reduce repeated dashboard and workspace requests and improve large run-history queries.",
+        "View recent API latency, scheduler activity and filesystem queue waits in Settings under Logs as an administrator."
+      ],
+      "Reliability": [
+        "Improve scheduler isolation and cleanup, and guard recovery against concurrent restores.",
+        "Strengthen guarded local file metadata access and retain existing sync and recovery behavior."
+      ]
+    }
+  },
+  {
     "version": "1.0.7.8",
     "date": "2026-12-25",
     "summary": "Credential-free container updates and signed release checks.",

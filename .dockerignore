@@ -7,6 +7,11 @@
 !app/**
 !tests/
 !tests/**
+!scripts/
+scripts/*
+!scripts/cink_demo.py
+!scripts/local_ui_gateway.py
+!scripts/requirements-local-gateway.txt
 !frontend/
 !frontend/**
 frontend/node_modules/

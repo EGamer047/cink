@@ -97,3 +97,8 @@ See [Sync job access](Sync-Job-Access.md) for permission details and [Mirror saf
 **Local mirror with recovery:** Choose separate local folders, enable Mirror, and leave retention at zero until you decide how long recovery copies should remain. Analyze an example with disposable files before running it. Destination-only matching files move to Cink Trash; setting retention later can permanently remove expired recovery folders.
 
 **Shared folders:** Select Two-way sync and two writable directories. Review the Location A and Location B paths and select the conflict policy for simultaneous changes. Begin with disposable copies and inspect the conflict result before using important files.
+## Finding sync jobs
+
+Open **Sync operations** and enter a job name, path, location or destination in **Search sync jobs**. Restricted locations are excluded from search. Clear the search to show all accessible jobs.
+
+Use the pagination controls below the job list to change pages or choose 20, 50 or 100 records per page. Changing the search or page size returns the list to the first page.

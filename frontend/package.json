@@ -1,6 +1,6 @@
 {
   "name": "cink-frontend",
-  "version": "1.0.7.8",
+  "version": "1.0.7.8.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,8 +17,7 @@
     "driver.js": "^1.14.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-redux": "9.2.0",
-    "react-router-dom": "7.9.4"
+    "react-redux": "9.2.0"
   },
   "devDependencies": {
     "@types/react": "19.2.2",
